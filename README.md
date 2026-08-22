@@ -96,6 +96,8 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ORDER_LIFECYCLE.md          # States, transitions, risk overlay, edge cases
     ├── DATA_MODEL.md               # The 24 Sheets datasets, conventions, migration
     ├── RTS_PREVENTION_STRATEGY.md  # Risk model, signals, intervention playbooks
+    ├── INBOUND_SMS.md              # No-click awareness model + inbound pipeline
+    ├── INBOUND_SMS_INTENT_CATALOG.md  # Intents, keyword rules, action policy
     ├── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
     ├── FEASIBILITY_AND_INTEGRATION_RESEARCH.md  # Vendor capability research
     ├── PHILIPPINES_SMS_COMPLIANCE.md            # PH SMS/privacy research register

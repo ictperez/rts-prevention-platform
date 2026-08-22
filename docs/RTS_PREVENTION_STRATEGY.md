@@ -58,7 +58,7 @@ Grouped by what the platform can actually do about each cause.
 
 | Cause | Preventable? | Where it is caught | Lever |
 | --- | --- | --- | --- |
-| Customer doesn't recognize the order | **Yes — cheaply** | Awareness SMS, hour zero | Awareness |
+| Customer doesn't recognize the order | **Yes — cheaply** | Awareness SMS, hour zero — **the order summary is what triggers recognition, so it must survive truncation** | Awareness |
 | Duplicate or accidental order | **Yes — cheaply** | Awareness + verification | Awareness |
 | Fake or fraudulent order | **Yes** | No confirmation + no reachability | Verification |
 | Wrong or incomplete address | **Yes** | Verification form; address completeness check | Verification |
@@ -85,7 +85,7 @@ accepted.
 | Lever | Mechanism | When | Targets |
 | --- | --- | --- | --- |
 | **Awareness** | The customer knows the order exists, its contents and its cost | Immediately after creation | Unrecognized, duplicate, price-surprise |
-| **Verification** | The customer confirms or corrects address, phone, items | Before `ORDER_PROCESSING` | Bad address, bad phone, fraud |
+| **Verification** | The customer corrects address, phone, items — **by replying or by opening the link, only if something is wrong** | Before `ORDER_PROCESSING` | Bad address, bad phone, fraud |
 | **Coordination** | The customer knows when it arrives and can signal availability | `IN_TRANSIT` → `OUT_FOR_DELIVERY` | Not home, no cash |
 | **Intervention** | A human or AI acts on a specific at-risk order | Any risk threshold crossing | Everything else |
 
@@ -93,7 +93,8 @@ accepted.
 
 ```
   Layer 1  AWARENESS         every order          cheapest, broadest
-  Layer 2  VERIFICATION      every order          catches data errors
+  Layer 2  VERIFICATION      customer-initiated   catches data errors
+                             (reply or link)      at zero friction cost
   Layer 3  RISK DETECTION    every order          continuous, explainable
   Layer 4  INTERVENTION      flagged orders only  expensive, targeted
   Layer 5  RECOVERY          failed deliveries    last line, lowest yield
@@ -165,14 +166,23 @@ every property above is lost.
 
 ### 5.1 Pre-dispatch signals — the highest-value group
 
+> **⚠️ Revised for the no-click awareness model.** Under
+> [`INBOUND_SMS.md`](INBOUND_SMS.md) §1, the awareness SMS tells the customer
+> *"if everything is correct, you don't need to do anything."* The platform
+> therefore **must not treat doing nothing as evidence of risk** — that would be
+> incoherent and unfair, and it would bury genuinely at-risk orders under a
+> flagged population of satisfied customers who followed the instruction.
+> The engagement signals below were removed for that reason. See §5.7.
+
 | Reason code | Observation | Weight | Why it predicts RTS | Clears when |
 | --- | --- | --- | --- | --- |
-| `NOT_CONFIRMED` | No confirmation from seller process or customer | Medium | Unconfirmed orders include the accidental and the fake | Order confirmed |
-| `REVIEW_LINK_UNOPENED` | Link never opened within the window | Medium | Disengagement predicts refusal | Link opened |
-| `REVIEW_REMINDER_IGNORED` | Reminder also unopened | Medium-high | Two ignored contacts is a pattern, not noise | Any engagement |
-| `INVALID_PHONE` | Fails validation, unreachable, or SMS undeliverable | **High** | If the platform can't reach them, neither can the rider | Valid number confirmed |
-| `INCOMPLETE_ADDRESS` | Missing required components | **High** | Riders cannot deliver to an incomplete address | Address completed |
+| `NOT_CONFIRMED` | No **positive** confirmation from seller process or customer | **Low** *(reduced)* | Weak on its own now that confirmation is optional; meaningful only alongside other signals | Order confirmed, or customer replies `ORDER_INFORMATION_CORRECT` |
+| `INVALID_PHONE` | Fails validation, unreachable, or **SMS delivery receipt reports failure** | **High** | If the platform can't reach them, neither can the rider. **Objective — needs nothing from the customer** | Valid number confirmed |
+| `INCOMPLETE_ADDRESS` | Missing required components | **High** | Riders cannot deliver to an incomplete address. Platform-side check | Address completed |
 | `ADDRESS_CORRECTION_PENDING` | Correction requested, not yet applied | **Critical if dispatched** | Shipping to a known-wrong address is a self-inflicted return | Correction applied |
+| `CONTACT_CORRECTION_PENDING` | Phone correction requested, not yet applied | **High** | The number on the waybill is known to be wrong | Correction applied |
+| `RECIPIENT_CORRECTION_PENDING` | Recipient correction requested, not yet applied | Medium-high | For COD, the wrong recipient means the wrong person is asked for money | Correction applied |
+| `ACTIVE_REVIEW_UNANSWERED` | **The platform actively asked for action** (`ORDER_REVIEW_REQUIRED`, per [`INBOUND_SMS.md`](INBOUND_SMS.md) §4.2) and received nothing | Medium | Applies **only** where a question was genuinely asked — never to routine awareness messages | Any customer response |
 
 ### 5.2 Explicit customer signals — the strongest predictors
 
@@ -186,6 +196,11 @@ every property above is lost.
 > These four are the reason inbound SMS is treated as core infrastructure rather
 > than a support convenience. They are the only signals where the customer tells
 > you the outcome in advance.
+>
+> **Under the no-click model this group carries more weight than before.** With
+> engagement signals removed, what the customer *says* is now the platform's
+> primary source of pre-dispatch intelligence — which is why the inbound pipeline
+> ([`INBOUND_SMS.md`](INBOUND_SMS.md)) moved from supplementary to load-bearing.
 
 ### 5.3 Delivery-phase signals
 
@@ -201,16 +216,50 @@ Explicitly modelled. A model that only ever adds risk will flag everything.
 
 | Reason code | Observation | Effect |
 | --- | --- | --- |
-| `ORDER_REVIEWED` | Customer confirmed details | Clears `NOT_CONFIRMED`, `REVIEW_*` |
-| `READY_TO_RECEIVE` | Customer confirms availability | Reduces score |
+| `CUSTOMER_CONFIRMED_DETAILS` | **Customer replied affirmatively by SMS** (`ORDER_INFORMATION_CORRECT`) | Clears `NOT_CONFIRMED` |
+| `ORDER_REVIEWED` | Customer confirmed details on the form | Clears `NOT_CONFIRMED`, `ACTIVE_REVIEW_UNANSWERED` |
 | `RESCHEDULE_CONFIRMED` | Workable time agreed | Clears `CUSTOMER_UNAVAILABLE` |
-| `CORRECTION_APPLIED` | Correction landed in Pancake | Clears `ADDRESS_CORRECTION_PENDING` |
+| `CORRECTION_APPLIED` | Correction landed in Pancake, or was applied manually | Clears the matching `*_CORRECTION_PENDING` |
+| `SMS_DELIVERED` | Delivery receipt confirms the awareness SMS reached the handset | Prevents `INVALID_PHONE` from firing |
 
 **A resolved signal is removed, not offset.** Adding a negative weight to
 cancel a positive one leaves both in the reason list and makes the explanation
 incoherent to the operator reading it.
 
-### 5.5 Signals under consideration — NOT APPROVED
+> **`CUSTOMER_CONFIRMED_DETAILS` is the no-click model's replacement for the
+> form click.** A customer who texts back *"tama po"* has confirmed just as
+> genuinely as one who tapped a link — at a fraction of the friction. It is
+> reached through the inbound pipeline, which is why that pipeline is now
+> load-bearing rather than supplementary.
+
+> **Deferred, not discarded.** `READY_TO_RECEIVE` and `DELIVERY_PROBLEM` were
+> removed from the intent catalogue in this revision. `READY_TO_RECEIVE` was the
+> model's clearest delivery-phase risk-*reducing* signal, and nothing else
+> captures "I am home, send it". Reinstatement is recommended once real inbound
+> data shows how often customers express it — recorded as Q1 in
+> [`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md) §13.
+
+### 5.5 Removed signals and why
+
+| Reason code | Status | Why removed |
+| --- | --- | --- |
+| `REVIEW_LINK_UNOPENED` | **Removed** | The customer is explicitly told a click is unnecessary. Penalising them for believing us is incoherent, and it floods the flagged population with satisfied customers |
+| `REVIEW_REMINDER_IGNORED` | **Removed as a general signal** | Survives only as `ACTIVE_REVIEW_UNANSWERED`, which applies where the platform genuinely asked a question |
+
+**What replaced them is better, not merely smaller.** `INVALID_PHONE` driven by
+delivery receipts and `INCOMPLETE_ADDRESS` driven by validation are *objective
+platform-side facts*. Link-click behaviour was a proxy for engagement, and
+engagement was itself a weak proxy for intent to accept a parcel. The model lost
+two soft signals and gained two hard ones.
+
+**One caveat, stated plainly.** Removing these signals lowers the platform's
+ability to flag a *silent* customer whose order is genuinely wrong in a way the
+platform cannot see — a subtly wrong address that passes completeness checks,
+say. That case now surfaces only at the delivery attempt. It is an accepted
+cost of not over-messaging, and it is a reason the `INCOMPLETE_ADDRESS`
+validation rules deserve real investment.
+
+### 5.6 Signals under consideration — NOT APPROVED
 
 Require owner review before implementation; several carry fairness risk:
 
@@ -218,7 +267,7 @@ customer RTS history · order value vs the customer's own history · zone/area
 base rate (**fairness risk — see §12**) · time-of-day and order channel · item
 category · first-time vs repeat customer · duplicate-order detection.
 
-### 5.6 Decay
+### 5.7 Decay
 
 Old signals lose weight over time. A failed attempt three weeks ago on a
 since-rescheduled order should not dominate today's score. Decay is
@@ -254,7 +303,7 @@ an intervention.
 Each maps reason codes to a concrete, tracked action.
 
 ### 7.1 `CONFIRM_INTENT`
-**Triggers:** `NOT_CONFIRMED`, `REVIEW_LINK_UNOPENED`, `REVIEW_REMINDER_IGNORED`
+**Triggers:** `NOT_CONFIRMED`, `ACTIVE_REVIEW_UNANSWERED`
 **When:** Pre-dispatch · **Cost:** Very low · **Expected yield:** Moderate
 **Action:** Re-send the review link; if still silent, an agent calls before
 dispatch. **Success:** Confirmation, correction, or an early cancellation —
@@ -299,7 +348,7 @@ possible. **Constraint:** what J&T actually supports for rescheduling is
 **UNKNOWN (U5/U7)** — do not design around a capability nobody has confirmed.
 
 ### 7.7 `RECOVER_FAILED_DELIVERY`
-**Triggers:** `DELIVERY_FAILED_ONCE`, `DELIVERY_PROBLEM` · **Cost:** Medium ·
+**Triggers:** `DELIVERY_FAILED_ONCE`, `COMMS_INDICATE_DIFFICULTY` · **Cost:** Medium ·
 **Yield:** Moderate
 **Action:** Contact immediately after failure, establish the cause, fix it
 before the next attempt. **Timing is everything** — the window between a failed

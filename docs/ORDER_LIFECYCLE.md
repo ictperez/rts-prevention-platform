@@ -68,19 +68,34 @@ when `rts_risk_level` crosses a threshold upward — not a state.
                                         ▼
 ╔═══════════════════════════════════════════════════════════════════════════════╗
 ║  ORDER AWARENESS                                        ► (state unchanged)   ║
-║  ORDER_CONFIRMATION SMS · CREATE_REVIEW_LINK                                  ║
+║  ORDER_CONFIRMATION SMS — name · order no. · summary · COD total · address    ║
+║  "If everything is correct, you don't need to do anything."                   ║
+║  Invites a reply · carries the review link · CREATE_REVIEW_LINK               ║
 ║  ★ PREVENTION VALUE: HIGHEST — nothing has been spent yet                     ║
 ╚═══════════════════════════════════════╤═══════════════════════════════════════╝
                                         ▼
 ╔═══════════════════════════════════════════════════════════════════════════════╗
-║  CUSTOMER VERIFICATION                                  ► ORDER_REVIEW_REQUIRED║
-║  customer opens the WebCake form                                              ║
+║  CUSTOMER VERIFICATION — CUSTOMER-INITIATED, NOT REQUIRED                     ║
+║  Reply by SMS, open the form, or do nothing. All three are normal.            ║
 ╚════════╤════════════════════════╤════════════════════════════╤════════════════╝
-         │ confirms               │ requests correction        │ never opens
+         │ confirms               │ requests correction        │ does nothing
+         │ (SMS reply OR form)    │ (SMS reply OR form)        │
          ▼                        ▼                            ▼
- ► ORDER_REVIEWED    ► ORDER_CORRECTION_REQUESTED     ORDER_REVIEW_REMINDER
-   risk signals              │                        then risk signal raised
-   cleared                   ▼                        (no further messaging)
+ ► ORDER_REVIEWED    ► ORDER_CORRECTION_REQUESTED      NO RISK SIGNAL
+   NOT_CONFIRMED             │                         proceeds normally
+   cleared                   ▼                         ┌──────────────────────┐
+                                                       │ EXCEPTION: only if   │
+                                                       │ the platform ACTIVELY│
+                                                       │ asked (incomplete    │
+                                                       │ address, bad phone,  │
+                                                       │ high value, high     │
+                                                       │ risk) does the order │
+                                                       │ enter                │
+                                                       │ ORDER_REVIEW_REQUIRED│
+                                                       │ and a reminder +     │
+                                                       │ ACTIVE_REVIEW_       │
+                                                       │ UNANSWERED apply.    │
+                                                       └──────────────────────┘
          │        ╔═══════════════════════════════════╗          │
          │        ║  CUSTOMER CORRECTION              ║          │
          │        ║  stored as intent, never applied  ║          │
@@ -154,9 +169,9 @@ whether it costs freight once or twice.
 | --- | --- | --- | --- | --- |
 | 1 | `ORDER_CREATED` | Ingest | No | Everything — awareness, verification, cancellation at near-zero cost |
 | 2 | `ORDER_CONFIRMED` | Pancake / platform | No | Verification, correction, cancellation |
-| 3 | `ORDER_REVIEW_REQUIRED` | Automation | No | Reminder, phone verification, cancellation |
-| 4 | `ORDER_REVIEWED` | WebCake | No | Coordination (risk substantially reduced) |
-| 5 | `ORDER_CORRECTION_REQUESTED` | WebCake / inbound | No | **Hold dispatch until resolved** |
+| 3 | `ORDER_REVIEW_REQUIRED` | Automation — **only when the platform actively needs action** | No | Reminder, phone verification, cancellation |
+| 4 | `ORDER_REVIEWED` | **Inbound SMS reply** or WebCake form | No | Coordination (risk substantially reduced) |
+| 5 | `ORDER_CORRECTION_REQUESTED` | **Inbound SMS reply** or WebCake form | No | **Hold dispatch until resolved** |
 | 6 | `ORDER_CORRECTION_APPROVED` | Staff / AI+approval | No | Resume normal flow |
 | 7 | `ORDER_PROCESSING` | Pancake | No | Correction, cancellation (still cheap) |
 | 8 | `ORDER_PACKED` | Pancake | No | Hold dispatch, cancel (picking reversal only) |
@@ -183,10 +198,11 @@ Source values: `PANCAKE` · `JNT` · `PLATFORM` · `CUSTOMER` · `STAFF` · `AI`
 | From | To | Trigger | Source | Guard |
 | --- | --- | --- | --- | --- |
 | — | `ORDER_CREATED` | Order ingested | `PANCAKE` | Not already ingested (dedupe) |
-| `ORDER_CREATED` | `ORDER_REVIEW_REQUIRED` | Review link issued | `PLATFORM` | Customer has a valid phone; not suppressed |
+| `ORDER_CREATED` | `ORDER_REVIEW_REQUIRED` | Platform **actively requests** action | `PLATFORM` | One of the §4.1 triggers fires (incomplete address, invalid phone, high value, high risk). **Not the default path** |
 | `ORDER_CREATED` | `ORDER_CONFIRMED` | Seller/customer confirmation | `PANCAKE`/`CUSTOMER` | — |
-| `ORDER_REVIEW_REQUIRED` | `ORDER_REVIEWED` | Customer confirms on the form | `CUSTOMER` | Token valid, unexpired, unused, matches order |
-| `ORDER_REVIEW_REQUIRED` | `ORDER_CORRECTION_REQUESTED` | Customer submits a correction | `CUSTOMER` | Same token guards |
+| `ORDER_CREATED` / `ORDER_CONFIRMED` | `ORDER_REVIEWED` | **Customer replies `ORDER_INFORMATION_CORRECT` by SMS** | `CUSTOMER` | Intent resolved against a fresh `ORDER_DETAILS_CONFIRMATION` context |
+| any pre-dispatch | `ORDER_REVIEWED` | Customer confirms on the form | `CUSTOMER` | Token valid, unexpired, unused, matches order |
+| any pre-dispatch | `ORDER_CORRECTION_REQUESTED` | Customer submits a correction **by form or by SMS reply** | `CUSTOMER` | Token guards for the form; classified correction intent for SMS |
 | `ORDER_REVIEWED` | `ORDER_CORRECTION_REQUESTED` | Later correction (form or inbound SMS) | `CUSTOMER` | Order not yet handed over |
 | `ORDER_CORRECTION_REQUESTED` | `ORDER_CORRECTION_APPROVED` | Approval recorded | `STAFF`/`AI` | Approver holds the permission; AI only for whitelisted fields with an approval reference |
 | `ORDER_CORRECTION_REQUESTED` | `ORDER_REVIEWED` | Correction rejected, original confirmed | `STAFF` | Reason recorded |
@@ -202,6 +218,24 @@ Source values: `PANCAKE` · `JNT` · `PLATFORM` · `CUSTOMER` · `STAFF` · `AI`
 | `DELIVERY_FAILED` | `RTS` | Return initiated | `JNT` | Attempts exhausted or refused |
 | `IN_TRANSIT` / `OUT_FOR_DELIVERY` | `RTS` | Return without a recorded attempt | `JNT` | Record the anomaly — a return with no attempt is worth investigating |
 | `DELIVERED` | `RTS_PREVENTED` | Derivation job | `PLATFORM` | Risk reached ≥ `MEDIUM` **and** ≥1 intervention exists |
+
+### 4.1 When `ORDER_REVIEW_REQUIRED` fires
+
+Under the no-click awareness model ([`INBOUND_SMS.md`](INBOUND_SMS.md) §4.2),
+this state is **no longer on the default path**. Most orders never enter it.
+It fires only where the platform genuinely needs the customer to act:
+
+| Trigger | Why action is genuinely needed |
+| --- | --- |
+| `INCOMPLETE_ADDRESS` | Undeliverable as written |
+| `INVALID_PHONE` | Rider cannot make contact |
+| Order value above a configured threshold | Loss exposure justifies the friction |
+| Risk already `HIGH` / `CRITICAL` from other signals | Confirmation is worth the ask |
+| Prior RTS from this customer *(pending `D10` — fairness review required)* | History-based |
+
+**Only in this state** do `ORDER_REVIEW_REMINDER` and the
+`ACTIVE_REVIEW_UNANSWERED` risk signal apply. Everywhere else, silence is normal
+and carries no penalty — the platform told the customer it would not.
 
 **Forbidden transitions.** Anything out of `DELIVERED`, `RTS` or
 `RTS_PREVENTED` except the single derivation above. A regression attempt is
@@ -224,11 +258,14 @@ event.
    LOW           ░░░░░░░░░░                    ░░░░░░░░░
    NONE          ────────────────────────────────────────────────────────────
 
-   ▲ risk rises when: review unopened, reminder ignored, phone invalid,
-     address incomplete, correction pending, cancellation requested,
-     did-not-order, unavailable, delivery failed, no response to critical
-   ▼ risk falls when: order reviewed, correction applied, customer replies
-     READY_TO_RECEIVE, reschedule confirmed
+   ▲ risk rises when: SMS undeliverable, address incomplete, correction
+     pending, cancellation requested, did-not-order, unavailable, delivery
+     failed, an ACTIVE review request went unanswered
+   ▼ risk falls when: customer confirms by SMS or form, correction applied,
+     reschedule confirmed, awareness SMS confirmed delivered
+
+   NOT a risk signal: the customer simply not replying. The awareness SMS
+   tells them they need not, so silence carries no penalty.
 ```
 
 Threshold crossings fire `RTS_RISK` **once per level per order**, not on every
@@ -249,9 +286,10 @@ storm.
 
 | State | Trigger | Template | Actions | Prevention purpose |
 | --- | --- | --- | --- | --- |
-| `ORDER_CREATED` | `ORDER_CREATED` | `ORDER_CONFIRMATION` | `SEND_SMS`, `CREATE_REVIEW_LINK` | Awareness; catch "I didn't order this" at hour zero |
-| `ORDER_REVIEW_REQUIRED` | — | `ORDER_REVIEW` | `SEND_SMS` | Drive verification of address, phone, items |
-| (window elapsed) | review-window-elapsed | `ORDER_REVIEW_REMINDER` | `SEND_SMS`, then raise signal | Recover unverified orders before dispatch |
+| `ORDER_CREATED` | `ORDER_CREATED` | `ORDER_CONFIRMATION` | `SEND_SMS`, `CREATE_REVIEW_LINK` | Awareness; recognition without a click; catch "I didn't order this" at hour zero |
+| `ORDER_REVIEW_REQUIRED` **(exception path only)** | — | `ORDER_REVIEW` | `SEND_SMS` | Ask for the specific thing the platform needs |
+| (window elapsed, **review-required orders only**) | review-window-elapsed | `ORDER_REVIEW_REMINDER` | `SEND_SMS`, then raise `ACTIVE_REVIEW_UNANSWERED` | Recover orders where a question went unanswered |
+| (inbound reply) | inbound-message-received | — | `LOG_EVENT`, risk update | **Confirmation or correction by SMS — the primary customer path** |
 | `ORDER_CONFIRMED` | `ORDER_CONFIRMED` | — | `LOG_EVENT` | Clear risk signals |
 | `ORDER_REVIEWED` | `ORDER_REVIEWED` | — | `LOG_EVENT` | Clear `NOT_CONFIRMED`, `REVIEW_*` |
 | `ORDER_CORRECTION_REQUESTED` | `ORDER_CORRECTION_REQUESTED` | — | `CREATE_TASK`, `CREATE_RTS_INTERVENTION` | **Hold dispatch until resolved** |
@@ -367,8 +405,9 @@ The lifecycle also advances from what customers tell the platform directly.
   CONVERSATION ── thread per customer, scoped to order where known
       │
       ▼
-  CLASSIFICATION ── deterministic rules first (OPT_OUT, DID_NOT_ORDER,
-      │             CANCELLATION_REQUEST), AI second, confidence recorded
+  CLASSIFICATION ── Layer 0 safety overrides (OPT_OUT, DID_NOT_ORDER) →
+      │             exact keyword → pattern → contextual resolution → AI →
+      │             human. Method, confidence and matched terms recorded.
       ▼
   HUMAN / AI ACTION ── staff view with order context; AI drafts within its tools
       │
@@ -380,17 +419,19 @@ The lifecycle also advances from what customers tell the platform directly.
 
 | Intent | Lifecycle effect | Intervention |
 | --- | --- | --- |
-| `DID_NOT_ORDER` | → `ORDER_CORRECTION_REQUESTED` (cancellation) | `HOLD_DISPATCH`, then `CANCEL_ORDER` |
-| `CANCELLATION_REQUEST` | → `ORDER_CORRECTION_REQUESTED` | `HOLD_DISPATCH`, then `CANCEL_ORDER` |
+| **`ORDER_INFORMATION_CORRECT`** | **→ `ORDER_REVIEWED`** | None — **clears `NOT_CONFIRMED`. The no-click model's primary confirmation path** |
+| `DID_NOT_ORDER` | → `ORDER_CORRECTION_REQUESTED` (cancellation) | `HOLD_DISPATCH`, then `CANCEL_ORDER` — **human-approved** |
+| `CANCELLATION_REQUEST` | → `ORDER_CORRECTION_REQUESTED` **if still pre-handover** | `HOLD_DISPATCH`, then `CANCEL_ORDER` — human-approved. Post-handover: human review only |
 | `ADDRESS_CORRECTION` | → `ORDER_CORRECTION_REQUESTED` | `COMPLETE_ADDRESS`; hold if pre-dispatch |
 | `PHONE_CORRECTION` | → `ORDER_CORRECTION_REQUESTED` | `VERIFY_CONTACT` |
-| `UNAVAILABLE` | None | `RESCHEDULE_DELIVERY` |
+| **`RECIPIENT_CORRECTION`** | → `ORDER_CORRECTION_REQUESTED` | Human review — for COD it changes who pays at the door |
+| `CUSTOMER_UNAVAILABLE` | None | `RESCHEDULE_DELIVERY` — **never promises a courier reschedule** |
 | `DELIVERY_SCHEDULING` | None | Capture preference; task if actionable |
-| `READY_TO_RECEIVE` | None | **Lowers risk** — a positive signal, not noise |
-| `DELIVERY_PROBLEM` | None | `RECOVER_FAILED_DELIVERY` |
-| `ORDER_STATUS` / `TRACKING_REQUEST` | None | Auto-reply candidate (later phase) |
-| `OPT_OUT` | None | **Immediate suppression**, zero AI in the path |
+| **`CALL_REQUEST`** | None | Staff task, prioritised by risk level |
+| `ORDER_STATUS` / `TRACKING_REQUEST` | None | Reply with **latest known** status; never estimates a time the courier has not given |
+| `OPT_OUT` | None | **Immediate suppression**, zero AI in the path. **Not an RTS signal** |
 | `GENERAL_QUESTION` / `OTHER` | None | Staff queue |
+| **`UNKNOWN` / `NEEDS_HUMAN_REVIEW`** | None | Staff queue — **no automated action of any kind** |
 
 **The asymmetry to notice.** `DID_NOT_ORDER` arriving at hour two is worth more
 than every downstream tracking event combined: it converts a certain return into

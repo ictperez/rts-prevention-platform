@@ -7,9 +7,9 @@ changes.
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-22 |
-| **Repository state** | Specification and architecture docs (`docs/`). No application code exists. |
+| **Repository state** | Specification, architecture docs and feasibility research (`docs/`). No application code exists. |
 | **Implementation status** | **NOT STARTED — do not begin implementation until explicitly instructed.** |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
@@ -399,12 +399,20 @@ After successful order creation, the customer receives a transactional SMS
 containing, at minimum:
 
 - that an order was placed, and with whom (seller/brand identity);
-- an order reference;
-- what was ordered (summarized — see §7.4 on length);
-- the total amount payable on delivery;
-- the delivery address in abbreviated form;
+- the **customer's name**;
+- an **order number**;
+- what was ordered (**order summary** — see §7.4 on length);
+- the **total amount payable on delivery**;
+- the **delivery address** in abbreviated form;
+- the statement that **if everything is correct, no action is needed**;
+- an **invitation to reply to the SMS**;
 - a secure link to review and correct the details;
 - how to get help.
+
+> **The customer must be able to recognise the order without clicking
+> anything.** A confirmation click is never required merely to acknowledge an
+> order. Silence is a normal, expected response and carries no penalty — see
+> §6.6 and §10.3. Full model: `docs/INBOUND_SMS.md`.
 
 **Rationale for each element:** a customer who does not recognize the order, was
 charged more than expected, or sees a wrong address is exactly the customer who
@@ -413,9 +421,15 @@ a correction or an early cancellation — both far cheaper than a return.
 
 ### 6.4 What the WebCake form must let the customer do
 
+The form is a **correction tool, not a confirmation gate**. It exists primarily
+for customers who need to change something.
+
 - **Review** order details, delivery address, contact number, and ordered items.
 - **Confirm** that the information is correct.
-- **Request corrections** to address, contact number, or items.
+- **Request corrections** to address, contact number, recipient, or items.
+- **Request cancellation.**
+
+Every one of these is also reachable by simply **replying to the SMS** (§9).
 
 Correction requests **must be stored** in `OrderChangeRequests` — never applied
 directly from the form to Pancake. The form writes an intent; approval is a
@@ -437,10 +451,19 @@ must be audited** — no exceptions for AI or automation.
 
 ### 6.6 Reminder policy
 
-If the review link is not opened within a configurable window, send at most one
-`ORDER_REVIEW_REMINDER`. Non-opening after the reminder is a **risk signal**
-(§10), not a reason to keep messaging. Respect frequency caps (§7.5) and
-opt-outs (§13) absolutely.
+**Not opening the review link is not a risk signal and never triggers a
+reminder.** The awareness SMS tells the customer no action is needed; penalising
+them for believing it would be incoherent, unfair, and would bury genuinely
+at-risk orders under satisfied customers who followed the instruction.
+
+`ORDER_REVIEW_REQUIRED` is therefore **not on the default path**. It is entered
+only where the platform actively needs something from the customer — an
+incomplete address, an invalid phone, an order above a value threshold, or a
+risk level already `HIGH`/`CRITICAL`.
+
+**Only for those orders** may one `ORDER_REVIEW_REMINDER` be sent, and only
+there does non-response contribute the `ACTIVE_REVIEW_UNANSWERED` signal (§10.3).
+Respect frequency caps (§7.5) and opt-outs (§13) absolutely.
 
 ---
 
@@ -459,9 +482,9 @@ opt-outs (§13) absolutely.
 
 | Category | Fires at | RTS purpose |
 | --- | --- | --- |
-| `ORDER_CONFIRMATION` | `ORDER_CREATED` | Awareness; catch "I didn't order this" early |
-| `ORDER_REVIEW` | `ORDER_REVIEW_REQUIRED` | Drive verification of address/phone/items |
-| `ORDER_REVIEW_REMINDER` | Review window elapsed, unopened | Recover unverified orders before dispatch |
+| `ORDER_CONFIRMATION` | `ORDER_CREATED` | Awareness **without requiring a click**; catch "I didn't order this" early |
+| `ORDER_REVIEW` | `ORDER_REVIEW_REQUIRED` | Ask for the specific thing the platform needs (exception path, not the default) |
+| `ORDER_REVIEW_REMINDER` | Review window elapsed **on an `ORDER_REVIEW_REQUIRED` order only** (§6.6) | Recover orders where the platform asked a question and got no answer |
 | `ORDER_PROCESSING` | `ORDER_PROCESSING` | Set expectations; last easy cancellation point |
 | `ORDER_PACKED` | `ORDER_PACKED` | Commitment reinforcement |
 | `COURIER_RECEIVED` | `COURIER_HANDOVER` | Introduce courier + tracking; prevents "unknown parcel" refusals |
@@ -482,6 +505,7 @@ opt-outs (§13) absolutely.
 | `body` | Text with `{{variable}}` placeholders |
 | `variables` | Declared list; render fails closed on undeclared/missing |
 | `message_class` | `TRANSACTIONAL` \| `PROMOTIONAL` (drives consent rules, §13) |
+| `expected_reply_context` | What kind of reply this message invites — the key that makes an inbound `YES` resolvable (§9.3) |
 | `enabled` | Boolean |
 | `version`, `created_at`, `updated_at`, `updated_by` | Audit |
 
@@ -623,48 +647,73 @@ fail, hours before it does.
 
 | # | Step | Notes |
 | --- | --- | --- |
-| 1 | **Receive inbound SMS** | Via provider webhook or channel poller. Endpoint authenticated and signature-verified (§19.4) |
-| 2 | **Identify the customer** | Normalize the number to E.164 (`+63…`) before matching. Unmatched → quarantine queue, still stored |
-| 3 | **Identify the relevant order** | Best-effort: most recent active order for that customer; explicit order reference in the text; recent outbound message context. **If ambiguous, record as ambiguous — do not guess** |
-| 4 | **Store the message** | `InboundMessages`, raw and immutable |
-| 5 | **Create/update a conversation** | `Conversations` + `ConversationMessages`, threaded per customer (and per order where known) |
-| 6 | **Classify the intent** | Rules first, AI later (§9.3) |
-| 7 | **Update RTS risk** | Intent-driven signal contribution (§10) |
-| 8 | **Create an intervention or task** | Where the intent warrants action (§11) |
-| 9 | **Make it available to staff** | Conversation view with order context |
-| 10 | **Allow controlled AI responses** | Later phase only, gated and approved (§18) |
+| 1 | **Receive inbound SMS** | Via provider webhook or channel poller. Endpoint authenticated and signature-verified (§19.4). Stored before anything else happens |
+| 2 | **Normalize** | Deterministic and pure. **The raw message is preserved immutably.** Never translates |
+| 3 | **Identify the customer** | Normalize the number to E.164 (`+63…`) before matching. Unmatched → quarantine queue, still stored |
+| 4 | **Identify the relevant order** | Ranked: explicit order reference in the text; the order of the most recent outbound message; the single active order. **If ambiguous, record as ambiguous — do not guess** |
+| 5 | **Assemble conversation context** | Last outbound message and its `expected_reply_context`, recent messages, order state, shipment state, open change requests, available actions |
+| 6 | **Deterministic keyword/pattern rules** | **Before any AI.** Layer 0 safety overrides → exact keyword → pattern → contextual resolution |
+| 7 | **AI classification, if unresolved** | Later phase, gated. Message passed as delimited data. Confidence capped below any deterministic match |
+| 8 | **Action policy** | **Classification is not authorization.** Intent + order state + confidence + gates → permitted action, human review, or nothing |
+| 9 | **Update RTS risk** | Intent-driven signal contribution with a reason code (§10) |
+| 10 | **Create an intervention or task** | Where the intent warrants action (§11) |
+| 11 | **Audit** | Classification record, action taken **or refused and why**, resulting state and risk. Append-only |
+| 12 | **Make it available to staff** | Conversation view with order context |
+| 13 | **Allow controlled AI responses** | Later phase only, gated and approved (§18) |
 
 ### 9.3 Intent taxonomy
 
+Full catalogue, keyword dictionaries and action policy:
+**`docs/INBOUND_SMS_INTENT_CATALOG.md`**.
+
 | Intent | RTS meaning | Default action |
 | --- | --- | --- |
-| `DELIVERY_SCHEDULING` | Customer coordinating — **good sign** | Capture preference; task if actionable |
+| `ORDER_INFORMATION_CORRECT` | **Positive** — customer affirms the details | Clears `NOT_CONFIRMED`; may reach `ORDER_REVIEWED` |
 | `ADDRESS_CORRECTION` | Wrong address would have caused RTS | Correction request, high priority |
 | `PHONE_CORRECTION` | Rider could not reach them | Correction request, human review |
-| `ORDER_STATUS` | Engaged, uncertain | Auto-reply candidate (later) |
-| `TRACKING_REQUEST` | Engaged | Auto-reply candidate (later) |
-| `CANCELLATION_REQUEST` | **Near-certain RTS if shipped** | Urgent intervention; stop dispatch if possible |
+| `RECIPIENT_CORRECTION` | Wrong person asked to pay at the door | Correction request, human review |
+| `CANCELLATION_REQUEST` | **Near-certain RTS if shipped** | Urgent intervention; stop dispatch if still possible |
+| `ORDER_STATUS` | Engaged, uncertain | Reply with latest known status |
+| `TRACKING_REQUEST` | Engaged | Reply with latest known status |
+| `CUSTOMER_UNAVAILABLE` | Attempt will fail | Reschedule intervention |
+| `DELIVERY_SCHEDULING` | Customer coordinating — **good sign** | Capture preference; task if actionable |
+| `CALL_REQUEST` | Wants a human | Staff task, prioritised by risk |
 | `DID_NOT_ORDER` | **Fraudulent/duplicate order — certain RTS** | Urgent intervention; halt dispatch |
-| `UNAVAILABLE` | Attempt will fail | Reschedule intervention |
-| `READY_TO_RECEIVE` | **Positive signal** — reduces risk | Note on order; inform coordination |
-| `DELIVERY_PROBLEM` | Access, location, rider issue | Intervention |
-| `OPT_OUT` | Consent withdrawn | **Immediate suppression (§9.4)** |
+| `OPT_OUT` | Consent withdrawn | **Immediate suppression (§9.4)**. **Not an RTS signal** |
 | `GENERAL_QUESTION` | Engaged | Staff queue |
-| `OTHER` | Unclassified | Staff queue |
+| `OTHER` | Understood, no action implied | Staff queue |
+| `UNKNOWN` | Not understood | Staff queue; **no automated action** |
+| `NEEDS_HUMAN_REVIEW` | Understood but not safe to act on | Staff queue; **no automated action** |
 
 Classification rules:
 
 - **Confidence must be recorded** alongside the intent. Low confidence routes to
   a human; it does not silently pick the top label.
-- Multiple intents per message are possible (`UNAVAILABLE` +
+- Multiple intents per message are possible (`CUSTOMER_UNAVAILABLE` +
   `DELIVERY_SCHEDULING`). Store a list, not a single value.
-- **Start with deterministic rules** (keyword/pattern) for the unambiguous,
-  high-stakes intents — `OPT_OUT`, `DID_NOT_ORDER`, `CANCELLATION_REQUEST` —
-  before any AI classification. These must never depend on a model being
-  available.
+- **Start with deterministic rules** (keyword/pattern) before any AI
+  classification. `OPT_OUT` and `DID_NOT_ORDER` are Layer 0 safety overrides
+  that must never depend on a model being available.
+- **Longest and most specific match wins.** `WALA AKONG ORDER` is
+  `DID_NOT_ORDER`, not `CUSTOMER_UNAVAILABLE`.
+- **Keywords are never interpreted in isolation.** `"YES"` must not
+  automatically mean confirmation — its meaning depends on what the platform
+  last asked, via the `expected_reply_context` declared on the outbound
+  message (§7.3). A stale context does not resolve.
+- **Classification is not authorization.** A classified intent never by itself
+  permits a consequential action; the action policy decides, and high-stakes
+  intents route to a human regardless of confidence.
+- **Never state an outcome that has not happened** — an order is not cancelled,
+  an address not updated, a delivery not rescheduled, until it actually is.
+- Every classification records intent, confidence, `classification_method`
+  (`KEYWORD`/`PATTERN`/`AI`/`HUMAN`), matched keywords, conversation context,
+  order state at classification, and timestamp.
 - Expect **English, Filipino, Taglish, and regional languages**, with heavy
   abbreviation and misspelling. Rule sets must be data-driven and editable, not
   compiled in. Language coverage beyond English/Filipino is **UNKNOWN** (§22).
+- **Customers are never required to learn keyword syntax.** The dictionaries are
+  an internal classification mechanism; the only keyword ever surfaced to a
+  customer is the opt-out instruction, which is a compliance obligation.
 
 ### 9.4 Opt-out handling
 
@@ -732,12 +781,13 @@ They must be tuned against real outcome data before they mean anything.
 
 | Reason code | Signal | Phase | Proposed weight |
 | --- | --- | --- | --- |
-| `NOT_CONFIRMED` | Customer has not confirmed the order | Pre-dispatch | Medium |
-| `REVIEW_LINK_UNOPENED` | Review link never opened | Pre-dispatch | Medium |
-| `REVIEW_REMINDER_IGNORED` | Reminder also unopened | Pre-dispatch | Medium-high |
-| `INVALID_PHONE` | Number fails validation / unreachable / SMS undeliverable | Any | **High** |
+| `NOT_CONFIRMED` | No positive confirmation from seller process or customer | Pre-dispatch | **Low** |
+| `INVALID_PHONE` | Number fails validation / unreachable / **SMS delivery receipt reports failure** | Any | **High** |
 | `INCOMPLETE_ADDRESS` | Address missing required components | Pre-dispatch | **High** |
 | `ADDRESS_CORRECTION_PENDING` | Correction requested, not yet applied | Pre-dispatch | **Critical if dispatched** |
+| `CONTACT_CORRECTION_PENDING` | Phone correction requested, not yet applied | Pre-dispatch | High |
+| `RECIPIENT_CORRECTION_PENDING` | Recipient correction requested, not yet applied | Pre-dispatch | Medium-high |
+| `ACTIVE_REVIEW_UNANSWERED` | **The platform actively asked for action and got none** (§6.6) | Pre-dispatch | Medium |
 | `CANCELLATION_REQUESTED` | Customer asked to cancel | Any | **Critical** |
 | `DID_NOT_ORDER` | Customer denies placing the order | Any | **Critical** |
 | `CUSTOMER_UNAVAILABLE` | Customer states unavailability | Pre-delivery | High |
@@ -745,6 +795,23 @@ They must be tuned against real outcome data before they mean anything.
 | `DELIVERY_FAILED_REPEAT` | Two or more failed attempts | Delivery | **Critical** |
 | `COMMS_INDICATE_DIFFICULTY` | Message content indicates delivery difficulty | Any | Medium-high |
 | `NO_RESPONSE_TO_CRITICAL` | No response to important delivery notifications | Delivery | Medium |
+
+Risk-reducing signals (a model that only ever adds risk will flag everything):
+
+| Reason code | Signal | Effect |
+| --- | --- | --- |
+| `CUSTOMER_CONFIRMED_DETAILS` | Customer replied affirmatively by SMS | Clears `NOT_CONFIRMED` |
+| `ORDER_REVIEWED` | Customer confirmed on the form | Clears `NOT_CONFIRMED`, `ACTIVE_REVIEW_UNANSWERED` |
+| `RESCHEDULE_CONFIRMED` | Workable time agreed | Clears `CUSTOMER_UNAVAILABLE` |
+| `CORRECTION_APPLIED` | Correction applied | Clears the matching `*_CORRECTION_PENDING` |
+| `SMS_DELIVERED` | Delivery receipt confirms the handset received it | Prevents `INVALID_PHONE` |
+
+> **Removed in the no-click revision: `REVIEW_LINK_UNOPENED` and
+> `REVIEW_REMINDER_IGNORED`.** The awareness SMS tells the customer that no
+> action is needed (§6.3); scoring them for taking none would be incoherent and
+> unfair, and would swamp the flagged population with satisfied customers.
+> Reachability now comes from delivery receipts, which are objective and require
+> nothing of the customer. Rationale: `docs/RTS_PREVENTION_STRATEGY.md` §5.5.
 
 Additional signals to evaluate once data exists (**not yet approved**): customer
 RTS history, order value versus customer's history, zone/area RTS base rate,
@@ -1463,6 +1530,7 @@ is worse than none.
 | D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? *(Not in the supplied list, but real orders get cancelled — and cancelling early is an RTS win)* | **OPEN — recommend adding** | §5 |
 | D8 | Language coverage for intent classification beyond English/Filipino | **OPEN** | §9.3 |
 | D9 | Holdout/control cohort design for attribution | **OPEN** | §2.2 |
+| D10 | May prior RTS history trigger active review (`ORDER_REVIEW_REQUIRED`)? *(History-based signals need fairness review before use — §10.3)* | **OPEN** | §6.6 trigger list |
 
 ### 22.2 UNKNOWN external behaviour
 
@@ -1480,6 +1548,9 @@ is worse than none.
 | U10 | Google Sheets API quotas at expected volume | **UNKNOWN — must be measured** |
 | U11 | Every row in the §13.2 compliance register | **UNVERIFIED** |
 | U12 | Baseline RTS rate and current order volume | **UNKNOWN — needed to size everything and to prove impact** |
+| U13 | Whether inbound SMS can be received on a PH number at all, and on which identity | **UNKNOWN — the no-click model depends on it (§6.3, §9)** |
+| U14 | Whether inbound replies are billed to the customer | **UNKNOWN — a customer who pays to reply will reply less** |
+| U15 | Awareness SMS segment count and cost at the required content level | **UNKNOWN — 10 content elements will not fit one segment (§7.4)** |
 
 ### 22.3 Stated assumptions
 

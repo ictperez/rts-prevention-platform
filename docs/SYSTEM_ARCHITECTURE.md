@@ -113,13 +113,17 @@ platform/
 │   ├── templates/     rendering, variable validation, length/segment logic
 │   ├── automation/    condition evaluation, action planning (no execution)
 │   ├── conversation/  threading rules, intent rule engine (deterministic)
+│   │                  normalization · keyword/pattern layers · contextual
+│   │                  resolution · confidence · conflict resolution
 │   └── policy/        suppression, consent, frequency caps, quiet hours
 │
 ├── application/       USE CASES — orchestration, impure via ports
 │   ├── ingest/        order detection, normalization, upsert, divergence
 │   ├── verification/  review tokens, form submission, correction requests
 │   ├── messaging/     outbox, send pipeline, delivery receipts
-│   ├── inbound/       inbound pipeline, customer/order matching
+│   ├── inbound/       inbound pipeline, customer/order matching,
+│   │                  context assembly, action policy (separate from
+│   │                  classification)
 │   ├── automation/    trigger dispatch, run execution, retries, idempotency
 │   ├── risk/          recalculation triggers, score persistence, threshold fire
 │   ├── intervention/  intervention lifecycle, assignment, outcome capture
@@ -225,16 +229,25 @@ datasets it writes.
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ 4. ORDER AWARENESS            automation ORDER_CREATED → SEND_SMS            │
-│    ORDER_CONFIRMATION template rendered; suppression + caps checked;         │
-│    CREATE_REVIEW_LINK mints a token.                                         │
+│    ORDER_CONFIRMATION rendered with name, order no., summary, COD total and  │
+│    address — enough to RECOGNISE THE ORDER WITHOUT CLICKING ANYTHING.        │
+│    States "if everything is correct, you don't need to do anything",         │
+│    invites a reply, and carries the review link for corrections.             │
 │    Writes: SMSLogs (or outbox), OrderReviewTokens, AutomationRuns            │
 └───────────────────────────────┬─────────────────────────────────────────────┘
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ 5. CUSTOMER VERIFICATION      WebCake form + formapi                         │
-│    State: ORDER_REVIEW_REQUIRED → (customer opens, confirms)                 │
-│    State: ORDER_REVIEWED        Writes: OrderReviewSubmissions               │
-│    Not opened in window → ORDER_REVIEW_REMINDER → risk signal                │
+│ 5. CUSTOMER VERIFICATION      customer-initiated — SILENCE IS THE NORM       │
+│    Most orders pass straight through: no reply, no click, no risk signal.    │
+│                                                                             │
+│    Customer replies "tama po"  → ORDER_REVIEWED  (inbound pipeline, §7)      │
+│    Customer opens + confirms   → ORDER_REVIEWED  (WebCake form)              │
+│    Customer replies/submits a correction → ORDER_CORRECTION_REQUESTED        │
+│    Customer does nothing       → NO PENALTY. Proceeds normally.              │
+│                                                                             │
+│    ORDER_REVIEW_REQUIRED is now reserved for orders where the platform       │
+│    ACTIVELY needs action (incomplete address, invalid phone, high value,     │
+│    already-high risk). Only there do reminder and non-response signals apply.│
 └───────────────┬─────────────────────────────────────┬───────────────────────┘
                 │ confirms                            │ requests correction
                 │                                     ▼
@@ -317,6 +330,12 @@ at stages 4–6, before any freight has been spent.
 └────────────────────────────────┬─────────────────────────────────────────────┘
                                  ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
+│ NORMALIZE                         domain/conversation (pure)                  │
+│   Trim · uppercase · strip diacritics/emoji · collapse repeats ·              │
+│   expand shorthand.  RAW IS PRESERVED AND IMMUTABLE.  Never translates.       │
+└────────────────────────────────┬─────────────────────────────────────────────┘
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
 │ CUSTOMER IDENTIFICATION           application/inbound                         │
 │   Normalize to E.164 (+63…) → match Customers.phone_e164                      │
 │   No match → quarantine queue. STILL STORED. Never discarded.                 │
@@ -339,22 +358,46 @@ at stages 4–6, before any freight has been spent.
 └────────────────────────────────┬─────────────────────────────────────────────┘
                                  ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ CLASSIFICATION                    ── TWO STAGES, IN THIS ORDER ──             │
+│ CONVERSATION CONTEXT              application/inbound                         │
+│   Assemble: last outbound template + its expected_reply_context ·             │
+│   recent messages · order state · shipment state · open change requests ·     │
+│   open interventions · available actions.                                     │
+│   Without this, "YES" cannot be resolved to any meaning.                      │
+└────────────────────────────────┬─────────────────────────────────────────────┘
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ CLASSIFICATION                ── LAYERED, DETERMINISTIC FIRST ──              │
 │                                                                               │
-│   Stage 1: DETERMINISTIC RULES (never optional, never AI)                     │
-│     OPT_OUT · DID_NOT_ORDER · CANCELLATION_REQUEST                            │
-│     A rule hit here short-circuits. OPT_OUT suppresses immediately.           │
+│   Layer 0  SAFETY OVERRIDES   OPT_OUT · DID_NOT_ORDER                         │
+│            Never model-dependent, never bypassed by context.                  │
+│   Layer 1  EXACT KEYWORD      method = KEYWORD  · longest match wins          │
+│   Layer 2  PATTERN            method = PATTERN  · anchored, entity extraction │
+│   Layer 3  CONTEXTUAL         resolve affirmatives/negations against the      │
+│            RESOLUTION         expected_reply_context; stale context → human   │
+│   Layer 4  AI (gated, later)  method = AI · message passed as DATA ·          │
+│            confidence capped BELOW any deterministic match                    │
+│   Layer 5  HUMAN ESCALATION   method = HUMAN · UNKNOWN | NEEDS_HUMAN_REVIEW   │
 │                                                                               │
-│   Stage 2: AI CLASSIFICATION (later phase, gated)                             │
-│     classify_inbound_message → intents[] + confidence, message as DATA        │
-│     Low confidence → human. Never silently picks the top label.               │
-│   Writes: ConversationMessages.intents[], confidence, AITasks                 │
+│   Multi-intent is normal — store a LIST. Conflicts resolve toward the         │
+│   cheaper error (a needless review, not a missed correction).                 │
+│   Writes: ConversationMessages (intents[], confidence, method,                │
+│           matched_keywords, context, order_state_at_classification), AITasks  │
+└────────────────────────────────┬─────────────────────────────────────────────┘
+                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ACTION POLICY                     application/inbound                         │
+│   CLASSIFICATION IS NOT AUTHORIZATION.                                        │
+│   intent + order state + shipment state + confidence + gates                  │
+│     → permitted action | human review | nothing.                              │
+│   High-stakes intents route to a human regardless of confidence.              │
+│   Refusals are recorded, not silently dropped.                                │
 └────────────────────────────────┬─────────────────────────────────────────────┘
                                  ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ RISK UPDATE                       domain/risk (pure)                          │
 │   Intent contributes a signal → recompute → append RTSRiskScores              │
-│   Positive intents (READY_TO_RECEIVE) lower risk; they are not ignored.       │
+│   Positive intents (ORDER_INFORMATION_CORRECT) lower risk and clear           │
+│   NOT_CONFIRMED; they are not ignored.                                        │
 └────────────────────────────────┬─────────────────────────────────────────────┘
                                  ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -367,9 +410,10 @@ at stages 4–6, before any freight has been spent.
 │ RTS INTERVENTION                                                              │
 │   Intent → intervention type:                                                 │
 │     DID_NOT_ORDER / CANCELLATION_REQUEST → HOLD_DISPATCH, CANCEL_ORDER        │
-│     ADDRESS_CORRECTION / PHONE_CORRECTION → correction request + hold         │
-│     UNAVAILABLE / DELIVERY_SCHEDULING     → RESCHEDULE_DELIVERY               │
-│     DELIVERY_PROBLEM                      → RECOVER_FAILED_DELIVERY           │
+│     ADDRESS_ / PHONE_ / RECIPIENT_CORRECTION → correction request + hold      │
+│     CUSTOMER_UNAVAILABLE / DELIVERY_SCHEDULING → RESCHEDULE_DELIVERY          │
+│     CALL_REQUEST                          → staff task, prioritised by risk   │
+│     ORDER_INFORMATION_CORRECT             → clears NOT_CONFIRMED (no action)  │
 │   Writes: RTSInterventions, OrderChangeRequests, AuditLogs                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -380,6 +424,18 @@ worth more than every tracking event combined — it converts a guaranteed retur
 into a cancellation before a peso of freight is spent. The pipeline is therefore
 built to never drop a message: unmatched numbers are quarantined, not discarded;
 ambiguous orders are flagged, not guessed.
+
+**Under the no-click awareness model this pipeline is load-bearing, not
+supplementary.** Customers are told they need not click anything and are invited
+to reply in their own words, so the reply is now the primary correction channel
+and the primary source of positive confirmation. Full specification:
+[`INBOUND_SMS.md`](INBOUND_SMS.md); dictionaries and action policy:
+[`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md).
+
+**Dependency worth repeating here:** inviting replies requires a number that can
+receive them, and the feasibility research found that a registered Philippine
+alphanumeric sender ID is one-way (§5 of that document). This is blocking
+unknown **B2**, and this model raises its severity.
 
 ---
 

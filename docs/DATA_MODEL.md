@@ -227,8 +227,15 @@ I = immutable, U = updatable.
 
 `template_id` (PK) · `category` · `name` · `description` · `language` ·
 `body` · `variables` (JSON) · `message_class`
-(`TRANSACTIONAL`\|`PROMOTIONAL`) · `enabled` · `max_length` · `version` ·
-`created_at` · `updated_at` · `updated_by`
+(`TRANSACTIONAL`\|`PROMOTIONAL`) · **`expected_reply_context`** · `enabled` ·
+`max_length` · `version` · `created_at` · `updated_at` · `updated_by`
+
+> **`expected_reply_context`** ∈ `NONE` \| `ORDER_DETAILS_CONFIRMATION` \|
+> `AVAILABILITY_QUERY` \| `RESCHEDULE_PROPOSAL` \| `CANCELLATION_CONFIRMATION` \|
+> `CORRECTION_CONFIRMATION`. It declares what kind of reply the message invites,
+> and it is what makes an inbound `"YES"` resolvable to a meaning. Without it,
+> affirmatives and negations cannot be classified — see
+> [`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md) §7.
 
 ### 4.11 `SMSLogs` 🔴 **A**
 
@@ -236,7 +243,12 @@ I = immutable, U = updatable.
 `template_version` · `to_phone_masked` · `body_ref` · `message_class` ·
 `status` (`QUEUED`\|`OUTBOX`\|`SENT`\|`DELIVERED`\|`FAILED`\|`SUPPRESSED`) ·
 `suppression_reason` · `segments` · `cost`, `currency` · `queued_at` ·
-`sent_at` · `provider_message_id` · `idempotency_key` · `correlation_id`
+`sent_at` · `provider_message_id` · **`expected_reply_context`** ·
+**`reply_context_expires_at`** · `idempotency_key` · `correlation_id`
+
+> The context is copied onto the sent message, not merely referenced from the
+> template, so a reply arriving months later can still be resolved against what
+> was actually asked at the time.
 
 > `OUTBOX` is the status used when `SMS_ALLOW_SEND` is false — the message is
 > fully rendered and recorded, just never transmitted.
@@ -259,21 +271,67 @@ I = immutable, U = updatable.
 
 ### 4.14 `Conversations` 🟡 U
 
-`conversation_id` (PK) · `customer_id` · `order_id` · `channel_id`
-(sticky routing) · `state` (`OPEN`\|`PENDING_CUSTOMER`\|`PENDING_STAFF`\|`RESOLVED`) ·
-`assignee` · `last_inbound_at` · `last_outbound_at` · `intervention_id` ·
+`conversation_id` (PK) · `customer_id` · `order_id` · `inbound_channel_id` ·
+`outbound_channel_id` · `state`
+(`OPEN`\|`PENDING_CUSTOMER`\|`PENDING_STAFF`\|`RESOLVED`) ·
+`assignee` · `last_inbound_at` · `last_outbound_at` ·
+**`awaiting_reply_context`** · **`awaiting_since`** · `intervention_id` ·
 `summary` · `created_at` · `updated_at`
+
+> **Inbound and outbound channel are separate fields.** The feasibility research
+> found that a registered Philippine alphanumeric sender ID is one-way, so the
+> number a customer replies to may not be the number that messaged them. Modelling
+> one `channel_id` would make that state unrepresentable.
 
 ### 4.15 `ConversationMessages` 🔴 A
 
-`conv_message_id` (PK) · `conversation_id` (FK) · `direction`
-(`INBOUND`\|`OUTBOUND`) · `source_ref` (→ `InboundMessages`/`SMSLogs`) ·
-`body_ref` · `intents` (JSON list) · `confidence` · `classifier`
-(`RULES`\|`AI`\|`HUMAN`) · `classifier_version` · `created_at`
+| Column | Type | Notes |
+| --- | --- | --- |
+| `conv_message_id` | text | PK |
+| `conversation_id` | text | FK |
+| `direction` | enum | `INBOUND` \| `OUTBOUND` |
+| `source_ref` | text | → `InboundMessages` / `SMSLogs` |
+| `body_ref` | text | Reference to the stored body |
+| `normalized_body_ref` | text | Derived; recomputable when rules change |
+| `intents` | JSON list | **Always a list**, ranked by conflict-resolution order |
+| `primary_intent` | enum | What the action policy acted on |
+| `confidence` | decimal | 0.00–1.00 |
+| `classification_method` | enum | `KEYWORD` \| `PATTERN` \| `AI` \| `HUMAN` |
+| `matched_keywords` | JSON list | The exact dictionary entries that fired |
+| `matched_patterns` | JSON list | Pattern identifiers, not raw regex |
+| `extracted_entities` | JSON | Proposed phone / address text / date-time — **proposals only** |
+| `conversation_context` | JSON | The context object as evaluated |
+| `expected_reply_context` | enum | What the last outbound message invited |
+| `order_state_at_classification` | enum | **Frozen** at classification time |
+| `risk_level_at_classification` | enum | **Frozen** at classification time |
+| `classifier_version` | text | Dictionary / model version |
+| `classification_timestamp` | text | ISO-8601 with offset |
+| `action_taken` | text | The action executed, or `NONE` |
+| `action_refused_reason` | text | **Why no action was taken** |
+| `resulting_order_state` | enum | After the action |
+| `resulting_risk_level` | enum | After the risk update |
+| `resulting_risk_score_id` | text | → `RTSRiskScores` |
+| `human_intervention_id` | text | → `RTSInterventions` |
+| `ai_task_id` | text | → `AITasks` |
+| `escalated_to_human` | bool | |
+| `human_correction` | JSON | Original vs corrected intent — **the tuning dataset** |
+| `audit_ref` | text | → `AuditLogs` |
+| `created_at` | text | |
 
-> Intents are a **list**. "I won't be home tomorrow, can you deliver Saturday?"
-> is `UNAVAILABLE` + `DELIVERY_SCHEDULING`, and collapsing it to one label loses
-> the actionable half.
+> **Intents are a list.** *"Wala ako bukas, pwede ba Saturday?"* is
+> `CUSTOMER_UNAVAILABLE` + `DELIVERY_SCHEDULING`, and collapsing it to one label
+> loses the actionable half.
+>
+> **`order_state_at_classification` is frozen deliberately.** The order will have
+> moved on; the classification must stay explainable against the state that
+> actually produced it.
+>
+> **`action_refused_reason` is as important as `action_taken`.** "Classified as a
+> cancellation, not actioned because the parcel was already in transit" is
+> exactly what an operator or auditor needs to see.
+>
+> **`human_correction` is the tuning dataset.** Every operator override is a
+> labelled example, and the only honest measure of classification accuracy.
 
 ### 4.16 `CommunicationChannels` 🟡 U
 

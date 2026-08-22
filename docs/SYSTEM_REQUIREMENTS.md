@@ -137,10 +137,15 @@ approved corrections.** It never becomes a second source of truth for order data
 | ID | Requirement | Priority | Phase | RTS justification |
 | --- | --- | --- | --- | --- |
 | FR-3.1 | Send a transactional SMS on `ORDER_CREATED` | MUST | 3 | Highest-leverage moment: the customer learns the order exists |
-| FR-3.2 | The message must carry seller identity, order reference, item summary, COD total, abbreviated address, review link, and help contact | MUST | 3 | Unrecognized order, surprise price and wrong address are the three commonest refusal causes |
-| FR-3.3 | Issue a secure review link with the awareness message | MUST | 4 | Awareness without a correction path only informs; it does not prevent |
-| FR-3.4 | Send at most one `ORDER_REVIEW_REMINDER` if the link is unopened within a configurable window | MUST | 3 | Recovers non-openers once; repeat messaging drives opt-outs |
-| FR-3.5 | Treat continued non-opening as a risk signal, not a reason to keep messaging | MUST | 3 | Guardrail: opt-out rate must not rise |
+| FR-3.2 | The message must carry seller identity, **customer name**, order number, **order summary**, **total payable on delivery**, **delivery address**, review link, and help contact | MUST | 3 | Unrecognized order, surprise price and wrong address are the three commonest refusal causes |
+| FR-3.2a | **The message must let the customer recognise the order without opening any link** | MUST | 3 | A click is friction; recognition at hour zero is the whole point |
+| FR-3.2b | **The message must state that no action is needed if everything is correct** | MUST | 3 | Sets the expectation that silence is normal and expected |
+| FR-3.2c | **The message must invite the customer to reply** | MUST | 3 | Replying is the lowest-friction correction path available |
+| FR-3.2d | **The customer must never be required to click a link merely to acknowledge an order** | MUST | 3 | Chasing acknowledgement from satisfied customers drives opt-outs — a guardrail metric |
+| FR-3.3 | Issue a secure review link with the awareness message, **presented as a correction tool, not a confirmation gate** | MUST | 4 | Awareness without a correction path only informs; it does not prevent |
+| FR-3.4 | Send at most one `ORDER_REVIEW_REMINDER`, **and only for orders in `ORDER_REVIEW_REQUIRED`** where the platform actively requested action | MUST | 3 | Repeat messaging to customers who were told to do nothing drives opt-outs |
+| FR-3.5 | **Never treat non-response to the awareness SMS as a risk signal** | MUST | 3 | **The platform cannot tell customers not to act and then penalise inaction.** Non-response signals apply only where a question was genuinely asked |
+| FR-3.5a | Enter `ORDER_REVIEW_REQUIRED` only on a defined trigger (incomplete address, invalid phone, high value, already-high risk) | MUST | 3 | Keeps the friction where it is justified |
 | FR-3.6 | Send delivery-coordination messages at `IN_TRANSIT` and `OUT_FOR_DELIVERY` | MUST | 3 | `OUT_FOR_DELIVERY` is the highest-value coordination message |
 | FR-3.7 | Send a recovery message on `DELIVERY_FAILED` | MUST | 3 | The recovery window is short and closes permanently |
 
@@ -226,13 +231,31 @@ approved corrections.** It never becomes a second source of truth for order data
 | FR-8.4 | Quarantine unmatched senders for staff review; never discard | MUST | 3 | Discarding loses a live customer |
 | FR-8.5 | Identify the order best-effort; record ambiguity explicitly | MUST | 3 | A wrong order attachment sends a wrong intervention |
 | FR-8.6 | Thread messages into conversations per customer and, where known, per order | MUST | 3 | Operators need continuity |
-| FR-8.7 | Classify with deterministic rules **first** for `OPT_OUT`, `DID_NOT_ORDER`, `CANCELLATION_REQUEST` | MUST | 3 | These must never depend on a model being available |
-| FR-8.8 | Support the 13 intents in `CLAUDE.md` §9.3, storing a **list** with confidence | MUST | 3 | Real messages carry more than one intent |
-| FR-8.9 | Route low-confidence classifications to a human | MUST | 3 | Never silently pick the top label |
+| FR-8.6a | **Normalize message text deterministically before matching, preserving the raw original immutably** | MUST | 3 | Same input must always classify the same way; the original must survive rule changes |
+| FR-8.7 | **Run a deterministic keyword/pattern layer BEFORE any AI classification** | MUST | 3 | Classification must not depend on a model being available |
+| FR-8.7a | Handle `OPT_OUT` and `DID_NOT_ORDER` as Layer 0 safety overrides that no context or model can bypass | MUST | 3 | One is a compliance breach, the other a guaranteed return |
+| FR-8.7b | **Prefer the longest and most specific match within a layer** | MUST | 3 | `WALA AKONG ORDER` must not be read as `CUSTOMER_UNAVAILABLE` |
+| FR-8.7c | Apply the conflict-resolution order in the intent catalogue, biased toward the cheaper error | MUST | 3 | An unnecessary review costs minutes; a missed correction costs a parcel |
+| FR-8.8 | Support the **14 intents plus `UNKNOWN` and `NEEDS_HUMAN_REVIEW`** in [`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md) §2, storing a **list** with confidence | MUST | 3 | Real messages carry more than one intent |
+| **FR-8.8a** | **Resolve context-dependent replies against the `expected_reply_context` declared by the last outbound message** | MUST | 3 | **`"YES"` must not automatically mean confirmation — its meaning depends on what was asked** |
+| FR-8.8b | Treat a context older than a configurable window as stale and unresolvable | MUST | 3 | A `YES` five days later confirms nothing |
+| FR-8.8c | Record `intent`, `confidence`, `classification_method` (`KEYWORD`/`PATTERN`/`AI`/`HUMAN`), `matched_keywords`, `conversation_context`, `order_state_at_classification`, `classification_timestamp` on every message | MUST | 3 | A past classification must remain explainable |
+| FR-8.8d | Extract entities (proposed phone, address text, date/time) as **proposals only**, never applied values | MUST | 3 | Extraction is not authorization |
+| FR-8.9 | Route low-confidence classifications to a human; distinguish `UNKNOWN` from `NEEDS_HUMAN_REVIEW` | MUST | 3 | Never silently pick the top label; the two route and tune differently |
+| **FR-8.9a** | **Separate classification from action: a classified intent must not by itself authorize a consequential action** | MUST | 3 | Classification describes; the action policy decides |
+| FR-8.9b | Evaluate the action policy against intent, order state, shipment state, confidence and gates | MUST | 3 | A cancellation is only actionable pre-handover |
+| FR-8.9c | Route `DID_NOT_ORDER`, `CANCELLATION_REQUEST` and every correction intent to a human **regardless of confidence** | MUST | 3 | High confidence justifies urgency, never autonomy |
+| FR-8.9d | **Never state that an order was cancelled, an address updated, or a delivery rescheduled until it actually has been** | MUST | 3 | A customer who believes their order is cancelled will refuse the parcel — creating the RTS the platform exists to prevent |
+| FR-8.9e | Record refused actions and the reason, not only executed ones | MUST | 3 | "We classified X and did not act, because Y" is what an operator needs |
 | FR-8.10 | Suppress immediately on `OPT_OUT`, cancel pending sends, log, never reverse by automation | MUST | 3 | Legal and ethical obligation |
+| FR-8.10a | **Do not treat `OPT_OUT` as an RTS risk signal** | MUST | 3 | Withdrawing messaging consent says nothing about willingness to accept a parcel |
 | FR-8.11 | Show conversations beside order timeline, risk score and reasons | MUST | 6 | Context is what makes an operator's reply effective |
-| FR-8.12 | Keep intent rules data-driven and editable, covering English, Filipino and Taglish | MUST | 3 | Language coverage will change constantly |
+| FR-8.12 | Keep intent rules data-driven, versioned and editable without a deploy, covering English, Filipino and Taglish | MUST | 3 | Language coverage will change constantly |
+| FR-8.12a | Store operator overrides of a classification as the tuning dataset | SHOULD | 6 | The only honest measure of classification accuracy |
+| FR-8.12b | Test dictionary changes against a corpus of stored, **PII-redacted** real messages before activation | MUST | 6 | Prevents a regression reaching live traffic |
 | FR-8.13 | Allow controlled AI replies | MAY | 7 | Only after everything above works |
+| FR-8.14 | **Accept confirmation by SMS reply as a route to `ORDER_REVIEWED`** | MUST | 3 | Under the no-click model this is the primary confirmation path |
+| FR-8.15 | Cap AI confidence below any deterministic match | MUST | 7 | A model must never override a rule |
 
 ---
 
@@ -246,7 +269,10 @@ approved corrections.** It never becomes a second source of truth for order data
 | FR-9.4 | Implement scoring as a pure function with no I/O, clock or randomness | MUST | 2 | Table-testable and reproducible |
 | FR-9.5 | Recalculate on every relevant event, not only on a schedule | MUST | 2 | Late detection means a closed intervention window |
 | FR-9.6 | Append every score to `RTSRiskScores` with reasons and model version; never overwrite | MUST | 2 | Historical scores must stay explainable after retuning |
-| FR-9.7 | Support the 13 signals in `CLAUDE.md` §10.3 | MUST | 2 | — |
+| FR-9.7 | Support the signals in [`RTS_PREVENTION_STRATEGY.md`](RTS_PREVENTION_STRATEGY.md) §5 | MUST | 2 | — |
+| **FR-9.7a** | **Do not score non-response to a message that told the customer no action was needed** | MUST | 2 | Incoherent and unfair; it would bury real risk under satisfied customers |
+| FR-9.7b | Derive reachability from **SMS delivery receipts**, not from link engagement | MUST | 5 | Objective, and requires nothing of the customer |
+| FR-9.7c | Accept an affirmative SMS reply as a risk-reducing signal (`CUSTOMER_CONFIRMED_DETAILS`) | MUST | 3 | Replaces the form click as positive confirmation |
 | FR-9.8 | Apply time decay to ageing signals | SHOULD | 2 | A stale failure should not dominate a rescheduled order |
 | FR-9.9 | Remove resolved signals rather than offsetting them | MUST | 2 | An applied correction must clear `ADDRESS_CORRECTION_PENDING` |
 | FR-9.10 | Fire `RTS_RISK` once per level per order on upward crossing | MUST | 3 | Prevents intervention spam on recalculation |
