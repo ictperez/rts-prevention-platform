@@ -96,7 +96,11 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ORDER_LIFECYCLE.md          # States, transitions, risk overlay, edge cases
     ├── DATA_MODEL.md               # The 24 Sheets datasets, conventions, migration
     ├── RTS_PREVENTION_STRATEGY.md  # Risk model, signals, intervention playbooks
-    └── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
+    ├── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
+    ├── FEASIBILITY_AND_INTEGRATION_RESEARCH.md  # Vendor capability research
+    ├── PHILIPPINES_SMS_COMPLIANCE.md            # PH SMS/privacy research register
+    ├── RTS_BASELINE_DATA_REQUIREMENTS.md        # Baseline dataset specification
+    └── FEASIBILITY_DECISION.md                  # GO / NO-GO per subsystem
 ```
 
 Application directories will be added once the stack is agreed.
@@ -105,17 +109,20 @@ Application directories will be added once the stack is agreed.
 
 ## Next steps
 
-Phase 1 of [`docs/IMPLEMENTATION_ROADMAP.md`](docs/IMPLEMENTATION_ROADMAP.md).
-In order:
+A feasibility pass is complete — see
+[`docs/FEASIBILITY_DECISION.md`](docs/FEASIBILITY_DECISION.md)
+(**GO WITH CONDITIONS**). The four actions that change the plan if they resolve
+badly, in parallel and none needing a stack decision:
 
-1. **Choose the technology stack** — blocks all implementation.
-2. **Research the unknowns in parallel:** Pancake API documentation, the J&T
-   access path, WebCake's custom-HTML constraints, and the current RTS baseline.
-   Each can invalidate a large design decision, and each is cheap to check now.
-3. **Add CI** with lint, tests and secret scanning before the first feature merge.
-4. **Build the domain core on mocks**, writing the safety test suite first.
-5. **Awareness and verification before anything else** — that is where most
-   preventable RTS lives.
+1. **Open the Pancake API docs and establish the writable-field list** — the
+   largest single risk to the design.
+2. **Confirm inbound SMS on a Philippine number with a named provider**, in
+   writing.
+3. **Run the WebCake compatibility test** (14 tests, no code required).
+4. **Collect the RTS baseline** — nothing is measurable without it.
+
+Then: legal review, sender-ID and SIM registration (2–4 weeks lead time), the
+stack decision, CI with secret scanning, and only then the domain core on mocks.
 
 ---
 
