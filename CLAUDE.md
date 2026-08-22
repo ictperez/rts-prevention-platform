@@ -518,6 +518,15 @@ Respect frequency caps (§7.5) and opt-outs (§13) absolutely.
 - **Escape and sanitize** all interpolated values. Order data is external input.
 - **Never interpolate a raw token or credential** into a template. Links carry
   short-lived opaque tokens only (§17.3).
+- **The brand name must lead the message body.** The MVP transport sends from
+  an ordinary mobile number with no branded sender ID, so the body is the only
+  thing identifying the sender.
+- **Do not advertise cancellation in routine customer SMS.** The platform still
+  recognises and acts on customer-initiated cancellation (§9.3).
+- Routine messages prioritise **order awareness, address accuracy, delivery
+  readiness and successful receipt**.
+- **A link is never a critical dependency.** Every correction path must work by
+  plain-text SMS reply alone.
 - Enforce a configured maximum length; log segment count and estimated cost.
   Truncate item lists deterministically (e.g. first item + "and N more"), never
   mid-word or mid-URL.
@@ -907,7 +916,9 @@ The platform must support multiple SMS/SIM communication channels
 | --- | --- |
 | `channel_id` | Stable identifier |
 | `phone_number` | E.164 |
-| `provider_type` | e.g. `GSM_MODEM`, `ANDROID_GATEWAY`, `API_PROVIDER`, `MOCK` |
+| `provider_type` | `ANDROID_GATEWAY` (MVP), `API_PROVIDER`, `MOCK` |
+| `business_id` | The brand this channel serves — **the primary routing key** |
+| `device_id` | The gateway device carrying this channel |
 | `status` | `ACTIVE` \| `PAUSED` \| `DISABLED` \| `FAILED` |
 | `inbound_enabled` | Boolean |
 | `outbound_enabled` | Boolean |
@@ -920,8 +931,15 @@ The platform must support multiple SMS/SIM communication channels
 
 ### 12.3 Architecture
 
+- **MVP transport: an owner-operated Android SMS gateway on a SMART prepaid
+  SIM** (`D3` resolved). No commercial SMS provider is used. The sender identity
+  is the **real SIM mobile number**; no alphanumeric sender ID is registered,
+  requested, or simulated. Full design: `docs/SMS_GATEWAY_ARCHITECTURE.md`.
 - A **channel abstraction** with one interface and multiple implementations. A
   `MOCK` channel is the default in development and tests.
+- **The gateway sits downstream of the send pipeline and adds no bypass.** With
+  `SMS_ALLOW_SEND` closed nothing is enqueued to a device, so a tampered device
+  has nothing to send.
 - **Routing and failover are designed for but not necessarily implemented in the
   MVP.** The router interface must exist from the start so a single-channel MVP
   does not hard-code assumptions.
@@ -938,9 +956,15 @@ evade blocking or filtering, spoofing sender IDs, circumventing registration or
 sender-ID approval requirements, deliberately fragmenting sends to defeat
 volume detection, or using unregistered SIMs to avoid attribution.
 
-Legitimate uses of multiple channels are: capacity within each channel's
-permitted limits, redundancy when a channel fails, separating transactional
-from support traffic, and geographic or network-operator coverage.
+Legitimate uses of multiple channels are: **serving separate businesses and
+brands** (the primary reason), capacity within each channel's permitted limits,
+redundancy when a channel fails, separating transactional from support traffic,
+and geographic or network-operator coverage.
+
+This is enforced structurally: the router selects on brand, purpose, health and
+headroom, and **has no input representing carrier block state**. If a number is
+throttled or blocked, the platform stops, alerts, and an operator contacts the
+carrier — it does not move traffic to another SIM.
 
 Philippine SIM registration obligations apply to every number the platform
 sends from (§13). If a channel cannot be operated in compliance, it must not be
@@ -1523,7 +1547,7 @@ is worse than none.
 | --- | --- | --- | --- |
 | D1 | Technology stack (runtime, framework, test tooling) | **OPEN** | All implementation |
 | D2 | Hosting/deployment target and data residency | **OPEN** | §13 cross-border question |
-| D3 | SMS provider(s) and channel type (`GSM_MODEM` / `ANDROID_GATEWAY` / `API_PROVIDER`) | **OPEN** | §12, §13 SIM registration |
+| ~~D3~~ | ~~SMS provider(s) and channel type~~ | **RESOLVED — owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
 | D5 | Where the backend API for the WebCake form is hosted | **OPEN** | §17 |
 | D6 | Which AI model/provider backs the VA | **OPEN** | §18 |
@@ -1548,8 +1572,10 @@ is worse than none.
 | U10 | Google Sheets API quotas at expected volume | **UNKNOWN — must be measured** |
 | U11 | Every row in the §13.2 compliance register | **UNVERIFIED** |
 | U12 | Baseline RTS rate and current order volume | **UNKNOWN — needed to size everything and to prove impact** |
-| U13 | Whether inbound SMS can be received on a PH number at all, and on which identity | **UNKNOWN — the no-click model depends on it (§6.3, §9)** |
-| U14 | Whether inbound replies are billed to the customer | **UNKNOWN — a customer who pays to reply will reply less** |
+| ~~U13~~ | ~~Whether inbound SMS can be received on a PH number~~ | **RESOLVED — a physical SIM sends and receives on the same number** |
+| U16 | Android/carrier behaviour behind the gateway: delivery reports, outgoing-SMS guard, restricted permissions, Doze, balance readability | **NEEDS VERIFICATION — see `docs/SMS_GATEWAY_ARCHITECTURE.md` §15** |
+| U17 | SMART's fair-use / anti-spam thresholds for a prepaid SIM | **UNKNOWN — ask SMART in writing; do not probe empirically** |
+| U14 | Whether inbound replies to the SIM are billed to the customer | **UNKNOWN — ask SMART. A customer who pays to reply will reply less** |
 | U15 | Awareness SMS segment count and cost at the required content level | **UNKNOWN — 10 content elements will not fit one segment (§7.4)** |
 
 ### 22.3 Stated assumptions

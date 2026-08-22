@@ -123,7 +123,8 @@ Applied to every dataset without exception.
 `sde_` delivery event · `inm_` inbound message · `cnv_` conversation ·
 `cmg_` conversation message · `chn_` channel · `aut_` automation ·
 `arn_` automation run · `rtc_` RTS case · `rsc_` risk score ·
-`itv_` intervention · `ait_` AI task · `aud_` audit · `evt_` system event
+`itv_` intervention · `ait_` AI task · `aud_` audit · `evt_` system event ·
+`dev_` gateway device · `msg_` outbound gateway message
 
 ---
 
@@ -241,7 +242,9 @@ I = immutable, U = updatable.
 
 `sms_id` (PK) · `order_id` · `customer_id` · `channel_id` · `template_id` ·
 `template_version` · `to_phone_masked` · `body_ref` · `message_class` ·
-`status` (`QUEUED`\|`OUTBOX`\|`SENT`\|`DELIVERED`\|`FAILED`\|`SUPPRESSED`) ·
+`status` (`QUEUED`\|`OUTBOX`\|`LEASED`\|`SENT`\|`DELIVERED`\|`DELIVERY_UNKNOWN`\|`FAILED`\|`EXPIRED`\|`SUPPRESSED`) ·
+`device_id` · `lease_expires_at` · `segments_sent` · `segments_delivered` ·
+`platform_result_code` · `attempt` ·
 `suppression_reason` · `segments` · `cost`, `currency` · `queued_at` ·
 `sent_at` · `provider_message_id` · **`expected_reply_context`** ·
 **`reply_context_expires_at`** · `idempotency_key` · `correlation_id`
@@ -335,14 +338,66 @@ I = immutable, U = updatable.
 
 ### 4.16 `CommunicationChannels` 🟡 U
 
-`channel_id` (PK) · `phone_number` (E.164) · `provider_type`
-(`GSM_MODEM`\|`ANDROID_GATEWAY`\|`API_PROVIDER`\|`MOCK`) · `purpose`
+`channel_id` (PK) · `phone_number` (E.164 — **the real SIM MSISDN; the MVP
+sender identity**) · `provider_type`
+(`ANDROID_GATEWAY`\|`API_PROVIDER`\|`MOCK`) · **`business_id`** (the brand this
+channel serves — the primary routing key) · `purpose`
 (`TRANSACTIONAL`\|`SUPPORT`) · `status` · `inbound_enabled` ·
 `outbound_enabled` · `rate_limit_per_minute/hour/day` · `health_status` ·
 `last_health_check_at` · `last_successful_message_at` · `last_error` ·
 `last_error_at` · `sent_count` · `delivered_count` · `failed_count` ·
 `inbound_count` · `stats_period_start` · `sim_registration_status` ·
-`created_at` · `updated_at`
+**`device_id`** (→ `GatewayDevices`) · `created_at` · `updated_at`
+
+> **There is no `blocked` or `throttled` routing input, deliberately.** If a
+> carrier throttles a number the platform stops and alerts; it does not shift
+> traffic to another SIM. Multiple SIMs serve separate businesses and brands
+> (`business_id`), never spam-control evasion.
+
+### 4.16a `GatewayDevices` 🟡 U — *new*
+
+The owner-operated Android devices that carry the MVP transport.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `device_id` | text | PK, `dev_…` |
+| `label` | text | Human-facing ("Counter phone — Brand A") |
+| `business_id` | text | Brand assignment |
+| `channel_id` | text | → `CommunicationChannels` |
+| `device_status` | enum | `PENDING_ENROLMENT`\|`REGISTERED`\|`ACTIVE`\|`DEGRADED`\|`UNHEALTHY`\|`OFFLINE`\|`SUSPENDED`\|`REVOKED` |
+| `public_key` | text | Bound at enrolment; **no private key ever leaves the device** |
+| `key_revoked`, `key_revoked_at` | bool/text | Revocation is immediate and one-sided |
+| `device_fingerprint` | text | Manufacturer / model / build |
+| `android_version`, `app_version` | text | |
+| `sim_identity_hash` | text | **A hash, never the raw identifier** |
+| `sim_identity_matches` | bool | False → auto-suspended |
+| `registered_msisdn` | text | **Authoritative sender number** (registry, not device-reported) |
+| `reported_msisdn` | text | Device-reported, **advisory only** |
+| `last_heartbeat_at` | text | Drives offline detection |
+| `battery_level`, `battery_charging` | number/bool | |
+| `network_type`, `signal_level` | text/number | |
+| `prepaid_balance`, `prepaid_balance_available` | text/bool | Null balance is **not** an error |
+| `queue_depth`, `queue_oldest_age_seconds` | number | |
+| `permissions_ok` | bool | SMS send/receive, restricted-settings unlock, battery exemption |
+| `activated_by`, `activated_at` | text | **An operator activates; never automatic** |
+| `suspended_reason`, `suspended_at` | text | |
+| `config_version` | number | |
+| `created_at`, `updated_at` | text | |
+
+> **`registered_msisdn` and `reported_msisdn` are separate on purpose.** Android
+> cannot reliably read its own number (**NEEDS VERIFICATION** V10), so the
+> authoritative sender identity is what an operator recorded and confirmed by a
+> test SMS.
+
+### 4.16b `GatewayEvents` 🟡 A — *new*
+
+`event_id` (PK) · `device_id` · `type` · `severity` · `payload_ref` · `at` ·
+`correlation_id`
+
+Types include `ENROLLED`, `ACTIVATED`, `HEARTBEAT_GAP`, `WENT_OFFLINE`,
+`CAME_ONLINE`, `SIM_CHANGED` *(CRITICAL)*, `PERMISSION_LOST`,
+`QUEUE_BACKPRESSURE`, `DEDUP_HIT_SPIKE`, `SUSPENDED`, `REVOKED`,
+`CARRIER_THROTTLE_SUSPECTED`.
 
 > `sim_registration_status` exists because compliance is per-number, and a
 > channel that cannot be operated in compliance must not be used (`CLAUDE.md`

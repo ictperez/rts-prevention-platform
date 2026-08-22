@@ -237,7 +237,27 @@ than a redesign:
 
 ## 5. Sender identity and SIM registration
 
-### 5.1 Sender ID registration — **PROVIDER REQUIREMENT**
+> ### ⚠️ §5.1 and §5.2 are SUPERSEDED by the MVP transport decision
+>
+> The MVP sends from a **real SMART prepaid SIM mobile number** via an
+> owner-operated Android gateway. **No alphanumeric sender ID is registered,
+> requested, or simulated**, so the registration process and the one-way
+> limitation below do not apply to the MVP.
+>
+> **Net effect on compliance:**
+> - Sender-ID registration (2–4 weeks per telco) — **no longer required**.
+> - The two-way problem — **resolved**; one number sends and receives.
+> - **RA 11934 SIM registration (§5.3) becomes the central obligation**, and
+>   applies to every SIM the platform sends from or receives on.
+> - **One fewer data processor**: no aggregator handles customer messages in the
+>   MVP, which simplifies the Data Privacy Act position (P12).
+> - **The gateway device itself becomes a processing location** and must appear
+>   in the processing inventory.
+>
+> §5.1 and §5.2 remain relevant to any future migration to a commercial
+> provider, and are retained for that reason.
+
+### 5.1 Sender ID registration — **PROVIDER REQUIREMENT** *(superseded for MVP)*
 
 | Finding | Detail |
 | --- | --- |
@@ -250,7 +270,7 @@ than a redesign:
 **Schedule consequence:** sender-ID registration must start **weeks before**
 Phase 5.4. It is a lead-time item, not a configuration step.
 
-### 5.2 The two-way problem — **PROVIDER REQUIREMENT with design impact**
+### 5.2 The two-way problem — *(superseded for MVP — resolved by the physical SIM)*
 
 | Finding | Consequence |
 | --- | --- |
@@ -282,9 +302,15 @@ deactivated. For a business entity, registration requires a **Certificate of
 Registration** and a **Board Resolution designating an authorized
 representative** (or an SPA for other juridical entities).
 
-**Applies to every SIM the platform sends from or receives on** — including any
-GSM modem or Android gateway SIM. A channel that cannot be operated in
-compliance must not be used (`CLAUDE.md` §12.4).
+**Applies to every SIM the platform sends from or receives on** — including the
+MVP Android gateway SIM. A channel that cannot be operated in compliance must
+not be used (`CLAUDE.md` §12.4).
+
+> **This is now the platform's most immediate compliance prerequisite.** The MVP
+> transport is a physical SIM, so RA 11934 registration in the business's name —
+> with Certificate of Registration and Board Resolution — is a hard gate before
+> gate 5.4 opens. It is recorded per channel in
+> `CommunicationChannels.sim_registration_status`.
 
 ### 5.4 Anti-spam and blocking risk — **PROVIDER REQUIREMENT**
 
@@ -292,7 +318,8 @@ compliance must not be used (`CLAUDE.md` §12.4).
 | --- | --- |
 | Carrier fair-use for consumer SIMs is roughly **500–2,000 SMS/day/SIM** | Hardware channels cannot carry primary outbound volume |
 | Carriers flag SIMs sending excessive volume from one device/IMEI | Scaling by adding SIMs invites blocking |
-| Hardware vendors market **IMEI rotation, SIM switching and IP rotation** to defeat carrier detection | **Prohibited by `CLAUDE.md` §3.1.9 and §12.4. Must be left disabled and banned in the runbook** |
+| Hardware vendors market **IMEI rotation, SIM switching and IP rotation** to defeat carrier detection | **Prohibited. Our gateway app does not implement these capabilities at all** — the feature is absent, not merely unused (`ANDROID_GATEWAY_REQUIREMENTS.md` AG-15.5) |
+| Android's own outgoing-SMS guard (~30 per 30 min; each multipart part counts) | **A device setting on hardware we own, not a carrier control.** Adjusting it is device configuration. **Carrier fair-use limits are separate and are never to be circumvented** |
 | Telcos operate SMS firewalls and scam filtering | Content and volume patterns affect deliverability |
 
 **The platform's position, stated plainly:** capacity problems are solved by

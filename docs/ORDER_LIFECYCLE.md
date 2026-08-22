@@ -128,6 +128,9 @@ when `rts_risk_level` crosses a threshold upward — not a state.
 ╔═══════════════════════════════════════════════════════════════════════════════╗
 ║  OUT FOR DELIVERY                                       ► OUT_FOR_DELIVERY    ║
 ║  ★ highest-value coordination message: be available, prepare exact payment    ║
+║  ⚠ From here we communicate and guide; we DO NOT control the courier.         ║
+║    Never promise a delivery time, reschedule or route the courier has not     ║
+║    confirmed.                                                                 ║
 ╚═══════════════════════════════════════╤═══════════════════════════════════════╝
                                         ▼
 ╔═══════════════════════════════════════════════════════════════════════════════╗
@@ -177,7 +180,7 @@ whether it costs freight once or twice.
 | 8 | `ORDER_PACKED` | Pancake | No | Hold dispatch, cancel (picking reversal only) |
 | 9 | `COURIER_HANDOVER` | Pancake / J&T | No | Coordination only; recall is expensive |
 | 10 | `IN_TRANSIT` | J&T | No | Coordination, reschedule |
-| 11 | `OUT_FOR_DELIVERY` | J&T | No | Availability confirmation, payment preparation |
+| 11 | `OUT_FOR_DELIVERY` | J&T | No | Availability confirmation, payment preparation. **From here the platform is responsible for status communication and customer guidance — it does not control the courier** |
 | 12 | `DELIVERY_ATTEMPT` | J&T | No | Real-time contact if the rider reports a problem |
 | 13 | `DELIVERY_FAILED` | J&T | No | **Reschedule — the recovery window is open but short** |
 | 14 | `DELIVERED` | J&T | **Yes** | None needed |

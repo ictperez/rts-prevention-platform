@@ -41,7 +41,7 @@ Four planned integration points:
 | --- | --- |
 | **Pancake** | Source of orders and customer records; destination for status/tag updates |
 | **J&T Express** | Shipment booking and delivery/RTS outcome tracking |
-| **SMS gateway** | Pre-dispatch customer confirmation messages |
+| **SMS gateway** | Two-way customer messaging — owner-operated Android device on a SMART prepaid SIM |
 | **Google Sheets** | Operator-facing reporting and RTS logs |
 
 ---
@@ -98,6 +98,11 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── RTS_PREVENTION_STRATEGY.md  # Risk model, signals, intervention playbooks
     ├── INBOUND_SMS.md              # No-click awareness model + inbound pipeline
     ├── INBOUND_SMS_INTENT_CATALOG.md  # Intents, keyword rules, action policy
+    ├── SMS_GATEWAY_ARCHITECTURE.md    # MVP transport: Android gateway + SMART SIM
+    ├── ANDROID_GATEWAY_REQUIREMENTS.md # Device app requirements (AG-1 … AG-15)
+    ├── SMS_GATEWAY_API_CONTRACT.md    # Cloud ↔ device API and event contracts
+    ├── SMS_GATEWAY_SECURITY_MODEL.md  # Threat model, device identity, revocation
+    ├── SMS_GATEWAY_TEST_PLAN.md       # Test levels and the verification matrix
     ├── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
     ├── FEASIBILITY_AND_INTEGRATION_RESEARCH.md  # Vendor capability research
     ├── PHILIPPINES_SMS_COMPLIANCE.md            # PH SMS/privacy research register

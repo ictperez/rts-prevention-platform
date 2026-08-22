@@ -195,7 +195,24 @@ over-engineer the MVP.
 
 ---
 
-### 2.6 SMS — outbound · **GO WITH CONDITIONS**
+> ### ⚠️ §2.6 and §2.7 are SUPERSEDED
+>
+> The owner has since decided the MVP transport: an **owner-operated Android SMS
+> gateway on a SMART prepaid SIM**, with **no commercial provider**. The
+> provider shortlist and sender-ID conditions below no longer apply. The
+> decision, its trade-offs and its verification register are in
+> [`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md).
+>
+> **What changes:** blocking unknowns **B2** (inbound SMS) and **B4**
+> (sender-ID registration) are **closed** — a physical SIM sends and receives on
+> one number, and no alphanumeric sender ID is registered. **B5** (SIM
+> registration under RA 11934) becomes more central, not less. Two new risks
+> take their place: a throughput ceiling and a single point of failure.
+>
+> The text below is retained as the record of the research that preceded the
+> decision.
+
+### 2.6 SMS — outbound · **GO WITH CONDITIONS** *(superseded)*
 
 Multiple credible PH providers exist with documented APIs and delivery reports
 at roughly ₱0.30–0.50/SMS.
@@ -216,7 +233,7 @@ for losing it.
 
 ---
 
-### 2.7 SMS — inbound · **GO WITH CONDITIONS** *(the design-changing finding)*
+### 2.7 SMS — inbound · **GO WITH CONDITIONS** *(superseded — now resolved)*
 
 Inbound is where the platform's strongest early signals arrive —
 `DID_NOT_ORDER` at hour two converts a certain return into a cancellation before
@@ -314,9 +331,11 @@ splitting the operational stack.
 | # | Unknown | Owner | Blocks |
 | --- | --- | --- | --- |
 | **B1** | **Pancake writable fields** (C–G) | Engineering + Pancake support | Correction write path; gate 5.8 |
-| **B2** | **Inbound SMS availability on a PH number** | Owner + provider | Spec §9; inbound risk signals |
+| ~~B2~~ | ~~Inbound SMS availability on a PH number~~ — **CLOSED: physical SIM receives natively** | — | Closed |
 | **B3** | **Compliance review** — especially whether NTC MC 03-03-2005 covers transactional messages | **Philippine legal counsel** | Any real SMS |
-| **B4** | **Sender-ID registration** completed per telco | Owner + provider | Gate 5.4 |
+| ~~B4~~ | ~~Sender-ID registration per telco~~ — **CLOSED: no alphanumeric sender ID is used** | — | Closed |
+| **B11** | **Gateway NEEDS VERIFICATION register** closed on the real device and SIM | Engineering | Gate 5.4 |
+| **B12** | **SMART fair-use thresholds** — written answer | Owner | Capacity planning |
 | **B5** | **SIM registration** for every sending/receiving number | Owner | Any channel |
 | **B6** | **Baseline RTS rate and volume (`U12`)** | Owner / business analysis | Sizing, targets, any impact claim |
 | **B7** | **J&T data path (`D4`)** and attempt granularity | Engineering | Delivery-phase features |

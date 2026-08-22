@@ -92,7 +92,8 @@ the project will be measured against.
 | 1.2 | **Hosting and data residency** (`D2`) | ADR-002; feeds the compliance review |
 | 1.3 | **Obtain Pancake documentation** (`U1`–`U4`) | Integration notes: endpoints, auth, rate limits, pagination, webhooks, status vocabulary — each with source URL and date, or marked UNKNOWN |
 | 1.4 | **Determine J&T access path** (`D4`, `U5`–`U7`) | ADR-003: via Pancake or direct. Prefer via Pancake — fewer credentials, fewer contracts, less to secure |
-| 1.5 | **Choose SMS provider and channel type** (`D3`, `U8`) | ADR-004; note SIM-registration obligations per number |
+| ~~1.5~~ | ~~Choose SMS provider and channel type~~ — **`D3` RESOLVED: owner-operated Android gateway on a SMART prepaid SIM.** Remaining: register the SIM under RA 11934; send the written enquiry to SMART covering fair use (V4), delivery reports (V1) and inbound billing (V14) | ADR-004 recording the decision; carrier enquiry sent |
+| **1.5a** | **Close the gateway NEEDS VERIFICATION register** ([`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md) §15) on the real device and SIM | Every item closed with a recorded result and a date |
 | 1.6 | **Test WebCake constraints** (`U9`) | What HTML/JS/CSP actually survives. **Do this early — cheap to test, expensive to discover late** |
 | 1.7 | **Establish the RTS baseline** (`U12`) | Current RTS rate, order volume, cost per return. **Without this nothing can be sized or proven** |
 | 1.8 | **Begin the compliance review** (`U11`, `CR-12`) | §13.2 register populated with instrument, body, source, date, reviewer |
@@ -162,7 +163,10 @@ calls**.
 | 3.2 | Initial templates | All 11 categories, `en-PH` + `fil-PH` |
 | 3.3 | Send pipeline | Suppression → consent → caps → quiet hours → dedup → render → route → **gate** → log |
 | 3.4 | Outbox | Where every message goes while `SMS_ALLOW_SEND` is false |
-| 3.5 | Channel abstraction + router | `MockChannel`; router interface present from day one |
+| 3.5 | Channel abstraction + router | `MockChannel`; router interface present from day one; **brand as the primary routing key** |
+| 3.5a | **Cloud gateway API** | Leasing, ack, status, inbound, heartbeat ([`SMS_GATEWAY_API_CONTRACT.md`](SMS_GATEWAY_API_CONTRACT.md)) |
+| 3.5b | **Android gateway app** | Persistent queue, dedup ledger, sender worker, inbound receiver, heartbeat ([`ANDROID_GATEWAY_REQUIREMENTS.md`](ANDROID_GATEWAY_REQUIREMENTS.md)) |
+| 3.5c | **Device registry + health monitor** | Enrolment, self-test, operator activation, offline detection, auto-suspend on SIM change |
 | 3.6 | Automation engine | Triggers, structured conditions, actions, delays, priorities, retries, rate limits, idempotency |
 | 3.7 | Automation run logging | Conditions **with results**, actions, outcomes, timings |
 | 3.8 | Dry-run simulation | Full decision trace against a real order, no side effects |
@@ -223,7 +227,8 @@ safely.
 | 5.1 | Pancake **reads** against sandbox/test account | None (read) | Revert to mock client |
 | 5.2 | Pancake reads against production, read-only | None (read) | Revert to mock |
 | 5.3 | J&T tracking reads | None (read) | Revert to mock |
-| 5.4 | **One** SMS channel, sends restricted to staff test numbers | `SMS_ALLOW_SEND` | Close the gate |
+| 5.4 | **One** Android gateway device on a registered SMART SIM; sends restricted to **staff test numbers only** | `SMS_ALLOW_SEND` | Close the gate |
+| 5.4a | **7-day unattended soak** on staff numbers before any customer contact | — | Do not proceed |
 | 5.5 | SMS to a **small customer cohort**, one template category | `SMS_ALLOW_SEND` | Close the gate |
 | 5.6 | Widen categories progressively | `SMS_ALLOW_SEND` | Close the gate |
 | 5.7 | Inbound SMS receipt | — | Disable webhook |
@@ -339,7 +344,7 @@ proceed in parallel once the stack exists.
 | --- | --- | --- | --- |
 | `DRY_RUN=false` | 5.4 | Owner authorization; outbox verified correct across a full cohort | Set true |
 | `SAFE_MODE=false` | 5.1 | Only for verified sandbox hostnames | Set true |
-| `SMS_ALLOW_SEND=true` | 5.4 | Compliance review complete; SIM registration confirmed; test numbers only first | Set false |
+| `SMS_ALLOW_SEND=true` | 5.4 | Compliance review complete; **RA 11934 SIM registration confirmed**; **gateway verification register closed**; **7-day soak passed**; staff numbers only first | Set false — nothing is enqueued to a device queue |
 | `PANCAKE_ALLOW_WRITES=true` | 5.8 | Correction workflow proven; audit verified; idempotency proven | Set false |
 | `JNT_ALLOW_BOOKING` | **Never** | Not in scope in any planned phase | — |
 | `AI_ALLOW_ACTIONS=true` | 7.4 | Tool broker tested; injection tests passing; logging verified | Set false |
@@ -358,7 +363,12 @@ two at once makes attribution of any resulting problem impossible.
 | R3 | WebCake blocks the form's scripts or requests | High — Phase 4 redesign | Test in 1.6, early and cheaply |
 | R4 | Sheets quotas insufficient at real volume | High | Measure in Phase 2; repository layer makes migration a swap |
 | R5 | Compliance review restricts messaging | High | Start in Phase 1; design so classification and consent already exist |
-| R6 | SIM registration blocks the chosen channel type | High | Resolve `D3` early; a non-compliant channel must not be used |
+| R6 | SIM registration blocks the chosen channel type | High | RA 11934 registration is a prerequisite; a non-compliant SIM must not be used |
+| **R13** | **Gateway throughput ceiling** — Android's outgoing-SMS guard and carrier fair use bind at an unverified level | **High** | Size it (`SMS_GATEWAY_ARCHITECTURE.md` §11); monitor; migrate on the trigger. **Never raise throughput by evading carrier controls** |
+| **R14** | **Single device is a single point of failure** — an outage stops outbound *and* inbound | **High** | Heartbeat + offline alerting; spare provisioned device; multi-device designed now |
+| R15 | Android 15+ restricted SMS permissions silently revoked by an OS update | Medium | Heartbeat reports permission status; runbook covers re-granting; automatic updates disabled |
+| R16 | Prepaid balance exhausted — a silent, total outage | Medium | Balance monitoring where readable (V9); scheduled operator check otherwise |
+| R17 | Device lost or stolen — sending as the business | Medium | Immediate credential revocation **and a carrier SIM block**; no order data held on the device |
 | R7 | Baseline never established | **High — value becomes unprovable** | Phase 1.7; do not defer |
 | R8 | Risk weights never calibrated | Medium | Phase 6.11; capture outcome data from Phase 3 onward |
 | R9 | Interventions exceed staffing capacity | Medium | Thresholds are an operations decision (§6 of the strategy doc) |
@@ -374,6 +384,12 @@ The order to actually build in, with the reasoning that produced it.
 
 ### Step 1 — Close `D1`: choose the stack
 Nothing else can start. This is the owner's decision, not the implementer's.
+
+### Step 1a — Provision and verify the gateway
+Register the SIM (RA 11934), provision the device, and **close the NEEDS
+VERIFICATION register** on the real hardware. This is now on the critical path:
+delivery reports, throughput limits and permission behaviour all change the
+design, and none can be settled by reading documentation.
 
 ### Step 2 — Research in parallel with nothing else blocking
 Pancake documentation (`U1`–`U4`), J&T access path (`D4`), the **WebCake

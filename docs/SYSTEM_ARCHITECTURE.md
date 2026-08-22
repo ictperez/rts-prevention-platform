@@ -171,7 +171,7 @@ imports `domain` and `ports`. `adapters` and `interfaces` import `ports` and
 | --- | --- | --- | --- | --- |
 | `OrderSourcePort` | Fetch orders/customers; apply approved corrections | `MockPancakeClient` | `HttpPancakeClient` | `PANCAKE_ALLOW_WRITES` for mutations |
 | `CourierPort` | Fetch shipment status and tracking events | `MockCourierClient` | `JntClient` | Read-only; `JNT_ALLOW_BOOKING` stays closed |
-| `MessageChannelPort` | Send one SMS; report health | `MockChannel` → outbox | `GsmModem` / `AndroidGateway` / `ApiProvider` | `SMS_ALLOW_SEND` |
+| `MessageChannelPort` | Send one SMS; report health | `MockChannel` → outbox | **`AndroidGatewayChannel`** (MVP — owner-operated device on a SMART SIM) | `SMS_ALLOW_SEND` |
 | `ChannelRouterPort` | Choose a channel for a message | `SingleChannelRouter` | `PolicyRouter` | — |
 | `RepositoryPort` | Persist and read platform-owned data | `InMemoryRepository` | `SheetsRepository` | — |
 | `AiPort` | Classification and drafting | `MockAi` / rules only | model provider (**D6 open**) | `AI_ALLOW_ACTIONS` |
@@ -531,22 +531,45 @@ automation / staff / AI
 ### 10.1 Channel abstraction
 
 `MessageChannelPort`: `send(message) → result`, `health() → status`,
-`capabilities()`. Implementations: `MockChannel` (default), `GsmModem`,
-`AndroidGateway`, `ApiProvider` (**D3 open**).
+`capabilities()`. Implementations: `MockChannel` (default) and
+**`AndroidGatewayChannel`** — the MVP transport, an owner-operated Android
+device on a SMART prepaid SIM (**`D3` resolved**; see
+[`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md)).
+
+**No commercial SMS provider is used in the MVP.** A provider adapter would
+implement the same port, which is what makes the eventual migration a swap
+rather than a rewrite.
+
+**The gateway sits strictly downstream of the send pipeline and adds no
+bypass.** Suppression, consent, caps, quiet hours, dedup, rendering and the
+`SMS_ALLOW_SEND` gate all execute before a message reaches a device queue — so
+with the gate closed nothing is ever enqueued, and a tampered device has nothing
+to send.
 
 `ChannelRouterPort` exists from day one even though the MVP has one channel, so
 that single-channel assumptions never harden into the call sites. Selection
 inputs: purpose (`TRANSACTIONAL`/`SUPPORT`), health, rate-limit headroom, and
 **sticky routing** — a reply must return through the channel that sent the
-original message, so a conversation never appears to jump numbers.
+original message, so a conversation never appears to jump numbers. **The
+physical-SIM transport makes this achievable as originally specified**: one
+number both sends and receives.
+
+**Routing key is the business/brand of the order**, not availability. Multiple
+SIMs exist to serve separate businesses and brands, and secondarily for
+redundancy and capacity within permitted limits.
 
 ### 10.2 What the router must never do
 
 Rotate numbers to evade filtering, spoof sender IDs, fragment sends to defeat
 volume detection, or use unregistered SIMs. Multi-channel exists for capacity,
-redundancy and traffic separation. This is enforced socially (code review) and
-structurally: the router selects on health and headroom, and has no input for
-"which number is currently unblocked".
+redundancy and **separation between businesses and brands**. This is enforced
+structurally, not merely by policy: the router selects on brand, purpose, health
+and headroom, and **has no input representing carrier block state** — so "route
+around a block" is not expressible. If a number is throttled or blocked, the
+platform stops, alerts, and the operator contacts the carrier.
+
+**The MVP sender identity is the real SIM mobile number.** No alphanumeric
+sender ID is registered, requested, or simulated.
 
 ---
 
@@ -697,9 +720,14 @@ What the architecture requires of any target:
 - Secret storage that supports rotation without a code change.
 - Log retention with PII masking already applied at write time.
 
-`GSM_MODEM` or `ANDROID_GATEWAY` channels imply on-premise hardware with an
-outbound tunnel to the platform — a materially different deployment from a pure
-cloud service, which is why **D3** blocks this section.
+**The MVP includes on-premise hardware.** An owner-operated Android device on a
+SMART prepaid SIM sits outside the cloud deployment and connects outbound over
+HTTPS. It needs no inbound reachability — the device initiates every connection
+— so no tunnel, static IP or port forwarding is required. What it does need is
+mains power, stable connectivity, physical security and an operational runbook
+([`ANDROID_GATEWAY_REQUIREMENTS.md`](ANDROID_GATEWAY_REQUIREMENTS.md) §4, §7).
+
+`D2` (hosting and residency) remains open; `D3` is now resolved.
 
 ---
 
@@ -719,6 +747,10 @@ cloud service, which is why **D3** blocks this section.
 | A8 | Risk overlay separate from lifecycle state | An at-risk order must not lose its fulfilment position |
 | A9 | Two-stage classification, rules before AI | High-stakes intents must not depend on model availability |
 | A10 | Poller required even if webhooks exist | Webhook support is UNKNOWN and webhooks are never fully reliable |
+| A11 | **MVP SMS transport is an owner-operated Android gateway on a physical SMART SIM** | Provides two-way messaging on one number, which a registered alphanumeric sender ID cannot; no vendor contract, no registration lead time |
+| A12 | **Cloud→device is pull, never push** | The device is behind carrier NAT with no stable address; the device initiates every connection |
+| A13 | **Duplicate prevention has a device-side ledger, not only cloud-side dedup** | The window between "handed to the network" and "acknowledged by cloud" is protected nowhere else, and a duplicate SMS cannot be recalled |
+| A14 | **The device holds no order data** | It can be physically stolen; it needs a destination and a body, not the order book |
 
 ### 17.2 Open — blocking implementation
 
@@ -726,7 +758,7 @@ cloud service, which is why **D3** blocks this section.
 | --- | --- | --- |
 | D1 | Technology stack | Everything |
 | D2 | Hosting and data residency | §16, compliance |
-| D3 | SMS provider and channel type | §10, deployment shape |
+| ~~D3~~ | ~~SMS provider and channel type~~ — **RESOLVED: owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | J&T via Pancake or direct | Whether `CourierPort` has a real adapter at all |
 | D5 | WebCake form backend hosting | §11 |
 | D6 | AI provider | §12 |

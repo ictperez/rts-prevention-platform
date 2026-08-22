@@ -141,6 +141,10 @@ approved corrections.** It never becomes a second source of truth for order data
 | FR-3.2a | **The message must let the customer recognise the order without opening any link** | MUST | 3 | A click is friction; recognition at hour zero is the whole point |
 | FR-3.2b | **The message must state that no action is needed if everything is correct** | MUST | 3 | Sets the expectation that silence is normal and expected |
 | FR-3.2c | **The message must invite the customer to reply** | MUST | 3 | Replying is the lowest-friction correction path available |
+| FR-3.2e | **The brand name must appear at the start of the message body** | MUST | 3 | The MVP transport sends from an ordinary mobile number with no branded sender ID; the body is the only identification |
+| FR-3.2f | **Do not advertise cancellation in routine customer SMS** | MUST | 3 | Owner rule. The platform still recognises customer-initiated cancellation (FR-8.8) |
+| FR-3.2g | Routine SMS must prioritise **order awareness, address accuracy, delivery readiness and successful receipt** | MUST | 3 | Owner rule |
+| FR-3.2h | **Never make an SMS link a critical dependency** — every correction path must work by plain-text reply alone | MUST | 3/4 | Feature phones, no data, link distrust |
 | FR-3.2d | **The customer must never be required to click a link merely to acknowledge an order** | MUST | 3 | Chasing acknowledgement from satisfied customers drives opt-outs — a guardrail metric |
 | FR-3.3 | Issue a secure review link with the awareness message, **presented as a correction tool, not a confirmation gate** | MUST | 4 | Awareness without a correction path only informs; it does not prevent |
 | FR-3.4 | Send at most one `ORDER_REVIEW_REMINDER`, **and only for orders in `ORDER_REVIEW_REQUIRED`** where the platform actively requested action | MUST | 3 | Repeat messaging to customers who were told to do nothing drives opt-outs |
@@ -215,6 +219,10 @@ approved corrections.** It never becomes a second source of truth for order data
 | FR-7.4 | Deduplicate on `(order_id, template_category, lifecycle_state)` | MUST | 3 | Duplicate messages read as spam and drive opt-outs |
 | FR-7.5 | Support configurable quiet hours; exemptions only by explicit configuration | SHOULD | 3 | Night messages damage trust and response rate |
 | FR-7.6 | Write to a local outbox when `SMS_ALLOW_SEND` is false | MUST | 2 | Development must never message a real customer |
+| FR-7.6a | **Enqueue nothing to a device queue while `SMS_ALLOW_SEND` is false** | MUST | 3 | The gate is upstream of the transport, so a tampered device has nothing to send |
+| FR-7.6b | **Permit no transport-level bypass of the send pipeline, including for AI-originated messages** | MUST | 3 | `CLAUDE.md` §18.4.6 |
+| FR-7.6c | Treat `DELIVERY_UNKNOWN` as a normal terminal state that produces **no** `INVALID_PHONE` signal | MUST | 5 | Carrier delivery-report support is unverified; silence must not mark customers unreachable |
+| FR-7.6d | Honour a per-message expiry; **never send a stale operational message** | MUST | 3 | A late "out for delivery today" is worse than none |
 | FR-7.7 | Persist every message to `SMSLogs` with template, version, channel, segments, cost | MUST | 3 | Cost per delivered order is a guardrail metric |
 | FR-7.8 | Ingest delivery receipts into `SMSDeliveryEvents` | SHOULD | 5 | An undelivered SMS is a strong `INVALID_PHONE` signal |
 | FR-7.9 | Feed undeliverable results into the risk model | SHOULD | 5 | An unreachable customer is an unreachable rider |
@@ -301,13 +309,25 @@ approved corrections.** It never becomes a second source of truth for order data
 | ID | Requirement | Priority | Phase | RTS justification |
 | --- | --- | --- | --- | --- |
 | FR-11.1 | Model channels with the record shape in `CLAUDE.md` §12.2 | MUST | 3 | — |
-| FR-11.2 | Define a channel abstraction with multiple implementations, `MOCK` default | MUST | 2 | Provider is undecided (**D3**) |
+| FR-11.2 | Define a channel abstraction with multiple implementations, `MOCK` default | MUST | 2 | Transport is replaceable by design |
+| **FR-11.2a** | **Implement the MVP transport as an owner-operated Android SMS gateway on a physical SMART prepaid SIM** | MUST | 3/5 | `D3` resolved. Provides two-way messaging on one number ([`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md)) |
+| FR-11.2b | **Use no commercial SMS provider in the MVP** | MUST | 3/5 | Owner decision |
+| FR-11.2c | **Use the real SIM mobile number as sender identity; register, request or simulate no alphanumeric sender ID** | MUST | 5 | Preserves the ability to receive replies |
+| FR-11.2d | Treat TextBee and sms-gate.app as **technical references only**; add neither as a runtime dependency without written approval | MUST | all | Owner constraint |
 | FR-11.3 | Provide a router interface from day one, even with one channel | MUST | 3 | Prevents single-channel assumptions hardening |
 | FR-11.4 | Enforce per-channel rate limits | MUST | 3 | Exceeding limits degrades deliverability |
 | FR-11.5 | Run health checks; remove unhealthy channels from rotation and alert | SHOULD | 5 | An unnoticed dead channel silently stops all prevention |
 | FR-11.6 | Implement sticky routing so replies return through the sending channel | MUST | 5 | A conversation that jumps numbers loses the customer |
 | FR-11.7 | Track usage statistics per channel per period | SHOULD | 5 | Capacity planning |
+| FR-11.6a | **Route by business/brand as the primary key**; multiple SIMs serve separate businesses, not capacity evasion | MUST | 5 | Owner constraint |
 | FR-11.8 | **Implement no mechanism to evade spam controls, carrier restrictions, sender-ID rules or SIM registration** | MUST | all | Prohibited by `CLAUDE.md` §3.1.9 and §12.4 |
+| FR-11.8a | **Provide the router no input representing carrier block state** | MUST | 3 | Makes "route around a block" structurally inexpressible |
+| FR-11.8b | On carrier throttling or blocking, **stop, alert, and escalate to the carrier** — never shift traffic to another SIM | MUST | 5 | Owner constraint |
+| **FR-11.9** | Meet the device requirements in [`ANDROID_GATEWAY_REQUIREMENTS.md`](ANDROID_GATEWAY_REQUIREMENTS.md) (AG-1 … AG-15) | MUST | 3/5 | The 15 required gateway capabilities |
+| FR-11.10 | **Prevent duplicate sends with a persistent device-side dedup ledger** in addition to cloud-side dedup | MUST | 3 | A duplicate SMS cannot be recalled |
+| FR-11.11 | Detect gateway offline via heartbeat and **stop leasing work** when unhealthy | MUST | 3 | An unnoticed dead gateway silently stops all prevention |
+| FR-11.12 | Auto-suspend a device on SIM change; **require operator re-activation** | MUST | 5 | The sender identity customers see has changed |
+| FR-11.13 | **Mark every requirement depending on Android or carrier behaviour as NEEDS VERIFICATION** until tested on the real device and SIM | MUST | 1/5 | `CLAUDE.md` §20.5 |
 
 ---
 

@@ -121,12 +121,14 @@ finding from
 §5: in the Philippines, a registered alphanumeric sender ID is **one-way** and
 cannot receive replies.
 
-> **Unresolved dependency.** Inviting replies requires a number that can receive
-> them. If outbound must use a branded sender ID that cannot accept a reply,
-> the awareness SMS must state the reply number explicitly in its body, and the
-> customer must be told where to send it. **This is blocking unknown B2 in
-> [`FEASIBILITY_DECISION.md`](FEASIBILITY_DECISION.md), and this communication
-> model raises its severity from "important" to "load-bearing".**
+> **Dependency resolved.** Inviting replies requires a number that can receive
+> them. The MVP transport decision — a physical SMART SIM on an owner-operated
+> Android gateway ([`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md))
+> — provides exactly that: one number that both sends and receives. **Blocking
+> unknown B2 is closed**, and sticky routing works as originally specified.
+>
+> The trade is a throughput ceiling and no branded sender, addressed in that
+> document §2.2 and §11.
 
 ---
 
@@ -147,22 +149,36 @@ further action.
 | 6 | **Delivery address** | Abbreviated but recognisable — the single most correctable error |
 | 7 | **"If everything is correct, you don't need to do anything."** | The core instruction |
 | 8 | **An invitation to reply** | The low-friction correction path |
-| 9 | **Review link** | For customers who want to correct or read more |
+| 9 | **Review link** | Optional convenience for customers who want to see full details. **Never a critical dependency** — every correction path works by SMS reply alone |
 | 10 | **Help contact** | Escape hatch |
+
+**Not included in routine messages: cancellation.** The platform does not
+advertise cancellation in routine customer SMS. It **still recognises and acts
+on** a customer-initiated `CANCELLATION_REQUEST`
+([`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md) §5.5) — the
+capability is fully present, it is simply not promoted. Routine messages
+prioritise, in order: **order awareness · address accuracy · delivery readiness
+· successful receipt.**
 
 ### 3.2 Illustrative shape — not final copy
 
 ```
-[Brand]: Hi {{customer_name}}, your order {{order_no}} is confirmed.
+{{brand_name}}: Hi {{customer_name}}, your order {{order_no}} is confirmed.
 {{item_summary}}
 Total on delivery: {{cod_total}}
 Deliver to: {{address_short}}
 
 If everything is correct, you don't need to do anything.
 
-To change your address, phone, or to cancel — reply to this message
-or tap {{review_url}}
+If your address, name or number needs fixing, just reply to this
+message and we'll update it. Details: {{review_url}}
 ```
+
+**Note the opening.** Under the MVP transport
+([`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md)) the message
+arrives from an ordinary mobile number with no branded sender ID, so
+`{{brand_name}}` must be the **first thing in the body**. It is the only thing
+telling the customer this is not a scam.
 
 **This is a shape, not approved copy.** Final wording is owner-approved and
 lives in the `SMSTemplates` dataset, editable without a deploy
@@ -197,9 +213,17 @@ mid-URL, item lists collapse to *"{{first_item}} and {{n}} more"*.
 
 ## 4. The review link's real purpose
 
-### 4.1 It is a correction tool, not a confirmation gate
+### 4.1 It is a correction tool, not a confirmation gate — and never a dependency
 
-The link exists for customers who need to:
+> **SMS links must never be a critical dependency.** Every correction the
+> platform supports must be achievable by replying in plain text. A customer on
+> a feature phone, with no data, or who simply distrusts links must be able to
+> fix a wrong address by sending one message. The inbound pipeline extracts a
+> proposed address from free text as a *proposal*
+> ([`INBOUND_SMS_INTENT_CATALOG.md`](INBOUND_SMS_INTENT_CATALOG.md) §5.2), so
+> the link adds convenience, never capability.
+
+The link exists for customers who prefer to:
 
 - correct the delivery address
 - correct the phone number
@@ -507,9 +531,9 @@ refused.
 
 | # | Question | Blocks | Owner |
 | --- | --- | --- | --- |
-| **Q1** | **Can inbound SMS be received on a Philippine number at all?** Blocking unknown B2 — this model depends on it | Everything here | Owner + provider |
-| Q2 | If inbound and outbound must use different numbers, how is the reply number communicated without confusing the customer? | Template wording | Owner |
-| Q3 | Are inbound replies billed to the customer? A customer paying to reply will reply less | Whether to invite replies | Owner + provider |
+| ~~Q1~~ | ~~Can inbound SMS be received on a Philippine number?~~ **RESOLVED** — the MVP uses a physical SMART SIM on an owner-operated Android gateway, which sends and receives on the same number | — | Closed |
+| ~~Q2~~ | ~~Reply number differs from sending number?~~ **RESOLVED** — one number does both; sticky routing works as originally specified | — | Closed |
+| Q3 | Are inbound replies billed to the customer? A customer paying to reply will reply less | Whether to invite replies | **Ask SMART** (V14) |
 | Q4 | Awareness SMS segment budget — accept 3–5 segments? (§3.3) | Cost per order | Owner |
 | Q5 | Reinstate `READY_TO_RECEIVE` and `DELIVERY_PROBLEM`? (catalogue §13 Q1) | Risk model completeness | Owner |
 | Q6 | Should `ORDER_STATUS` auto-reply be enabled at launch or after tuning? | Phase 3 vs 7 | Owner |
