@@ -4,9 +4,9 @@ A platform for reducing **RTS (Return-to-Sender)** losses on cash-on-delivery
 e-commerce orders — by scoring order risk before dispatch, confirming intent
 with the customer, and tracking courier outcomes back into the order system.
 
-> **Status: pre-implementation.** This repository currently contains project
-> scaffolding only — documentation, environment templates, and safety rules.
-> No application code has been written yet.
+> **Status: pre-implementation.** This repository contains the project
+> specification, architecture documentation, environment templates and safety
+> rules. No application code has been written yet.
 
 ---
 
@@ -86,10 +86,17 @@ datastore, and deployment target are all open decisions — see *Next steps*.
 
 ```
 .
-├── CLAUDE.md        # Working agreement, safety rules, architecture intent
+├── CLAUDE.md        # Master project specification — the authoritative reference
 ├── README.md        # This file
 ├── .env.example     # Environment variable names (no values, ever)
-└── .gitignore       # Credential, log, and local-artifact exclusions
+├── .gitignore       # Credential, log, and local-artifact exclusions
+└── docs/
+    ├── SYSTEM_ARCHITECTURE.md      # Components, layers, ports/adapters, flows
+    ├── SYSTEM_REQUIREMENTS.md      # Numbered FR/NFR/SR/CR with RTS justification
+    ├── ORDER_LIFECYCLE.md          # States, transitions, risk overlay, edge cases
+    ├── DATA_MODEL.md               # The 24 Sheets datasets, conventions, migration
+    ├── RTS_PREVENTION_STRATEGY.md  # Risk model, signals, intervention playbooks
+    └── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
 ```
 
 Application directories will be added once the stack is agreed.
@@ -98,12 +105,17 @@ Application directories will be added once the stack is agreed.
 
 ## Next steps
 
-1. Choose the technology stack (runtime, framework, datastore).
-2. Define the canonical order + customer data model.
-3. Specify the risk-scoring signals and their weights.
-4. Build integration adapters behind interfaces, each with a mock/sandbox
-   implementation used by default.
-5. Add CI (lint, tests, secret scanning) before the first feature merges.
+Phase 1 of [`docs/IMPLEMENTATION_ROADMAP.md`](docs/IMPLEMENTATION_ROADMAP.md).
+In order:
+
+1. **Choose the technology stack** — blocks all implementation.
+2. **Research the unknowns in parallel:** Pancake API documentation, the J&T
+   access path, WebCake's custom-HTML constraints, and the current RTS baseline.
+   Each can invalidate a large design decision, and each is cheap to check now.
+3. **Add CI** with lint, tests and secret scanning before the first feature merge.
+4. **Build the domain core on mocks**, writing the safety test suite first.
+5. **Awareness and verification before anything else** — that is where most
+   preventable RTS lives.
 
 ---
 

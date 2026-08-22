@@ -9,7 +9,7 @@ changes.
 | --- | --- |
 | **Document version** | 1.0 |
 | **Last updated** | 2026-08-22 |
-| **Repository state** | Specification only. No application code exists. |
+| **Repository state** | Specification and architecture docs (`docs/`). No application code exists. |
 | **Implementation status** | **NOT STARTED — do not begin implementation until explicitly instructed.** |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
