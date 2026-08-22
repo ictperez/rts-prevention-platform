@@ -1,0 +1,233 @@
+# ==============================================================================
+# RTS Prevention Platform — .gitignore
+# Purpose: prevent ANY credential, secret, log, or local artifact from being
+# committed. When in doubt, add it here first and commit it never.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Environment files (NEVER commit — only .env.example is tracked)
+# ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.env
+env/
+.envrc
+.direnv/
+
+# ------------------------------------------------------------------------------
+# Generic credential / secret files
+# ------------------------------------------------------------------------------
+credentials.json
+credentials*.json
+client_secret*.json
+secrets.json
+secrets.yaml
+secrets.yml
+secret*
+*secret*.json
+*secrets*.json
+*credential*.json
+config.local.*
+settings.local.*
+local.settings.json
+
+# ------------------------------------------------------------------------------
+# Google credentials (Sheets / Drive / OAuth / service accounts)
+# ------------------------------------------------------------------------------
+service-account.json
+service-account*.json
+service_account*.json
+gcloud-service-key.json
+google-credentials*.json
+google-services.json
+GoogleService-Info.plist
+token.json
+token.pickle
+*.token
+.google/
+.gcloud/
+application_default_credentials.json
+
+# ------------------------------------------------------------------------------
+# Pancake (POS / CRM) credentials
+# ------------------------------------------------------------------------------
+pancake-credentials*
+pancake-token*
+pancake*.json
+.pancake/
+
+# ------------------------------------------------------------------------------
+# J&T Express (courier) credentials
+# ------------------------------------------------------------------------------
+jnt-credentials*
+jnt-token*
+jnt*.json
+jt-credentials*
+.jnt/
+
+# ------------------------------------------------------------------------------
+# SMS gateway / telco credentials
+# ------------------------------------------------------------------------------
+sms-credentials*
+sms-config*.json
+twilio*.json
+.sms/
+
+# ------------------------------------------------------------------------------
+# API keys / private keys / certificates
+# ------------------------------------------------------------------------------
+*apikey*
+*api_key*
+*api-key*
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*.der
+*.p8
+*.asc
+*.gpg
+*.pgp
+id_rsa
+id_rsa.*
+id_dsa
+id_ecdsa
+id_ed25519
+id_ed25519.*
+*.ppk
+.ssh/
+.aws/
+.npmrc
+.pypirc
+.netrc
+
+# ------------------------------------------------------------------------------
+# Logs
+# ------------------------------------------------------------------------------
+logs/
+log/
+*.log
+*.log.*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+pip-log.txt
+report.*.json
+
+# ------------------------------------------------------------------------------
+# Temporary / scratch files
+# ------------------------------------------------------------------------------
+tmp/
+temp/
+.tmp/
+.cache/
+*.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+*.rej
+*.swp
+*.swo
+*.pid
+*.seed
+*.pid.lock
+scratch/
+sandbox/
+
+# ------------------------------------------------------------------------------
+# Local data dumps / exports (may contain real customer PII)
+# ------------------------------------------------------------------------------
+data/local/
+data/private/
+exports/
+dumps/
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.csv.local
+customers*.csv
+orders*.csv
+
+# ------------------------------------------------------------------------------
+# Dependencies & build output
+# ------------------------------------------------------------------------------
+node_modules/
+.pnp
+.pnp.js
+bower_components/
+jspm_packages/
+dist/
+build/
+out/
+.next/
+.nuxt/
+.output/
+.svelte-kit/
+.turbo/
+.parcel-cache/
+coverage/
+.nyc_output/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+ENV/
+.eggs/
+*.egg-info/
+.tox/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# ------------------------------------------------------------------------------
+# IDE / editor files
+# ------------------------------------------------------------------------------
+.idea/
+.vscode/
+!.vscode/extensions.json
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+*.sublime-project
+*.sublime-workspace
+.history/
+.fleet/
+nbproject/
+*.code-workspace
+
+# ------------------------------------------------------------------------------
+# OS files
+# ------------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.AppleDouble
+.LSOverride
+Icon?
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.directory
+.Trash-*
+.nfs*
