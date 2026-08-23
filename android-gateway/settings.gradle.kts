@@ -43,8 +43,25 @@ val hasAndroidSdk = System.getenv("ANDROID_HOME") != null ||
 if (hasAndroidSdk) {
     include(":app")
 } else {
+    // Say precisely what is missing and how to fix it. Without this, the first
+    // symptom a developer meets is "project 'app' not found", which reads like
+    // a broken build file rather than a missing SDK.
     logger.lifecycle(
-        "[rts-gateway] Android SDK not detected — :app excluded from this build. " +
-        "Core logic still builds and tests. See docs/ANDROID_GATEWAY_IMPLEMENTATION.md."
+        """
+        [rts-gateway] Android SDK not detected - the :app module is excluded from this build.
+
+          :gateway-core still builds and its full test suite still runs:
+              ./gradlew :gateway-core:test
+
+          :app (the APK) needs an Android SDK. Either export ANDROID_HOME, or create
+          android-gateway/local.properties containing:
+              sdk.dir=/absolute/path/to/android-sdk
+
+          Required components: platforms;android-35, build-tools;35.0.0, JDK 17+.
+          Full prerequisites: docs/ANDROID_GATEWAY_BUILD_PREREQUISITES.md
+
+          Until then, ':app:assembleDebug' fails with "project 'app' not found" -
+          that is this guard, not a build error.
+        """.trimIndent()
     )
 }

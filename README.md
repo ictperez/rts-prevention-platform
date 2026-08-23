@@ -112,6 +112,7 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ANDROID_GATEWAY_REFERENCE_RESEARCH.md   # TextBee vs SMS Gate comparison
     ├── ANDROID_GATEWAY_IMPLEMENTATION.md       # Build, install, register, test
     ├── ANDROID_GATEWAY_VALIDATION_REPORT.md    # Audit, build attempt, safety review
+    ├── ANDROID_GATEWAY_BUILD_PREREQUISITES.md  # Exact toolchain to build the APK (V-BUILD)
     ├── ANDROID_GATEWAY_VERIFICATION_REGISTER.md # 21 open NEEDS VERIFICATION items
     ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests (stage 1)
     ├── GATEWAY_TEST_ENVIRONMENT_LOG.md         # Carrier/device/Android/SIM per run

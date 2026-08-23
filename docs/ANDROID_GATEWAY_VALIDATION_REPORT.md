@@ -4,10 +4,11 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.2 |
+| **Document version** | 1.3 |
 | **Validation performed** | 2026-08-23 |
 | **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
 | **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
+| **Change in 1.3** | V-BUILD re-investigated (§2.6–2.7): still blocked, `maven.google.com` now reachable but redirect-only; Maven Central and Ubuntu SDK ruled out; static pre-build audit clean; prerequisites documented separately |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
 | **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
 | **Automated tests** | **113 tests, 0 failures** (`:gateway-core:test`) |
@@ -226,6 +227,52 @@ compiler: unresolved imports, Room KSP schema errors, view-binding class names
 name must match), and `ksp { }` block placement inside `android { }`. These are
 ordinary first-build fixes, not design problems, but they are **unbudgeted
 work** an operator should expect.
+
+### 2.6 Re-investigated 2026-08-23 — still blocked, one detail changed
+
+V-BUILD was re-investigated on the owner's instruction. The conclusion is
+unchanged — **no APK exists** — but the network picture is now more precise, and
+one measurement in §2.3 has moved:
+
+```
+dl.google.com          curl: (56) CONNECT tunnel failed, response 403
+maven.google.com       301  ->  https://dl.google.com/dl/android/maven2/...
+services.gradle.org    200
+repo.maven.apache.org  200
+```
+
+`maven.google.com` now completes a TLS connection where it previously returned
+403 at CONNECT. That changes nothing in practice: it serves **only HTTP 301
+redirects** to `dl.google.com`, which is still denied, so every artifact fetch
+ends at the same wall. Reaching one host without the other is worth nothing.
+
+Two further routes were checked and ruled out rather than assumed:
+
+| Alternative | Finding | Verdict |
+| --- | --- | --- |
+| AGP from **Maven Central** | `com/android/tools/build/gradle/` lists versions up to **2.3.0** (2017); `8.7.3` returns **404**. `aapt2` is absent entirely | Not a source for a modern build |
+| **Ubuntu-packaged SDK** (`apt install android-sdk`) | Candidate `28.0.2+9`; the only packaged platform is `android-sdk-platform-23` (Android 6.0), build-tools 28 | Six major versions short of `compileSdk 35` |
+
+Downgrading the pins to what is reachable would produce a **different
+application** than the one intended for the phone — a green build of something
+else. The pins stay; the build happens elsewhere.
+
+The exact toolchain, install steps, expected APK path and closure criteria are
+now in
+[`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md).
+
+### 2.7 Static pre-build audit
+
+Since the module cannot be compiled here, the mechanically checkable parts were
+audited instead — view-binding fields against layout ids, manifest components
+against real classes, every `R.*` reference against the resources that exist,
+every version-catalog alias against the catalog, and the AGP/Gradle/JDK and
+Kotlin/KSP compatibility pairs. **No defects were found.** Full table in the
+prerequisites document §7.
+
+This narrows the first-build risk; it does not remove it, and it closes
+nothing. A static audit cannot see an unresolved import or a Room annotation the
+processor rejects. **The APK is still unbuilt and `:app` is still unverified.**
 
 ---
 

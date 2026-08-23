@@ -454,12 +454,12 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Category** | Operational |
 | **Carrier scope** | **NOT A DEVICE TEST** |
 | **Non-SMART (stage 1) result** | Compilation is unrelated to any SIM. Blocked here by network policy, not by carrier |
-| **Test method** | On a machine with Android SDK API 35 + build-tools 35.0.0: `./gradlew :app:assembleDebug`, then `:app:lintDebug` |
-| **Required evidence** | Full build output; the APK path and size; lint report |
-| **Pass criteria** | `BUILD SUCCESSFUL`; APK produced at `app/build/outputs/apk/debug/app-debug.apk` |
-| **Failure criteria** | Compile errors → fix and re-run. Expected first-build risks are listed in the validation report §2.5 |
+| **Test method** | On a machine meeting [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md) §2 — JDK 17+, Gradle 8.11.1 via the wrapper, Android SDK API 35, build-tools 35.0.0 — run `./gradlew :app:assembleDebug` from `android-gateway/`, then `:app:lintDebug` |
+| **Required evidence** | Full build output; the APK path, size and timestamp; lint report; any source fixes committed |
+| **Pass criteria** | `BUILD SUCCESSFUL`; APK produced at `app/build/outputs/apk/debug/app-debug.apk`; `:gateway-core:test` still green afterwards |
+| **Failure criteria** | Compile errors → fix and re-run. **Never** by lowering `compileSdk`/`targetSdk`/`minSdk` or deleting a component to reach green (prerequisites §2.1, §4.1) |
 | **Owner** | Engineering |
-| **Status** | **NEEDS VERIFICATION — blocked in this environment (Google Maven and dl.google.com return 403)** |
+| **Status** | **NEEDS VERIFICATION — blocked in this environment.** Re-investigated 2026-08-23: `dl.google.com` CONNECT still denied (403); `maven.google.com` now reachable but serves only 301 redirects to it; AGP 8.7.3 absent from Maven Central (which stops at 2.3.0); Ubuntu's packaged SDK provides only API 23. Neither the plugin nor the SDK is obtainable here. A static pre-build audit found no defects, which narrows first-build risk but **closes nothing** |
 
 ## V-CONTRACT — `SEND_INDETERMINATE` acceptance *(new)*
 
