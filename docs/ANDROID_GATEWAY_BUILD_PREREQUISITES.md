@@ -4,8 +4,9 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
+| **Change in 1.1** | §4.2 — why no plugin may be declared in the root build file (the Kotlin JVM / Kotlin Android shared-artifact trap) |
 | **Applies to** | `android-gateway/` — the `:app` module |
 | **Verification item** | **V-BUILD** — open. **No APK has ever been produced.** |
 
@@ -167,6 +168,38 @@ error:
 | Plugin `com.android.application` not found | No access to Google's Maven — §5 |
 | `Installed Build Tools revision … is corrupted` | Re-install `build-tools;35.0.0` |
 | KSP/Room version complaint | Kotlin and KSP prefixes must match exactly (§2) |
+| *"plugin is already on the classpath with an unknown version"* | A plugin was declared in the **root** `build.gradle.kts` — see §4.2 |
+
+### 4.2 Never declare a plugin in the root `build.gradle.kts`
+
+A plugin named in the root `plugins { }` block is resolved and loaded onto the
+root buildscript classpath **even with `apply false`** — `apply false` suppresses
+application, not loading. Subprojects inherit that classpath, and a subproject
+that then requests the same plugin *with a version* fails:
+
+```
+Error resolving plugin [id: 'org.jetbrains.kotlin.android', version: '2.1.0']
+> The request for this plugin could not be satisfied because the plugin is
+  already on the classpath with an unknown version, so compatibility cannot
+  be checked.
+```
+
+This bit the project once already, and the reason is not obvious: the Kotlin
+**JVM** and Kotlin **Android** plugin ids ship in the *same artifact*. Both
+`org.jetbrains.kotlin.jvm` and `org.jetbrains.kotlin.android` marker POMs
+resolve to `org.jetbrains.kotlin:kotlin-gradle-plugin`, whose jar carries
+`META-INF/gradle-plugins` descriptors for both ids. So declaring the JVM plugin
+at the root for `:gateway-core` silently put the **Android** plugin on `:app`'s
+classpath at an unknown version, and `:app`'s own versioned request could no
+longer be satisfied.
+
+The rule that follows: **each module declares the plugins it needs, with the
+version from its catalog alias, and the root declares none.** That also keeps
+the Android plugins out of the shared classpath, which is what lets
+`:gateway-core:test` run on a machine with no Android toolchain at all.
+
+If a future change needs a plugin in more than one module, declare it in each
+module — do not centralise it in the root.
 
 ---
 

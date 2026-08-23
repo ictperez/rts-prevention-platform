@@ -4,11 +4,12 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.3 |
+| **Document version** | 1.4 |
 | **Validation performed** | 2026-08-23 |
 | **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
 | **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
-| **Change in 1.3** | V-BUILD re-investigated (§2.6–2.7): still blocked, `maven.google.com` now reachable but redirect-only; Maven Central and Ubuntu SDK ruled out; static pre-build audit clean; prerequisites documented separately |
+| **Change in 1.4** | §2.7 — root-declared Kotlin JVM plugin identified as the cause of the `kotlin.android` resolution failure on the owner's machine; root plugins block removed |
+| **Change in 1.3** | V-BUILD re-investigated (§2.6, §2.8): still blocked, `maven.google.com` now reachable but redirect-only; Maven Central and Ubuntu SDK ruled out; static pre-build audit clean; prerequisites documented separately |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
 | **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
 | **Automated tests** | **113 tests, 0 failures** (`:gateway-core:test`) |
@@ -261,7 +262,65 @@ The exact toolchain, install steps, expected APK path and closure criteria are
 now in
 [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md).
 
-### 2.7 Static pre-build audit
+### 2.7 Kotlin plugin resolution failure, found on a real SDK machine
+
+The owner reached plugin resolution on Windows 11 with a complete toolchain
+(JDK 17.0.20, Gradle 8.11.1, SDK 35, build-tools 35.0.0, Kotlin 2.1.0,
+KSP 2.1.0-1.0.29) and hit:
+
+```
+Error resolving plugin [id: 'org.jetbrains.kotlin.android', version: '2.1.0']
+> The request for this plugin could not be satisfied because the plugin is
+  already on the classpath with an unknown version, so compatibility cannot
+  be checked.
+```
+
+**Cause: the root `build.gradle.kts` declared `alias(libs.plugins.kotlin.jvm)
+apply false`.**
+
+`apply false` suppresses *application*, not *loading*. The plugin was resolved
+onto the root buildscript classpath, which every subproject inherits. The
+non-obvious part is why that affected an *Android* plugin: both marker POMs
+resolve to the same artifact —
+
+```
+org.jetbrains.kotlin.jvm.gradle.plugin:2.1.0     -> org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0
+org.jetbrains.kotlin.android.gradle.plugin:2.1.0 -> org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0
+```
+
+and that jar (`kotlin-gradle-plugin-2.1.0-gradle85.jar`, the one named in the
+owner's `--info` log) carries `META-INF/gradle-plugins` descriptors for **both**
+`org.jetbrains.kotlin.jvm.properties` and
+`org.jetbrains.kotlin.android.properties`. Loading it at the root for
+`:gateway-core` therefore placed the Kotlin **Android** plugin on `:app`'s
+classpath at an unknown version, so `:app`'s versioned request could not be
+satisfied.
+
+Verified two ways, not inferred:
+
+1. Both marker POMs were fetched from Maven Central and shown to depend on the
+   same artifact; the jar was downloaded and its plugin descriptors listed.
+2. A minimal two-module reproduction (root declaring `kotlin.jvm … apply false`,
+   a subproject requesting `kotlin.android` **with** a version) produced the
+   owner's error verbatim, with no Android SDK and no AGP involved — proving the
+   cause is the root declaration, not anything Android. Removing the root block
+   made the same subproject resolve and apply the plugin, failing afterwards
+   only with *"'kotlin-android' plugin requires one of the Android Gradle
+   plugins"* — which `:app` does apply.
+
+**Fix: the root build file now declares no plugins at all.** Each module
+declares what it needs with the version from its catalog alias. See
+[`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md)
+§4.2.
+
+This also reinforces the existing rule about the Android plugins: nothing goes
+in the root, so `:gateway-core:test` still runs on a machine with no Android
+toolchain.
+
+**V-BUILD remains open.** This removes one blocker on the owner's machine; it
+does not produce an APK, and no APK has been produced anywhere.
+
+### 2.8 Static pre-build audit
 
 Since the module cannot be compiled here, the mechanically checkable parts were
 audited instead — view-binding fields against layout ids, manifest components
