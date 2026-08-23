@@ -8,7 +8,9 @@ use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Order\OrderEvent;
 use Rts\Domain\Order\Transition;
+use Rts\Domain\Order\TransitionSource;
 use Rts\Domain\Order\TransitionDecision;
+use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Repository\OrderRepository;
 use Rts\Domain\Risk\RiskAssessment;
 use Rts\Domain\Risk\RiskScorer;
@@ -28,7 +30,40 @@ final class OrderService
         private readonly OrderRepository $orders,
         private readonly LifecycleEngine $lifecycle,
         private readonly RiskScorer $scorer,
+        private readonly ?AwarenessMessageService $awareness = null,
     ) {
+    }
+
+    /**
+     * Records a new order and fires its awareness message (§6.2).
+     *
+     * ORDER_CREATED is the trigger: the customer learns the order exists, what
+     * it contains and what it costs, before it is packed. Everything the
+     * awareness SMS prevents - the wrong address, the wrong number, the order
+     * nobody remembers placing - is cheapest to fix at this moment and most
+     * expensive to fix after handover.
+     *
+     * The message goes through the ordinary send pipeline, so the gates decide
+     * whether anything is transmitted. With SMS_ALLOW_SEND closed it lands in
+     * the outbox, which is the correct outcome in development.
+     */
+    public function recordNewOrder(Order $order, int $nowMillis, string $sourceEventId = ''): TransitionDecision
+    {
+        $this->orders->save($order);
+
+        $decision = $this->applyTransition($order, new Transition(
+            LifecycleState::ORDER_CREATED,
+            TransitionSource::PLATFORM,
+            $sourceEventId !== '' ? $sourceEventId : 'intake_' . $order->orderId,
+            'intake',
+            $nowMillis,
+        ));
+
+        if ($order->lifecycleState === LifecycleState::ORDER_CREATED) {
+            $this->awareness?->sendOrderConfirmation($order, $nowMillis);
+        }
+
+        return $decision;
     }
 
     /**

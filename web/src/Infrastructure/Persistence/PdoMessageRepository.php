@@ -20,14 +20,15 @@ final class PdoMessageRepository implements MessageRepository
         ?string $orderId,
         ?string $customerId,
         MessageStatus $status,
+        array $provenance = [],
     ): void {
         // ON CONFLICT DO NOTHING: recording the same message id twice must not
         // create a second outbox row, for the same reason it must not create a
         // second SMS.
         $this->db->pdo->prepare(
             'INSERT INTO sms_outbox (message_id, order_id, customer_id, to_e164, body, status, segments,
-                created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                template_id, template_version, expected_reply_context, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(message_id) DO NOTHING',
         )->execute([
             $message->messageId,
@@ -37,6 +38,9 @@ final class PdoMessageRepository implements MessageRepository
             $message->body,
             $status->value,
             $message->segmentCount(),
+            $provenance['templateId'] ?? null,
+            $provenance['templateVersion'] ?? null,
+            $provenance['expectedReplyContext'] ?? null,
             $message->createdAtMillis,
             $message->createdAtMillis,
         ]);

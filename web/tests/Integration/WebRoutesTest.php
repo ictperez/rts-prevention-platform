@@ -12,6 +12,7 @@ use Rts\Domain\Order\Customer;
 use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Order\RiskLevel;
+use Rts\Domain\Template\OrderConfirmationTemplate;
 use Rts\Infrastructure\Persistence\Database;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
 
@@ -58,7 +59,7 @@ final class WebRoutesTest extends TestCase
     #[Test]
     public function every_mvp_screen_renders(): void
     {
-        foreach (['/', '/orders', '/orders/ord_1', '/customers', '/messages', '/safety'] as $path) {
+        foreach (['/', '/orders', '/orders/ord_1', '/customers', '/messages', '/templates', '/safety'] as $path) {
             $response = $this->get($path);
             self::assertSame(200, $response['status'], "$path did not render");
             self::assertStringContainsString('<!doctype html>', $response['body'], $path);
@@ -129,6 +130,20 @@ final class WebRoutesTest extends TestCase
 
         self::assertStringNotContainsString('+639000000101', $body, 'a full number must never be displayed');
         self::assertStringContainsString('0101', $body);
+    }
+
+    #[Test]
+    public function the_templates_screen_shows_the_stored_template_and_its_variables(): void
+    {
+        $this->app->templates->save(OrderConfirmationTemplate::default(1_700_000_000_000));
+
+        $body = $this->get('/templates')['body'];
+
+        self::assertStringContainsString('Order confirmation', $body);
+        self::assertStringContainsString('customer_name', $body);
+        self::assertStringContainsString('ORDER_DETAILS_CONFIRMATION', $body);
+        // The placeholders are shown as text, not rendered into the page.
+        self::assertStringContainsString('{{brand_name}}', $body);
     }
 
     #[Test]

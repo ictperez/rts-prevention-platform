@@ -1576,7 +1576,7 @@ is worse than none.
 | U16 | Android/carrier behaviour behind the gateway: delivery reports, outgoing-SMS guard, restricted permissions, Doze, balance readability | **NEEDS VERIFICATION — see `docs/SMS_GATEWAY_ARCHITECTURE.md` §15.** Validation runs in two stages: stage 1 on any PH SIM (Globe/DITO acceptable) closes the Android- and device-scoped items; stage 2 on the SMART SIM is required for the carrier-scoped ones. **A non-SMART result never closes a SMART item** |
 | U17 | SMART's fair-use / anti-spam thresholds for a prepaid SIM | **UNKNOWN — ask SMART in writing; do not probe empirically.** No device test on any carrier can answer this |
 | U14 | Whether inbound replies to the SIM are billed to the customer | **UNKNOWN — ask SMART. A customer who pays to reply will reply less** |
-| U15 | Awareness SMS segment count and cost at the required content level | **UNKNOWN — 10 content elements will not fit one segment (§7.4)** |
+| U15 | Awareness SMS segment count and cost at the required content level | **MEASURED for the current `ORDER_CONFIRMATION` template: 2 segments, GSM-7, ~272-295 septets** (`docs/RTS_WEB_APPLICATION_PLAN.md` §8c). Confirms 10 content elements do not fit one segment. Per-message cost on the SMART SIM remains **UNKNOWN** (U17, U4) |
 
 ### 22.3 Stated assumptions
 

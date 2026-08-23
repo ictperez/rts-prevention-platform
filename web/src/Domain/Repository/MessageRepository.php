@@ -10,11 +10,18 @@ use Rts\Domain\Messaging\OutboundMessage;
 
 interface MessageRepository
 {
+    /**
+     * @param array{templateId?:string,templateVersion?:int,expectedReplyContext?:string} $provenance
+     *        which template and version produced this body (§7.1), and the
+     *        reply context it established (§7.3) - what makes an inbound "YES"
+     *        resolvable months later
+     */
     public function recordOutbound(
         OutboundMessage $message,
         ?string $orderId,
         ?string $customerId,
         MessageStatus $status,
+        array $provenance = [],
     ): void;
 
     public function updateStatus(string $messageId, MessageStatus $status, string $detail = ''): void;

@@ -65,11 +65,17 @@
     <p class="muted">Nothing queued for this order.</p>
   <?php else: ?>
     <table>
-      <tr><th>Status</th><th>To</th><th>Body</th><th>Segments</th></tr>
+      <tr><th>Status</th><th>Template</th><th>Body</th><th>Segments</th></tr>
       <?php foreach ($outbox as $m): ?>
         <tr>
           <td class="state"><?= T::e($m['status']) ?></td>
-          <td class="muted"><?= T::e($m['to_e164']) ?></td>
+          <td class="muted">
+            <?php if (($m['template_id'] ?? null) !== null): ?>
+              <?= T::e($m['template_id']) ?> v<?= T::e($m['template_version']) ?>
+            <?php else: ?>
+              —
+            <?php endif; ?>
+          </td>
           <td><?= T::e($m['body']) ?></td>
           <td><?= T::e($m['segments']) ?></td>
         </tr>

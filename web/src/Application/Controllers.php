@@ -32,6 +32,7 @@ final class Controllers
         $router->get('/orders/{orderId}', $this->order(...));
         $router->get('/customers', $this->customers(...));
         $router->get('/messages', $this->messages(...));
+        $router->get('/templates', $this->templatesScreen(...));
         $router->get('/safety', $this->safety(...));
 
         return $router;
@@ -90,6 +91,13 @@ final class Controllers
             'inbound' => $this->app->messages->recentInbound(50),
             'counts' => $this->app->messages->countsByStatus(),
             'transport' => $this->app->sms->transportName(),
+        ]));
+    }
+
+    private function templatesScreen(): array
+    {
+        return Response::html(Template::page('templates', 'SMS templates', [
+            'templates' => $this->app->templates->all(),
         ]));
     }
 

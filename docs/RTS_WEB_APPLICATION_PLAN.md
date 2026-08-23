@@ -218,6 +218,30 @@ Two rules the derivation keeps, both easy to get wrong:
   transitions count, or a redelivered webhook would escalate an order to
   CRITICAL on its own.
 
+## 8c. Segment cost of the awareness SMS — U15 answered
+
+`CLAUDE.md` §22 records U15 as unknown: whether the ten content elements §6.3
+requires fit in one segment. Measured, with the real template and real seed
+data:
+
+| Order | Encoding | Septets | Segments |
+| --- | --- | --- | --- |
+| ord_5001 | GSM-7 | 293 | **2** |
+| ord_5002 | GSM-7 | 272 | **2** |
+| ord_5003 | GSM-7 | 295 | **2** |
+| ord_5004 | GSM-7 | 290 | **2** |
+
+**Two segments, not one, and there is no way to make it one** while carrying
+what §6.3 requires. That is the honest cost of the highest-leverage
+intervention in the platform, and it is worth it: one prevented return pays for
+several thousand of these.
+
+The counting distinguishes GSM-7 from UCS-2 because a single character outside
+the GSM alphabet - one curly quote pasted into a template, one accented name -
+moves the whole message to UCS-2 and roughly doubles its cost without changing
+a word. Ordinary Philippine order data stays in GSM-7; the counter proves it
+rather than assuming it.
+
 ## 9. Development plan
 
 Each slice ends with something runnable and tested.
@@ -226,7 +250,7 @@ Each slice ends with something runnable and tested.
 | --- | --- | --- |
 | **1** | **Foundation** ✅ | Domain, risk model, repositories, fake transport, five screens, 62 tests |
 | **2** | **Signal derivation** ✅ | Six signals derived from stored data; callers name an order, not a list of signals. 100 tests |
-| 3 | Templates + awareness message | Editable templates, rendered deterministically, failing closed on a missing variable |
+| **3** | **Templates + awareness message** ✅ | Editable `SMSTemplates` records with the §7.3 shape, deterministic rendering that fails closed, GSM-7/UCS-2 segment counting, `ORDER_CONFIRMATION` firing at `ORDER_CREATED`. 141 tests |
 | 4 | Automation engine | Conditions as data, idempotent runs, full decision trace, dry-run |
 | 5 | Inbound classification + interventions | Keyword layer, intent → action policy, intervention queue, conversation view |
 | 6 | WebCake form + change requests | Token service, correction requests, audit |

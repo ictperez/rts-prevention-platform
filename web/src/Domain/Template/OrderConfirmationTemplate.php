@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Domain\Template;
+
+/**
+ * The awareness SMS (CLAUDE.md §6.3).
+ *
+ * The single highest-leverage RTS intervention: making the customer aware the
+ * order exists, and what it will cost at the door, before it is packed. Most
+ * returns from wrong addresses, wrong numbers and accidental orders are
+ * preventable right here.
+ *
+ * §6.3 lists what it must convey. Eight of the ten are carried in slice 3:
+ *
+ *  1. that an order was placed, and with whom  → the brand leads the body
+ *  2. the customer's name                      → `customer_name`
+ *  3. an order number                          → `order_number`
+ *  4. what was ordered                         → `item_summary`
+ *  5. the total payable on delivery            → `total_payable`
+ *  6. the delivery address, abbreviated        → `delivery_address`
+ *  7. that no action is needed if correct      → fixed text
+ *  8. an invitation to reply                   → fixed text
+ *  9. how to get help                          → `support_contact`
+ * 10. a secure review link                     → **slice 6**, with the form
+ *
+ * The link is the one element deliberately absent, and its absence is safe:
+ * §7.4 requires that a link is never a critical dependency and that every
+ * correction path works by plain-text reply alone. An empty or placeholder URL
+ * would be worse than none.
+ *
+ * **The brand leads the body** because the MVP transport sends from an ordinary
+ * mobile number with no branded sender ID (§7.4). Without the brand in the
+ * first characters, the customer sees an unknown number telling them to prepare
+ * cash - which reads exactly like a scam, and gets the parcel refused.
+ *
+ * Cancellation is deliberately not advertised (§7.4). The platform still acts
+ * on a customer who asks to cancel; it does not suggest the idea.
+ */
+final class OrderConfirmationTemplate
+{
+    public const TEMPLATE_ID = 'tpl_order_confirmation_en_ph';
+
+    /**
+     * The default English template.
+     *
+     * A starting point stored as data on first run, not a hard-coded message:
+     * an administrator edits it in the repository from then on, and the version
+     * travels with every message it produces.
+     */
+    public static function default(int $nowMillis): SmsTemplate
+    {
+        $body = '{{brand_name}}: Hi {{customer_name}}, your order {{order_number}} '
+            . '({{item_summary}}) is confirmed. Please prepare {{total_payable}} '
+            . 'for payment on delivery to {{delivery_address}}. '
+            . 'If everything is correct, no action is needed. '
+            . 'You can reply to this message if anything needs to change. '
+            . 'Questions: {{support_contact}}';
+
+        return new SmsTemplate(
+            templateId: self::TEMPLATE_ID,
+            category: TemplateCategory::ORDER_CONFIRMATION,
+            name: 'Order confirmation (awareness)',
+            description: 'Sent once at ORDER_CREATED. Awareness without requiring a click - '
+                . 'the customer must be able to recognise the order without opening anything.',
+            language: 'en-PH',
+            body: $body,
+            variables: [
+                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
+                TemplateVariable::required('order_number', 'So they can refer to it when they reply'),
+                TemplateVariable::required('item_summary', 'What was ordered - truncated deterministically'),
+                TemplateVariable::required('total_payable', 'Cash due at the door, with currency'),
+                TemplateVariable::required('delivery_address', 'Abbreviated - never the full address'),
+                TemplateVariable::required('support_contact', 'How to reach a human'),
+            ],
+            messageClass: MessageClass::TRANSACTIONAL,
+            // Declared even though the message asks for nothing: if a customer
+            // volunteers "tama po", that is a real confirmation (INBOUND_SMS §7).
+            expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
+            enabled: true,
+            // Generous but bounded. Ten content elements will not fit one
+            // segment (§22 U15); the cap is here to catch a template edit that
+            // runs away, not to force brevity.
+            maxLength: 480,
+            version: 1,
+            createdAtMillis: $nowMillis,
+            updatedAtMillis: $nowMillis,
+            updatedBy: 'system',
+        );
+    }
+}

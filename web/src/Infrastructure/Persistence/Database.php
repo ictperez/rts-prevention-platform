@@ -123,6 +123,9 @@ final class Database
                 status TEXT NOT NULL,
                 detail TEXT NOT NULL DEFAULT "",
                 segments INTEGER NOT NULL DEFAULT 1,
+                template_id TEXT NULL,
+                template_version INTEGER NULL,
+                expected_reply_context TEXT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )',
@@ -134,6 +137,28 @@ final class Database
                 detail TEXT NOT NULL,
                 at INTEGER NOT NULL
             )',
+
+            // Templates are data (CLAUDE.md §7.1): an administrator edits them
+            // through an interface, never by changing source.
+            'CREATE TABLE IF NOT EXISTS sms_templates (
+                template_id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT "",
+                language TEXT NOT NULL DEFAULT "en-PH",
+                body TEXT NOT NULL,
+                variables_json TEXT NOT NULL DEFAULT "[]",
+                message_class TEXT NOT NULL,
+                expected_reply_context TEXT NOT NULL DEFAULT "NONE",
+                enabled INTEGER NOT NULL DEFAULT 1,
+                max_length INTEGER NOT NULL DEFAULT 480,
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT NOT NULL DEFAULT "system"
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_templates_category ON sms_templates (category, language, enabled)',
 
             // The raw body is stored exactly as received and never rewritten.
             'CREATE TABLE IF NOT EXISTS inbound_messages (

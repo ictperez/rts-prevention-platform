@@ -55,6 +55,7 @@
     <a href="/orders">Orders</a>
     <a href="/customers">Customers</a>
     <a href="/messages">Messages</a>
+    <a href="/templates">Templates</a>
     <a href="/safety">Safety</a>
   </div>
 </header>

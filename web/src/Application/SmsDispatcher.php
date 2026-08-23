@@ -38,9 +38,16 @@ final class SmsDispatcher
     ) {
     }
 
-    public function dispatch(OutboundMessage $message, ?string $orderId, ?string $customerId): SendResult
-    {
-        $this->messages->recordOutbound($message, $orderId, $customerId, MessageStatus::QUEUED);
+    /**
+     * @param array{templateId?:string,templateVersion?:int,expectedReplyContext?:string} $provenance
+     */
+    public function dispatch(
+        OutboundMessage $message,
+        ?string $orderId,
+        ?string $customerId,
+        array $provenance = [],
+    ): SendResult {
+        $this->messages->recordOutbound($message, $orderId, $customerId, MessageStatus::QUEUED, $provenance);
 
         $blocked = $this->gates->blocksSending();
         if ($blocked !== null) {

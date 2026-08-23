@@ -9,6 +9,7 @@ use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
 use Rts\Domain\Repository\OrderRepository;
+use Rts\Domain\Repository\TemplateRepository;
 use Rts\Domain\Risk\RiskScorer;
 use Rts\Domain\Risk\SignalDeriver;
 use Rts\Domain\Risk\RiskWeights;
@@ -17,6 +18,7 @@ use Rts\Infrastructure\Persistence\Database;
 use Rts\Infrastructure\Persistence\PdoCustomerRepository;
 use Rts\Infrastructure\Persistence\PdoMessageRepository;
 use Rts\Infrastructure\Persistence\PdoOrderRepository;
+use Rts\Infrastructure\Persistence\PdoTemplateRepository;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
 
 /**
@@ -40,6 +42,8 @@ final class App
     public readonly LifecycleEngine $lifecycle;
     public readonly OrderService $orderService;
     public readonly RiskAssessmentService $risk;
+    public readonly TemplateRepository $templates;
+    public readonly AwarenessMessageService $awareness;
 
     public function __construct(
         public readonly Database $db,
@@ -53,7 +57,16 @@ final class App
         $this->sms = new SmsDispatcher($transport, $this->messages, $gates);
         $this->scorer = new RiskScorer($weights ?? RiskWeights::placeholder());
         $this->lifecycle = new LifecycleEngine();
-        $this->orderService = new OrderService($this->orders, $this->lifecycle, $this->scorer);
+        $this->templates = new PdoTemplateRepository($db);
+        // The awareness service is built before the order service, which fires
+        // it: what to say is decided before anything can ask for it to be said.
+        $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms);
+        $this->orderService = new OrderService(
+            $this->orders,
+            $this->lifecycle,
+            $this->scorer,
+            $this->awareness,
+        );
         $this->risk = new RiskAssessmentService(
             $this->orders,
             $this->customers,
