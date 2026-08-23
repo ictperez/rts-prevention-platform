@@ -103,6 +103,7 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── SMS_GATEWAY_API_CONTRACT.md    # Cloud ↔ device API and event contracts
     ├── SMS_GATEWAY_SECURITY_MODEL.md  # Threat model, device identity, revocation
     ├── SMS_GATEWAY_TEST_PLAN.md       # Test levels and the verification matrix
+    ├── ANDROID_GATEWAY_REFERENCE_RESEARCH.md # TextBee vs SMS Gate comparison
     ├── IMPLEMENTATION_ROADMAP.md   # Phases, gate-opening plan, build sequence
     ├── FEASIBILITY_AND_INTEGRATION_RESEARCH.md  # Vendor capability research
     ├── PHILIPPINES_SMS_COMPLIANCE.md            # PH SMS/privacy research register
