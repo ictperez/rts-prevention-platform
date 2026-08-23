@@ -1,0 +1,10 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+
+# Operator data. The journal holds device records and enrolment-code hashes -
+# operational state, never source. It also differs per machine, so committing
+# it would overwrite a real deployment's records with a developer's.
+data/
+*.jsonl

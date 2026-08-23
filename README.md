@@ -119,7 +119,7 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     └── SMART_VERIFICATION_CHECKLIST.md         # SMART-only; a Globe/DITO run closes nothing here
 ```
 
-The first application code lives in `android-gateway/` — the MVP SMS transport
+Two application modules exist. The first is `android-gateway/` — the MVP SMS transport
 gateway. It contains **no RTS business logic**: no scoring, no classification,
 no Pancake or J&T integration, no AI, no order or customer records. See
 [`docs/ANDROID_GATEWAY_IMPLEMENTATION.md`](docs/ANDROID_GATEWAY_IMPLEMENTATION.md).
@@ -130,6 +130,20 @@ android-gateway/
 │                   guard. 113 unit tests; no Android SDK required.
 └── app/            Android adapters: Room, SmsManager, WorkManager, OkHttp,
                     Keystore, one dataSync foreground service, diagnostic UI.
+```
+
+The second is `cloud/` — the gateway's cloud bootstrap: device enrolment,
+P-256 proof-of-possession authentication, and heartbeat. **Four endpoints and
+nothing else**: no RTS logic, no Pancake, no messaging, no console. It consumes
+`gateway-core` as a composite build, so device and cloud share one contract.
+See [`docs/adr/ADR-001-cloud-bootstrap.md`](docs/adr/ADR-001-cloud-bootstrap.md).
+
+```
+cloud/
+├── domain/   The four endpoints, transport-free and clock-injected
+├── http/     JDK HttpServer, contract headers, idempotency replay
+├── crypto/   P-256 parsing, SHA256withECDSA verification, hashing
+└── store/    Repository interface + journaled implementation
 ```
 
 Application directories will be added once the stack is agreed.

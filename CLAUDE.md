@@ -1545,11 +1545,11 @@ is worse than none.
 
 | # | Decision | Status | Blocks |
 | --- | --- | --- | --- |
-| D1 | Technology stack (runtime, framework, test tooling) | **OPEN** | All implementation |
+| D1 | Technology stack (runtime, framework, test tooling) | **PARTIALLY RESOLVED — Kotlin/JVM for the gateway cloud bootstrap** (ADR-001). The RTS platform's own stack remains **OPEN** | RTS platform implementation |
 | D2 | Hosting/deployment target and data residency | **OPEN** | §13 cross-border question |
 | ~~D3~~ | ~~SMS provider(s) and channel type~~ | **RESOLVED — owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
-| D5 | Where the backend API for the WebCake form is hosted | **OPEN** | §17 |
+| D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway bootstrap**: a TLS-terminating container platform, Cloud Run recommended (ADR-001 §2) — the device trusts the system CA store only, so a publicly trusted certificate is mandatory | §17 |
 | D6 | Which AI model/provider backs the VA | **OPEN** | §18 |
 | D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? *(Not in the supplied list, but real orders get cancelled — and cancelling early is an RTS win)* | **OPEN — recommend adding** | §5 |
 | D8 | Language coverage for intent classification beyond English/Filipino | **OPEN** | §9.3 |
