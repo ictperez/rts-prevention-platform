@@ -4,10 +4,11 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.2 |
+| **Document version** | 1.3 |
 | **Last updated** | 2026-08-23 |
 | **Change in 1.1** | §4.2 — why no plugin may be declared in the root build file (the Kotlin JVM / Kotlin Android shared-artifact trap) |
 | **Change in 1.2** | §4.3 AndroidX opt-in and the Jetifier decision; §4.4 the Kotlin "loaded multiple times" warning |
+| **Change in 1.3** | §7.1 - the missing launcher icon the static audit skipped, and the fix |
 | **Applies to** | `android-gateway/` — the `:app` module |
 | **Verification item** | **V-BUILD** — open. **No APK has ever been produced.** |
 
@@ -350,6 +351,7 @@ narrow class of errors and proves nothing about the rest.
 | View-binding fields used in Kotlin vs `@+id` in `activity_diagnostic.xml` | All present |
 | Manifest components resolve to real classes | All present |
 | `R.string`, `R.xml`, `R.drawable`, `R.layout` references resolve | All present (`stat_sys_upload` is the framework drawable, `android.R`) |
+| `@mipmap/ic_launcher` (manifest `android:icon`) | **Was missing — the audit skipped it, and the real build caught it.** See below |
 | Version-catalog aliases used in build scripts are all defined | All defined |
 | Kotlin/KSP version prefixes match | `2.1.0` / `2.1.0-1.0.29` — match |
 | AGP ↔ Gradle ↔ JDK compatibility | 8.7.3 ↔ 8.11.1 ↔ 17+ — compatible |
@@ -357,6 +359,37 @@ narrow class of errors and proves nothing about the rest.
 | Dynamic versions anywhere in the build | None |
 | `PendingIntent` mutability flags on API 31+ | `FLAG_IMMUTABLE` set on both |
 | Foreground-service type declared in manifest and passed at `startForeground` | `dataSync`, both places |
+
+### 7.1 What this audit missed
+
+The first real build failed at `:app:processDebugResources` with:
+
+```
+AAPT: error: resource mipmap/ic_launcher
+(aka com.rtsprevention.gateway:mipmap/ic_launcher) not found
+```
+
+The manifest referenced a launcher icon that did not exist — there was no
+`mipmap` directory at all. **The audit did not catch it because the audit
+excluded `ic_launcher` by name**, on the assumption that launcher icons are
+boilerplate supplied by the project template. This project never went through a
+template.
+
+The exclusion is removed. Re-run with no exclusions, every resource reference in
+`app/src/main` now resolves; the only remaining hit is
+`android.R.drawable.stat_sys_upload`, a framework drawable.
+
+The wider lesson for anyone reading a green audit: **a static check is only as
+honest as its exclusion list.** An exclusion added for convenience is a place
+where the check stops looking, and it will not announce itself.
+
+Fixed by adding an adaptive icon — `mipmap-anydpi-v26/ic_launcher.xml` with two
+vector drawables. Only the `anydpi-v26` variant exists, which is sufficient
+because `minSdk` is 26: every device this app can install on supports adaptive
+icons, so five density buckets of PNGs would be dead weight for an app that
+ships to one handset.
+
+---
 
 One item to look at during the first real build, flagged but deliberately **not
 changed** without a compiler to check it against: `ksp { arg(...) }` sits inside

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher icon foreground: a plain envelope, drawn inside the 72dp safe zone
+  of the 108dp adaptive-icon canvas so no launcher mask can clip it.
+
+  Deliberately generic. This is an internal transport tool installed on one
+  owned handset; it carries no brand, and it should not be mistaken for a
+  customer-facing messaging app on the device it runs on.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Envelope body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,40 L76,40 L76,68 L32,68 Z" />
+
+    <!-- Flap -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1B5E20"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M32,40 L54,57 L76,40" />
+</vector>
