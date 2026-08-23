@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Diagnostic screen. Transport and device state only.
+  No customer data, no order data, no message bodies, no recipient numbers.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView android:id="@+id/bannerStatus"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:padding="16dp" android:textColor="#FFFFFF"
+            android:textSize="20sp" android:textStyle="bold"
+            android:text="CHECKING…" />
+
+        <TextView android:id="@+id/bannerDetail"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:padding="12dp" android:textSize="14sp" />
+
+        <LinearLayout android:id="@+id/groupEnrolment"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingTop="16dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Device enrolment" android:textStyle="bold" android:paddingBottom="8dp" />
+            <EditText android:id="@+id/inputEnrolmentCode"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:hint="Enrolment code from the console"
+                android:inputType="textCapCharacters" android:autofillHints="" />
+            <Button android:id="@+id/buttonEnrol"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Enrol this device" />
+        </LinearLayout>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Gateway" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Device ID" />
+        <TextView android:id="@+id/textDeviceId" android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Registration" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textRegistration" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sender number (masked)" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textSender" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Cloud" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Connection" />
+        <TextView android:id="@+id/textConnection" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Last heartbeat" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textLastHeartbeat" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Last successful pull" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textLastPull" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Queue" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Pending outbound" />
+        <TextView android:id="@+id/textPendingOutbound" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Last inbound received" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textLastInbound" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Permissions and device" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="SMS permissions" />
+        <TextView android:id="@+id/textPermissionSms" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Notifications" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textPermissionNotifications" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Battery optimisation exempt" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textBatteryExempt" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="SIM / telephony" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textSim" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Battery" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textBattery" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="App version" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textAppVersion" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Warnings" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:id="@+id/textWarnings" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <Button android:id="@+id/buttonGrantPermissions" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant SMS permissions" android:layout_marginTop="16dp" />
+        <Button android:id="@+id/buttonAppSettings" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Open App info (restricted settings)" />
+        <Button android:id="@+id/buttonBatterySettings" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Battery optimisation settings" />
+        <Button android:id="@+id/buttonRefresh" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Refresh" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Recent log (masked)" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:id="@+id/textLog" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:fontFamily="monospace" android:textSize="10sp" android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

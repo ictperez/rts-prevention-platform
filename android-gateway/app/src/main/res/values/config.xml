@@ -1,0 +1,14 @@
+<resources>
+    <!--
+      Development defaults. Replace before any deployment.
+
+      The pins are intentionally blank in the development build so a local
+      cloud with a self-signed-but-trusted certificate can be used; pinning is
+      enforced in release builds (see app/build.gradle.kts PIN_CERTIFICATES).
+      TLS validation itself is NEVER disabled in any variant.
+    -->
+    <string name="cloud_base_url" translatable="false">https://REPLACE_WITH_CLOUD_HOSTNAME</string>
+    <string name="cloud_pinned_host" translatable="false">REPLACE_WITH_CLOUD_HOSTNAME</string>
+    <string name="cloud_pin_current" translatable="false"></string>
+    <string name="cloud_pin_backup" translatable="false"></string>
+</resources>

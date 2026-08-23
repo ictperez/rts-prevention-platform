@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">RTS SMS Gateway</string>
+    <string name="channel_name_gateway">Gateway status</string>
+    <string name="channel_desc_gateway">Shows that the SMS gateway is running. Do not dismiss.</string>
+    <string name="notification_running">Gateway running</string>
+    <string name="notification_unsafe">Gateway NOT operating — action required</string>
+</resources>

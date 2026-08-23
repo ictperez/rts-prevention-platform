@@ -108,7 +108,22 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── FEASIBILITY_AND_INTEGRATION_RESEARCH.md  # Vendor capability research
     ├── PHILIPPINES_SMS_COMPLIANCE.md            # PH SMS/privacy research register
     ├── RTS_BASELINE_DATA_REQUIREMENTS.md        # Baseline dataset specification
-    └── FEASIBILITY_DECISION.md                  # GO / NO-GO per subsystem
+    ├── FEASIBILITY_DECISION.md                  # GO / NO-GO per subsystem
+    ├── ANDROID_GATEWAY_REFERENCE_RESEARCH.md   # TextBee vs SMS Gate comparison
+    └── ANDROID_GATEWAY_IMPLEMENTATION.md       # Build, install, register, test
+```
+
+The first application code lives in `android-gateway/` — the MVP SMS transport
+gateway. It contains **no RTS business logic**: no scoring, no classification,
+no Pancake or J&T integration, no AI, no order or customer records. See
+[`docs/ANDROID_GATEWAY_IMPLEMENTATION.md`](docs/ANDROID_GATEWAY_IMPLEMENTATION.md).
+
+```
+android-gateway/
+├── gateway-core/   Pure Kotlin/JVM. Dedup, expiry, retry, pacing, boundary
+│                   guard. 86 unit tests; no Android SDK required.
+└── app/            Android adapters: Room, SmsManager, WorkManager, OkHttp,
+                    Keystore, one dataSync foreground service, diagnostic UI.
 ```
 
 Application directories will be added once the stack is agreed.

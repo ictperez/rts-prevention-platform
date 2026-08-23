@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TLS is mandatory everywhere, in every build variant.
+
+  There is no debug override permitting cleartext. One of the reference
+  projects ships an "insecure" variant with cleartext enabled; a build flag
+  that disables TLS is a production incident waiting for a mis-built APK, so it
+  does not exist here.
+
+  Certificate pins are configured per environment. NOTE the rotation hazard:
+  a pinned certificate that expires without a device update bricks the gateway.
+  The backup pin below is mandatory, not optional — see
+  docs/ANDROID_GATEWAY_IMPLEMENTATION.md "Certificate pin rotation".
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      Replace REPLACE_WITH_* before any deployment. Two pins are required:
+        - the current leaf/intermediate SPKI
+        - a backup SPKI that is already provisioned but not yet in service
+      Deploying with a single pin is a single point of failure for the fleet.
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">REPLACE_WITH_CLOUD_HOSTNAME</domain>
+        <pin-set expiration="2027-12-31">
+            <pin digest="SHA-256">REPLACE_WITH_CURRENT_SPKI_PIN</pin>
+            <pin digest="SHA-256">REPLACE_WITH_BACKUP_SPKI_PIN</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>

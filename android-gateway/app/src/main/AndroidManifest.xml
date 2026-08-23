@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      APPROVED MINIMUM PERMISSION SET.
+
+      Deliberately NOT requested, and each omission is a decision:
+        READ_SMS                             - would expose the whole device inbox
+        RECEIVE_MMS / RECEIVE_WAP_PUSH       - MMS is out of scope
+        READ_PHONE_STATE                     - only needed for multi-SIM selection,
+                                               which this MVP does not implement
+        MANAGE_SUBSCRIPTION_USER_ASSOCIATION - multi-SIM only
+        ACCESS_WIFI_STATE                    - ACCESS_NETWORK_STATE is sufficient
+        location / contacts / analytics      - no defined use
+    -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The gateway is meaningless without telephony hardware. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="true" />
+
+    <application
+        android:name=".GatewayApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Material3.DayNight"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".ui.DiagnosticActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          ONE foreground service, typed dataSync (Android 14+ requirement).
+          The reference projects run up to four; a pull-only design needs one.
+        -->
+        <service
+            android:name=".service.GatewayForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!--
+          Inbound SMS. Exported because the platform broadcast requires it.
+          The receiver validates the action and treats every field as untrusted
+          input; it performs no classification.
+        -->
+        <receiver
+            android:name=".sms.SmsReceivedReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          Sent/delivered PendingIntent callbacks. NOT exported: only this app's
+          own PendingIntents target it, so nothing external may forge a send
+          result.
+        -->
+        <receiver android:name=".sms.SendStatusReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.rtsprevention.gateway.ACTION_SMS_SENT" />
+                <action android:name="com.rtsprevention.gateway.ACTION_SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Restart recovery, including OEM boot variants and clean shutdown. -->
+        <receiver android:name=".boot.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".boot.ShutdownReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
