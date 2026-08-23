@@ -1,0 +1,401 @@
+# Android Gateway — Validation Report
+
+**RTS Prevention Platform** — build validation and verification readiness
+
+| | |
+| --- | --- |
+| **Document version** | 1.0 |
+| **Validation performed** | 2026-08-23 |
+| **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
+| **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
+| **Automated tests** | **96 tests, 0 failures** (`:gateway-core:test`) |
+| **Verdict** | **Core logic validated. Android layer unverified by build. Not ready for a physical device until §2 is resolved elsewhere.** |
+
+---
+
+## Contents
+
+1. [Requirements audit](#1-requirements-audit)
+2. [Android build attempt](#2-android-build-attempt)
+3. [Pinned toolchain versions](#3-pinned-toolchain-versions)
+4. [Device-side safety review](#4-device-side-safety-review)
+5. [Code fixes applied](#5-code-fixes-applied)
+6. [Test results](#6-test-results)
+7. [Known limitations](#7-known-limitations)
+8. [Verdict and next step](#8-verdict-and-next-step)
+
+---
+
+## 1. Requirements audit
+
+Audited against `SMS_GATEWAY_ARCHITECTURE.md`, `ANDROID_GATEWAY_REQUIREMENTS.md`,
+`SMS_GATEWAY_API_CONTRACT.md`, `SMS_GATEWAY_SECURITY_MODEL.md`,
+`SMS_GATEWAY_TEST_PLAN.md`, `ANDROID_GATEWAY_IMPLEMENTATION.md` and
+`ANDROID_GATEWAY_REFERENCE_RESEARCH.md`.
+
+**No requirement was modified.** Where the implementation diverged, it was
+changed to match the requirement (§5), not the other way round.
+
+Legend — **IMPL** implemented and unit-tested · **PART** partially implemented ·
+**MISS** missing · **DEP** correct in code but dependent on unverified
+Android/carrier behaviour.
+
+### 1.1 Capability requirements (AG-1 … AG-15)
+
+| ID | Requirement | Status | Note |
+| --- | --- | --- | --- |
+| AG-1.1 | Send via device SIM | **DEP** | `SmsSender` uses `SmsManager`. Untested on hardware |
+| AG-1.2 | Multipart as one logical message | **DEP** | `divideMessage` + `sendMultipartTextMessage` |
+| AG-1.3 | Per-message outcome | **IMPL** | `SendStatusReceiver` → `FailureClassifier` |
+| AG-1.4 | Local pacing below platform + carrier limits | **IMPL** | `Pacer`; counts **segments**, not messages |
+| AG-1.5 | Never originate a message | **IMPL** | No code path produces a send without a leased `message_id` |
+| AG-1.6 | Never modify body | **IMPL** | `SmsSender` sends `entry.body` verbatim |
+| AG-1.7 | Explicit SIM subscription | **MISS — deliberate** | Multi-SIM out of MVP scope; `READ_PHONE_STATE` not requested |
+| AG-2.1 | Receive SMS | **DEP** | `SmsReceivedReceiver` on `SMS_RECEIVED` |
+| AG-2.2 | Multipart reassembly | **PART / DEP** | Fragments in one broadcast are joined; cross-broadcast reassembly is **not** implemented (V11) |
+| AG-2.3 | Persist before upload | **IMPL** | `InboundCapture` writes to Room, then schedules upload |
+| AG-2.4 | Stable `device_message_id` | **IMPL** | `Ids.deviceMessageId` |
+| AG-2.5 | Capture sender, body, timestamp | **IMPL** | — |
+| AG-2.6 | Retry upload until acknowledged | **IMPL** | `InboundUploadWorker`; removed only on cloud ack |
+| AG-2.7 | Never alter inbound content | **IMPL** | Asserted by test |
+| AG-2.8 | Capture messages received while offline | **DEP** | Depends on network retention (V8) |
+| AG-3.1 | Sent-intent callbacks | **IMPL** | — |
+| AG-3.2 | Delivery-intent callbacks | **DEP** | Registered; whether reports arrive is V1 |
+| AG-3.3 | `DELIVERY_UNKNOWN` as normal | **IMPL** | Store-backed settlement; no failure reason attached |
+| AG-3.4 | Multipart aggregation | **IMPL** | Any failed part fails the message |
+| AG-3.5 | Platform error code + reason | **IMPL** | — |
+| AG-4.1–4.3 | Carry `message_id` / `correlation_id` unchanged | **IMPL** | — |
+| AG-4.4 | **No order/customer data on device** | **IMPL** | Enforced by type shape *and* `PayloadGuard`; 2 tests |
+| AG-5.1–5.4 | Persistent queue, survives restart, depth reported | **IMPL** | Room; `insertIfAbsent` is atomic |
+| AG-5.5 | Honour `expires_at` | **IMPL** | Rejected on arrival and expired in queue |
+| AG-5.6 | Bounded queue, backpressure | **IMPL** | `REJECTED_QUEUE_FULL` |
+| AG-6.1–6.4 | Backoff, transient/permanent split, cap | **IMPL** | Unknown code → permanent (fail closed) |
+| AG-6.5 | **Never blind-retry a possibly-sent message** | **IMPL** | `SEND_INDETERMINATE`; 1 test |
+| AG-7.1–7.5 | **Persistent dedup ledger** | **IMPL** | Queue row *is* the ledger; 5 tests |
+| AG-8.1–8.4 | Heartbeat, on state change, while unhealthy | **PART** | Periodic + poll-loop heartbeat present; **an immediate heartbeat on state change is not implemented** |
+| AG-8.5 | Prepaid balance | **MISS — deliberate** | Reported unavailable (V9) |
+| AG-9.1–9.4 | Offline detection, queue while offline, drain on reconnect | **PART** | Drain and queueing implemented; **`offline_duration_seconds` is hardcoded to 0** |
+| AG-10.1–10.7 | Keystore auth, no exported key, rotation, stop on revoke | **IMPL** | `DeviceKeyStore`, `AuthState` |
+| AG-11.1–11.5 | TLS, no disable, pinning, fail closed | **IMPL** | No cleartext variant exists |
+| AG-12.1–12.5 | Enrolment code, self-test, no auto-activation | **PART** | Enrolment + re-enrolment guard implemented; **the self-test endpoint (`POST /v1/gateway/self-test`) is not called by the app** |
+| AG-13.1–13.3 | SIM identity, detect change, stop sending | **IMPL** | Now also enforced pre-send (§5, F-2) |
+| AG-13.4 | Report MSISDN advisory | **MISS — deliberate** | Sends `null` (V10) |
+| AG-13.5 | Fingerprint + version in heartbeat | **IMPL** | — |
+| AG-14.1–14.6 | Masked, bounded local audit log | **IMPL** | `LogStore` + `Redaction` |
+| AG-15.1–15.3 | Unique id, only own leases, brand assignment | **IMPL** | — |
+| AG-15.4 | SIM subscription selection | **MISS — deliberate** | Out of MVP scope |
+| AG-15.5 | **No rotation/anti-detection capability** | **IMPL** | Absent as a capability, asserted by inspection |
+
+### 1.2 API contract conformance
+
+| Contract § | Item | Status |
+| --- | --- | --- |
+| §1.1 | Required headers incl. `Idempotency-Key` on every POST | **IMPL** |
+| §2 | Challenge → sign → token | **IMPL** |
+| §3 | Error envelope; unknown code non-retryable | **IMPL** |
+| §5.1 | Enrolment; **hash** not raw SIM id | **IMPL** |
+| §5.2 | Self-test endpoint | **MISS** — endpoint defined, app does not call it |
+| §6.1 | Lease with `max`/`wait` | **IMPL** |
+| §6.2 | Every `ack_result` value | **IMPL** |
+| §7 | Heartbeat payload | **PART** — `signal_strength_level`, `offline_duration_seconds` are stubs |
+| §8 | Inbound upload, verbatim body | **IMPL** |
+| §9 | All `message_status` values | **IMPL** (plus `SEND_INDETERMINATE`) |
+| §11.8 | Unknown enum → `UNKNOWN`, raise event | **IMPL** (fixed — §5, F-7) |
+| §11.9 | Commands cannot carry content | **IMPL** |
+
+**Contradiction found and recorded, not silently resolved:** the contract's
+§10 `message_status` enumeration does **not** include `SEND_INDETERMINATE`,
+which this implementation emits for a send interrupted by process death. The
+value is required by AG-6.5 (never blind-retry a possibly-sent message) and
+there is no contract-legal status that expresses "outcome unknown". **The cloud
+must accept it, and the contract needs amending.** Raised as **FIX-C1** below;
+not applied here because amending an approved contract is the owner's call.
+
+### 1.3 Test plan conformance
+
+All 20 required test areas from `SMS_GATEWAY_TEST_PLAN.md` L0–L3 are covered by
+the 96 automated tests. **L4 (device capability), L5 (soak) and L6 (pilot) have
+not been run** — they require hardware.
+
+---
+
+## 2. Android build attempt
+
+### 2.1 What was attempted
+
+```
+cd android-gateway
+echo "sdk.dir=/tmp/fake-sdk" > local.properties   # force :app into the build
+gradle :app:assembleDebug
+```
+
+### 2.2 Exact result — the build FAILED
+
+```
+FAILURE: Build failed with an exception.
+
+* Where:
+Build file '.../android-gateway/app/build.gradle.kts' line: 11
+
+* What went wrong:
+Plugin [id: 'com.android.application', version: '8.7.3'] was not found in any
+of the following sources:
+
+- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)
+- Included Builds (No included builds contain this plugin)
+- Plugin Repositories (could not resolve plugin artifact
+  'com.android.application:com.android.application.gradle.plugin:8.7.3')
+  Searched in the following repositories:
+    Gradle Central Plugin Repository
+    MavenRepo
+    Google
+
+BUILD FAILED in 13s
+```
+
+**No APK was produced. There is no APK path to report.**
+
+### 2.3 Root cause — an environment restriction, not a code defect
+
+The failure occurs at **plugin resolution**, before any Android SDK is needed.
+Two independent blockers were confirmed by direct probe:
+
+| Host | Required for | Result |
+| --- | --- | --- |
+| `maven.google.com` | Android Gradle Plugin, AndroidX, Room, WorkManager artifacts | **403 — CONNECT rejected** |
+| `dl.google.com` | Android SDK platform, build-tools, command-line tools | **403 — CONNECT rejected** |
+
+The egress proxy's own diagnostics record these verbatim:
+
+```json
+{ "kind": "connect_rejected",
+  "detail": "gateway answered 403 to CONNECT (policy denial or upstream failure)",
+  "host": "dl.google.com:443" }
+```
+
+Per the proxy documentation a 403 CONNECT is an **organization egress policy
+denial**, which must be reported rather than routed around. It was not
+circumvented. Maven Central and the Gradle Plugin Portal are reachable, which
+is why `:gateway-core` builds and tests normally.
+
+### 2.4 Exact missing dependencies
+
+| Missing | Version required | Source |
+| --- | --- | --- |
+| Android Gradle Plugin | **8.7.3** | `maven.google.com` |
+| Android SDK Platform | **API 35** | `dl.google.com` |
+| Android SDK Build-Tools | **35.0.0** | `dl.google.com` |
+| Android SDK Platform-Tools | latest (for `adb`) | `dl.google.com` |
+| AndroidX / Room / WorkManager / security-crypto | see version catalog | `maven.google.com` |
+
+### 2.5 What an operator must run on a machine with the Android SDK
+
+```bash
+# 1. Install the SDK (Android Studio, or command-line tools)
+sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+# 2. Point the build at it
+cd android-gateway
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties     # or export ANDROID_HOME
+
+# 3. Confirm :app is now included — it is excluded when no SDK is detected
+./gradlew projects            # expect :gateway-core AND :app
+
+# 4. Core logic first (must pass before the APK matters)
+./gradlew :gateway-core:test
+
+# 5. Build the debug APK
+./gradlew :app:assembleDebug
+
+# Expected artifact:
+#   android-gateway/app/build/outputs/apk/debug/app-debug.apk
+
+# 6. Lint and unit tests for the Android module
+./gradlew :app:lintDebug :app:testDebugUnitTest
+```
+
+> **Do not treat the APK as working until step 5 actually produces it.**
+> Nothing in this report asserts the Android module compiles. It has never
+> been compiled anywhere.
+
+**Expected first-compile risks**, given the module has never been through a
+compiler: unresolved imports, Room KSP schema errors, view-binding class names
+(`ActivityDiagnosticBinding` is generated from `activity_diagnostic.xml` — the
+name must match), and `ksp { }` block placement inside `android { }`. These are
+ordinary first-build fixes, not design problems, but they are **unbudgeted
+work** an operator should expect.
+
+---
+
+## 3. Pinned toolchain versions
+
+All versions are now exact pins in
+[`android-gateway/gradle/libs.versions.toml`](../android-gateway/gradle/libs.versions.toml).
+**No `+`, no version range, no `latest.release` anywhere in the project.**
+
+| Component | Pinned version | Rationale |
+| --- | --- | --- |
+| **compileSdk** | **35** (Android 15) | Compile against what we target — no more |
+| **targetSdk** | **35** (Android 15) | See below. Never auto-advanced |
+| **minSdk** | **26** (Android 8.0) | Modern foreground-service and job-scheduling semantics. The device is ours, so older reach has no value |
+| **Build-Tools** | **35.0.0** | Matches compileSdk |
+| **Android Gradle Plugin** | **8.7.3** | Requires Gradle 8.9+ and JDK 17+ |
+| **Kotlin** | **2.1.0** | KSP pin must match exactly |
+| **KSP** | **2.1.0-1.0.29** | Room annotation processing |
+| **Gradle** | **8.11.1** | Pinned by the wrapper (`gradlew`), added in this pass |
+| **JDK (build)** | **17 minimum**; 21 used here | AGP 8.7 requires 17+ |
+| **JVM bytecode target** | **17** | Both modules |
+
+### 3.1 Why `targetSdk` is not chased
+
+`targetSdk` is a **behavioural contract**, not a compatibility badge. Raising it
+opts the app into new platform behaviour — background execution limits,
+permission semantics, foreground-service rules.
+
+For an unattended SMS gateway, a silent behavioural change is an outage nobody
+notices until messages stop arriving. Android 15 already hard-restricts SMS
+permissions for sideloaded apps; a future release could restrict further.
+
+**Upgrade procedure:** change the pin in the catalog → rebuild → re-run the full
+core suite → **re-run the physical device checklist** before the device carries
+traffic again. Never automatically.
+
+### 3.2 Wrapper added
+
+`./gradlew` now pins Gradle itself, so the build no longer depends on whatever
+Gradle happens to be installed. Verified working: `Gradle 8.11.1`, JVM 21.0.10.
+
+---
+
+## 4. Device-side safety review
+
+Each scenario was traced through the code. **Six fail-open gaps were found and
+fixed** (§5); the rest were already correct.
+
+| # | Scenario | Before | After |
+| --- | --- | --- | --- |
+| 1 | **Accidental duplicate SMS** | Safe — atomic `insertIfAbsent`; queue row is the ledger | Unchanged. 5 tests |
+| 2 | **SMS sent after expiration** | Safe — rejected on arrival and expired in queue | Unchanged |
+| 3 | **SMS sent after device deactivation** | **UNSAFE** — `maySend` defaulted to `true`, so a device that rebooted while suspended resumed sending from its local queue | **Fixed (F-1).** Defaults to `false`; sending begins only after the cloud confirms `ACTIVE` in this session |
+| 4 | **SMS sent after cloud auth failure** | **UNSAFE** — auth failure halted *polling* but not *sending*; queued messages kept going out | **Fixed (F-3).** A halted device disables sending |
+| 5 | **SMS sent after permission revocation** | **UNSAFE** — no pre-send permission check; the send threw and was classified TRANSIENT, so it retried | **Fixed (F-2).** `SendGate` blocks selection |
+| 6 | **SMS sent when SIM unavailable** | **UNSAFE** — same gap | **Fixed (F-2)** |
+| 7 | **SMS sent after queue corruption** | Safe — unknown persisted state maps to `INDETERMINATE` (terminal, not sendable) | Unchanged |
+| 8 | **SMS sent after process death** | Safe — `SENDING` rows become `SEND_INDETERMINATE`, never resent | Unchanged. 1 test |
+| 9 | **SMS sent after device reboot** | **PARTLY UNSAFE** — pacing state was in-memory, so a reboot allowed an immediate full-window burst, the exact behaviour the Android guard punishes | **Fixed (F-5).** Pacer rehydrates from persisted send history |
+| 10 | **Insecure fallback after TLS failure** | Safe — every failure becomes `Unreachable`; work stays queued; no fallback path exists | Unchanged |
+| 11 | **Certificate pinning failure** | Safe — fails closed; two pins + expiry configured | Unchanged |
+| 12 | **Cloud command injection** | Safe — bounded content-free enum; unknown values could not previously be logged | **Improved (F-7).** Unknown commands pass through to be logged, then ignored |
+| 13 | **Unauthorized device registration** | **UNSAFE** — `enrol()` could be called on an already-enrolled device, overwriting its identity and orphaning its queue and ledger | **Fixed (F-6).** Refused unless explicitly reset |
+
+### 4.1 A gap that remains open
+
+**Orphaned `SENT` rows after a restart** (found and fixed as F-4): delivery
+settlement previously iterated an **in-memory** set, so every row sent before a
+process death stayed `SENT` forever — never terminal, never reported, invisible
+to the cloud. Settlement is now a store query.
+
+This one is worth calling out because it was silent: nothing failed, nothing
+logged, and the only symptom would have been message statuses that never
+arrived.
+
+---
+
+## 5. Code fixes applied
+
+| ID | Fix | Files | Tests |
+| --- | --- | --- | --- |
+| **F-1** | `SendCoordinator.maySend` defaults to **false** | `SendCoordinator.kt` | 3 |
+| **F-2** | New `SendGate` — device preconditions (permissions, SIM, telephony) checked on **every** send selection, not once at startup | `SendCoordinator.kt`, `GatewayApplication.kt` | 3 |
+| **F-3** | A halted device disables sending, not just polling | `SyncCoordinator.kt` | covered by F-1 tests |
+| **F-4** | Delivery settlement queries the store instead of an in-memory set | `DeliveryAggregator.kt`, `MessageStore.kt`, `GatewayDatabase.kt`, `SendPipeline.kt` | 2 |
+| **F-5** | Pacing window rehydrated from persisted send history at startup | `SendCoordinator.kt`, `MessageStore.kt`, `GatewayDatabase.kt` | 2 |
+| **F-6** | Re-enrolment refused on an already-enrolled device | `SyncCoordinator.kt` | — (Android layer) |
+| **F-7** | Unknown cloud commands pass through to be logged rather than dropped in the codec | `JsonCodec.kt` | 1 (existing) |
+
+### 5.1 Fixes NOT applied — owner decisions
+
+| ID | Issue | Why not applied |
+| --- | --- | --- |
+| **FIX-C1** | `SEND_INDETERMINATE` is emitted but is not in the contract's `message_status` enum (§1.2) | Amending an approved contract is the owner's call. The cloud must accept the value; the alternative — dropping it — would violate AG-6.5 |
+| **FIX-C2** | Self-test endpoint (`POST /v1/gateway/self-test`) is never called | Requires deciding what constitutes a self-test pass. Currently the operator performs it manually per the checklist |
+| **FIX-C3** | `offline_duration_seconds` and `signal_strength_level` are stubs | Needs a connectivity-history and a signal listener; both are additive, neither is a safety issue |
+| **FIX-C4** | Heartbeat on significant state change (AG-8.2) is not implemented | Only periodic heartbeats exist. Detection latency for a revoked permission is therefore up to one heartbeat interval |
+
+---
+
+## 6. Test results
+
+```
+./gradlew :gateway-core:test        →  BUILD SUCCESSFUL
+```
+
+| Suite | Tests | Result |
+| --- | --- | --- |
+| `AckLossDeduplicationTest` | 5 | pass |
+| `OutboundIntakeTest` | 13 | pass |
+| `BoundaryAndSecurityTest` | 13 | pass |
+| `AuthAndRegistrationTest` | 12 | pass |
+| `HealthAndHeartbeatTest` | 12 | pass |
+| `DeliveryStatusTest` | 11 | pass |
+| **`FailClosedTest`** *(new)* | **10** | **pass** |
+| `RecoveryTest` | 8 | pass |
+| `InboundNormalizationTest` | 7 | pass |
+| `PacingTest` | 5 | pass |
+| **Total** | **96** | **0 failures** |
+
+**Android module tests (`:app:testDebugUnitTest`, `:app:connectedAndroidTest`)
+could not be run** — the module does not build here (§2).
+
+> **What passing tests do and do not prove.** They prove the transport logic is
+> correct against its specification. They prove nothing about Android platform
+> behaviour, carrier behaviour, or whether the Android module compiles. No
+> verification-register item is closed by a green test run.
+
+---
+
+## 7. Known limitations
+
+1. **The Android APK has never been compiled anywhere.** Expect first-build
+   fixes (§2.5).
+2. **No instrumented or Robolectric tests exist** for the Android layer.
+3. **Multi-SIM is modelled but not implemented**; `READ_PHONE_STATE` is not
+   requested and `subscription_hint` is ignored.
+4. **Inbound multipart reassembly only handles fragments arriving in a single
+   broadcast.** Cross-broadcast reassembly is not implemented (V11).
+5. **Heartbeat is periodic only** — no immediate report on state change
+   (FIX-C4), so a revoked permission may take up to one interval to surface.
+6. **`offline_duration_seconds` and `signal_strength_level` are stubs.**
+7. **Prepaid balance is never read** (V9); reported as unavailable.
+8. **The SIM discriminator is coarse** — operator/name/country, not ICCID, to
+   avoid `READ_PHONE_STATE`. It will not detect a swap between two SIMs on the
+   same operator (V-SIM).
+9. **FCM is not implemented.** Latency is bounded by the poll interval.
+10. **19 verification items remain open.** None was closed by this pass.
+
+---
+
+## 8. Verdict and next step
+
+**Core transport logic: validated.** 96 tests, 0 failures, including ten new
+fail-closed tests covering gaps this audit found.
+
+**Android layer: unverified by build**, and cannot be verified here. This is an
+environment restriction, stated plainly rather than worked around.
+
+**Not ready for a physical device.** The gate is §2.5 — an operator with an
+Android SDK must produce the APK and resolve any first-compile errors. Only
+then does the device checklist become runnable.
+
+**Recommended order:**
+
+1. Build the APK on a machine with the Android SDK (§2.5). Fix compile errors.
+2. Decide FIX-C1 (contract amendment for `SEND_INDETERMINATE`).
+3. Run [`ANDROID_GATEWAY_DEVICE_CHECKLIST.md`](ANDROID_GATEWAY_DEVICE_CHECKLIST.md)
+   on a dedicated phone with staff test numbers.
+4. Send [`SMART_VERIFICATION_CHECKLIST.md`](SMART_VERIFICATION_CHECKLIST.md)
+   §Operator-inquiry items to SMART **in writing**.
+5. Only after both: consider opening `SMS_ALLOW_SEND`.
+
+`SMS_ALLOW_SEND` remains **closed**. No Pancake connection. No customer message
+has been sent.

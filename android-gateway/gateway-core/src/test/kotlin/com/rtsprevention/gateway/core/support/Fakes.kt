@@ -47,6 +47,16 @@ class FakeMessageStore : MessageStore {
     override fun findUnreportedTerminal(limit: Int): List<OutboxEntry> =
         rows.values.filter { it.state.isTerminal && !it.statusReported }.take(limit)
 
+    override fun findSentAwaitingDelivery(sentBeforeMillis: Long, limit: Int): List<OutboxEntry> =
+        rows.values.filter { it.state == OutboxState.SENT && (it.sentAtMillis ?: Long.MAX_VALUE) <= sentBeforeMillis }
+            .take(limit)
+
+    override fun recentSends(sinceMillis: Long): List<Pair<Long, Int>> =
+        rows.values.mapNotNull { row ->
+            val at = row.sentAtMillis ?: return@mapNotNull null
+            if (at < sinceMillis) null else at to (row.segmentsSent ?: row.segmentsExpected)
+        }
+
     override fun update(entry: OutboxEntry) { rows[entry.messageId] = entry }
 
     override fun sendableCount(): Int = rows.values.count { it.state.isSendable }

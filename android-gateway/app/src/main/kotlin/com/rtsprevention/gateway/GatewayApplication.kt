@@ -7,10 +7,12 @@ import com.rtsprevention.gateway.core.contract.DeviceStatus
 import com.rtsprevention.gateway.core.contract.GatewayCommand
 import com.rtsprevention.gateway.core.delivery.DeliveryAggregator
 import com.rtsprevention.gateway.core.health.HealthAssessment
+import com.rtsprevention.gateway.core.health.HealthEvaluator
 import com.rtsprevention.gateway.core.inbound.InboundNormalizer
 import com.rtsprevention.gateway.core.outbound.MessageIntake
 import com.rtsprevention.gateway.core.outbound.Pacer
 import com.rtsprevention.gateway.core.outbound.SendCoordinator
+import com.rtsprevention.gateway.core.outbound.SendGate
 import com.rtsprevention.gateway.core.util.Clock
 import com.rtsprevention.gateway.data.*
 import com.rtsprevention.gateway.net.CloudClient
@@ -71,7 +73,26 @@ class GatewayApplication : Application() {
 
         val config = deviceRegistry.config()
         val intake = MessageIntake(messageStore, clock, config)
-        val coordinator = SendCoordinator(messageStore, Pacer(config), clock, config)
+
+        // Device-side preconditions, re-evaluated on every send selection.
+        // Permissions can be revoked and a SIM ejected at any moment; checking
+        // once at startup would let the gateway keep feeding a radio that
+        // cannot deliver.
+        val sendGate = SendGate {
+            val assessment = HealthEvaluator.evaluate(
+                state = platformState.deviceState(
+                    deviceRegistry.simMatches(platformState.simDiscriminator()),
+                    deviceRegistry.simIdentityHash()
+                ),
+                permissions = platformState.permissions(),
+                queueDepth = messageStore.sendableCount(),
+                queueMax = config.localQueueMax,
+                oldestQueuedAgeSeconds = 0
+            )
+            assessment.blockingIssues.firstOrNull()?.let { "${it.code}: ${it.detail}" }
+        }
+
+        val coordinator = SendCoordinator(messageStore, Pacer(config), clock, config, sendGate)
         val aggregator = DeliveryAggregator(messageStore, clock)
 
         sendPipeline = SendPipeline(
@@ -118,8 +139,17 @@ class GatewayApplication : Application() {
         if (deviceRegistry.isEnrolled()) {
             GatewayForegroundService.start(this)
             GatewayWork.scheduleAll(this, config.heartbeatIntervalSeconds.toLong())
-            backgroundExecutor.execute { sendPipeline.recoverInterrupted() }
+            backgroundExecutor.execute {
+                // Restore the pacing window before anything can be sent, or a
+                // reboot would allow an immediate full-window burst.
+                sendPipeline.rehydratePacing()
+                sendPipeline.recoverInterrupted()
+            }
         }
+        // NOTE: sending stays disabled (SendCoordinator.maySend defaults to
+        // false) until the cloud confirms ACTIVE status in THIS session. A
+        // device that rebooted while suspended must not resume from its local
+        // queue on an optimistic default.
     }
 
     /**

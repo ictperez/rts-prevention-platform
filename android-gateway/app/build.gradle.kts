@@ -1,30 +1,31 @@
 // Android transport gateway.
 //
-// NOTE: this module requires the Android SDK and the Android Gradle Plugin. It
-// is excluded from the build when no SDK is present (see settings.gradle.kts),
-// so `:gateway-core:test` still runs everywhere.
+// Requires the Android SDK and the Android Gradle Plugin. This module is
+// excluded from the build when no SDK is present (see settings.gradle.kts), so
+// `:gateway-core:test` still runs everywhere.
 //
 // All correctness-critical logic lives in :gateway-core and is unit-tested
-// there. Everything in this module is an adapter: Room, SmsManager,
-// BroadcastReceivers, WorkManager, OkHttp, Keystore, UI.
+// there. Everything here is an adapter: Room, SmsManager, BroadcastReceivers,
+// WorkManager, OkHttp, Keystore, UI.
+//
+// Every version comes from gradle/libs.versions.toml. No dynamic versions.
 
 plugins {
-    id("com.android.application") version "8.7.3"
-    kotlin("android") version "2.1.0"
-    id("com.google.devtools.ksp") version "2.1.0-1.0.29"
-    kotlin("plugin.serialization") version "2.1.0"
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "com.rtsprevention.gateway"
-    compileSdk = 35
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    buildToolsVersion = libs.versions.buildTools.get()
 
     defaultConfig {
         applicationId = "com.rtsprevention.gateway"
-        // minSdk 26: the device is ours, so legacy reach has no value, and 26
-        // gives modern foreground-service and job-scheduling semantics.
-        minSdk = 26
-        targetSdk = 35
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -55,36 +56,40 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions { jvmTarget = libs.versions.javaTarget.get() }
 
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+
+    // Room schema export, so a schema change is visible in review rather than
+    // discovered when a device fails to migrate.
+    ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 }
 
 dependencies {
     implementation(project(":gateway-core"))
 
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.2.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-service:2.8.7")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.google.material)
+    implementation(libs.androidx.constraintlayout)
+    implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.lifecycle.service)
 
     // Persistent queue + dedup ledger.
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 
     // Durable background work.
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation(libs.androidx.work.runtime)
 
-    // Cloud transport. OkHttp is chosen partly because certificate pinning is
+    // Cloud transport. OkHttp chosen partly because certificate pinning is
     // first-class in it.
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.squareup.okhttp)
+    implementation(libs.kotlinx.serialization.json)
 
     // Credentials at rest.
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation(libs.androidx.security.crypto)
 
     // DELIBERATELY ABSENT: Firebase Analytics, Crashlytics, or any third-party
     // telemetry. This device handles customer PII; nothing here reports to a
@@ -92,7 +97,7 @@ dependencies {
     // never as the sole path for receiving work.
 
     testImplementation(kotlin("test"))
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test:runner:1.6.2")
+    testImplementation(libs.robolectric)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

@@ -29,7 +29,6 @@ class SendPipeline(
 ) {
 
     private val partsSent = ConcurrentHashMap<String, MutableSet<Int>>()
-    private val sentAwaitingDelivery = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     /**
      * Sends everything currently due.
@@ -78,7 +77,8 @@ class SendPipeline(
         seen += partIndex
         if (seen.size >= entry.segmentsExpected.coerceAtLeast(1)) {
             partsSent.remove(messageId)
-            sentAwaitingDelivery += messageId
+            // The SENT state is persisted, which is what makes the message
+            // findable for delivery settlement later even across a restart.
             coordinator.recordSent(messageId, seen.size)?.let(onStatus)
         }
     }
@@ -96,10 +96,7 @@ class SendPipeline(
      * SMART sends these at all is UNVERIFIED (V1).
      */
     fun onDeliveryResult(messageId: String, result: PartDeliveryResult) {
-        aggregator.recordPart(messageId, result)?.let {
-            sentAwaitingDelivery.remove(messageId)
-            onStatus(it)
-        }
+        aggregator.recordPart(messageId, result)?.let(onStatus)
     }
 
     /**
@@ -110,11 +107,9 @@ class SendPipeline(
      * reports, every customer would be marked unreachable.
      */
     fun settleUnreportedDeliveries() {
-        val candidates = synchronized(sentAwaitingDelivery) { sentAwaitingDelivery.toList() }
-        aggregator.settleUnreported(candidates).forEach {
-            sentAwaitingDelivery.remove(it.messageId)
-            onStatus(it)
-        }
+        // Candidates come from the store, so rows sent before a restart are
+        // still settled rather than stranded in SENT forever.
+        aggregator.settleUnreported().forEach(onStatus)
     }
 
     /**
@@ -151,4 +146,7 @@ class SendPipeline(
 
     fun setPaused(paused: Boolean) { coordinator.paused = paused }
     fun setMaySend(maySend: Boolean) { coordinator.maySend = maySend }
+
+    /** Restores the pacing window from persisted history. Called once at startup. */
+    fun rehydratePacing() = coordinator.rehydratePacer()
 }

@@ -109,21 +109,33 @@ in CI anywhere**, including this build environment, which has no Android SDK. Th
 
 ## 3. Local setup
 
-**Prerequisites**
+**Prerequisites — all versions are exact pins, see
+[`gradle/libs.versions.toml`](../android-gateway/gradle/libs.versions.toml)**
 
-| Tool | Version |
-| --- | --- |
-| JDK | 17 or later (21 tested) |
-| Gradle | 8.5+ (8.14.3 tested) — or use the wrapper |
-| Android SDK | API 35, build-tools 35.x — **only needed to build the APK** |
-| Android Studio | Ladybug or later (optional but recommended) |
+| Tool | Pinned version | Note |
+| --- | --- | --- |
+| JDK | **17 minimum** (21 verified) | AGP 8.7 requires 17+ |
+| Gradle | **8.11.1** | Pinned by `./gradlew` — use the wrapper, not a system Gradle |
+| Android Gradle Plugin | **8.7.3** | From `maven.google.com` |
+| Kotlin | **2.1.0** | KSP pin must match |
+| KSP | **2.1.0-1.0.29** | Room annotation processing |
+| compileSdk / targetSdk | **35** (Android 15) | Never auto-advanced — see below |
+| minSdk | **26** (Android 8.0) | Modern FGS and job-scheduling semantics |
+| Build-Tools | **35.0.0** | Matches compileSdk |
+
+> **`targetSdk` is a behavioural contract, not a compatibility badge.** Raising
+> it opts the app into new platform behaviour — background limits, permission
+> semantics, foreground-service rules. For an unattended gateway a silent
+> behavioural change is an outage nobody notices. Upgrade deliberately: change
+> the pin, rebuild, re-run the core suite, then **re-run the device checklist**
+> before the device carries traffic again.
 
 ```bash
 git clone <repo>
 cd rts-prevention-platform/android-gateway
 
 # Core logic + full test suite. Works with NO Android SDK.
-gradle :gateway-core:test
+./gradlew :gateway-core:test        # 96 tests
 ```
 
 To build the APK, point Gradle at an SDK:
@@ -162,9 +174,23 @@ trusted-but-rotating certificate works without pin churn.
 ### 4.2 Build
 
 ```bash
-gradle :app:assembleDebug
-# output: app/build/outputs/apk/debug/app-debug.apk
+# Install the SDK first:
+sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties
+
+./gradlew projects                  # confirm :app is now included
+./gradlew :gateway-core:test        # core must pass first
+./gradlew :app:assembleDebug
+# expected output: app/build/outputs/apk/debug/app-debug.apk
 ```
+
+> **⚠️ The Android module has never been compiled anywhere.** It could not be
+> built in the development environment, where `maven.google.com` and
+> `dl.google.com` both return HTTP 403 from the egress proxy. Expect ordinary
+> first-build fixes — unresolved imports, Room KSP schema setup, view-binding
+> class names. See
+> [`ANDROID_GATEWAY_VALIDATION_REPORT.md`](ANDROID_GATEWAY_VALIDATION_REPORT.md)
+> §2 for the exact failure and the operator procedure.
 
 ---
 
@@ -383,14 +409,15 @@ review, never a silently truncated fragment.
 
 ```bash
 cd android-gateway
-gradle :gateway-core:test                    # 86 tests, no Android SDK needed
-gradle :gateway-core:test --tests '*AckLoss*'  # the critical suite alone
+./gradlew :gateway-core:test                 # 96 tests, no Android SDK needed
+./gradlew :gateway-core:test --tests '*AckLoss*'  # the critical suite alone
 ```
 
 HTML report: `gateway-core/build/reports/tests/test/index.html`
 
 | Suite | Tests | Covers |
 | --- | --- | --- |
+| `FailClosedTest` | 10 | **Fail-closed send path** — the six gaps found in validation |
 | `AckLossDeduplicationTest` | 5 | **The ACK-loss window**, process death, batch duplicates |
 | `OutboundIntakeTest` | 13 | Retrieval, persistence, expiry, dedup, backpressure, priority vs pacing |
 | `DeliveryStatusTest` | 11 | Delivery reports, multipart aggregation, `DELIVERY_UNKNOWN`, retry classification |
@@ -400,7 +427,7 @@ HTML report: `gateway-core/build/reports/tests/test/index.html`
 | `HealthAndHeartbeatTest` | 12 | Permission detection, restricted settings, SIM change, heartbeat |
 | `InboundNormalizationTest` | 7 | Capture, verbatim body, multipart, no on-device classification |
 | `PacingTest` | 5 | Interval, segment counting, rolling window, backoff |
-| **Total** | **86** | |
+| **Total** | **96** | |
 
 ### 9.1 Tests that must be run on hardware
 
@@ -469,19 +496,31 @@ The controls:
    it as unavailable, which is a normal state.
 6. **FCM is not implemented.** Pull is the only path, which is correct but
    means latency is bounded by the poll interval.
-7. **The `app` module was not compiled in this environment** — no Android SDK
-   was available (`dl.google.com` is unreachable here). The core module builds
-   and its 86 tests pass; the Android layer is unverified by build and must be
-   compiled and instrumented on a real toolchain before use.
+7. **The `app` module has never been compiled anywhere.** Both
+   `maven.google.com` (AGP, AndroidX) and `dl.google.com` (SDK) return HTTP 403
+   from the development environment's egress proxy. The core module builds and
+   its 96 tests pass; the Android layer is unverified by build. Tracked as
+   **V-BUILD**, which blocks every device test.
 8. **The SIM discriminator is coarse.** It uses operator/name/country rather
    than ICCID, to avoid requesting `READ_PHONE_STATE`. It will not detect a
    swap to a different SIM on the same operator — see V-SIM in §13.
 9. **No instrumented (on-device) tests are written yet.** They are the natural
    next step and are what closes most of §13.
+10. **Heartbeat is periodic only** — no immediate report on a state change
+    (AG-8.2), so a revoked permission may take up to one interval to surface.
+11. **`offline_duration_seconds` and `signal_strength_level` are stubs.**
+12. **`SEND_INDETERMINATE` is emitted but is not in the approved contract's
+    status enum.** Required by AG-6.5; the contract needs amending (V-CONTRACT).
 
 ---
 
 ## 13. NEEDS VERIFICATION register
+
+> **The authoritative register is now
+> [`ANDROID_GATEWAY_VERIFICATION_REGISTER.md`](ANDROID_GATEWAY_VERIFICATION_REGISTER.md)**,
+> which records for each item the question, why it matters, category, test
+> method, required evidence, pass and failure criteria, owner and status.
+> The summary below is retained for quick reference.
 
 Nothing below is settled by the code. Each requires a real device, a real SIM,
 or a written answer from SMART. **A third-party project claiming a capability

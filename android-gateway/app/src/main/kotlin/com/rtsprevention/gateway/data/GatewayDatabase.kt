@@ -93,6 +93,27 @@ interface OutboxDao {
     )
     fun findUnreportedTerminal(limit: Int): List<OutboxRow>
 
+    /**
+     * SENT rows still awaiting a delivery report.
+     *
+     * Queried rather than tracked in memory so that rows survive process
+     * death. An in-memory set would strand every pre-restart SENT row: never
+     * terminal, never reported, invisible to the cloud.
+     */
+    @Query(
+        """SELECT * FROM outbox
+           WHERE state = 'SENT' AND sentAtMillis IS NOT NULL AND sentAtMillis <= :sentBefore
+           ORDER BY sentAtMillis ASC LIMIT :limit"""
+    )
+    fun findSentAwaitingDelivery(sentBefore: Long, limit: Int): List<OutboxRow>
+
+    /** Send history for rehydrating the pacing window after a restart. */
+    @Query(
+        """SELECT sentAtMillis, segmentsSent, segmentsExpected FROM outbox
+           WHERE sentAtMillis IS NOT NULL AND sentAtMillis >= :since"""
+    )
+    fun recentSends(since: Long): List<SentSample>
+
     @Update fun update(row: OutboxRow)
 
     @Query("SELECT COUNT(*) FROM outbox WHERE state IN ('QUEUED','RETRY_SCHEDULED')")
@@ -116,6 +137,13 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox ORDER BY acceptedAtMillis DESC LIMIT 1")
     fun mostRecent(): OutboxRow?
 }
+
+/** Projection for pacer rehydration. */
+data class SentSample(
+    val sentAtMillis: Long,
+    val segmentsSent: Int?,
+    val segmentsExpected: Int
+)
 
 @Dao
 interface InboundDao {
@@ -152,6 +180,10 @@ class RoomMessageStore(private val dao: OutboxDao) : MessageStore {
     override fun findSendable(nowMillis: Long, limit: Int) = dao.findSendable(nowMillis, limit).map { it.toEntry() }
     override fun findStaleSending(thresholdMillis: Long) = dao.findStaleSending(thresholdMillis).map { it.toEntry() }
     override fun findUnreportedTerminal(limit: Int) = dao.findUnreportedTerminal(limit).map { it.toEntry() }
+    override fun findSentAwaitingDelivery(sentBeforeMillis: Long, limit: Int) =
+        dao.findSentAwaitingDelivery(sentBeforeMillis, limit).map { it.toEntry() }
+    override fun recentSends(sinceMillis: Long): List<Pair<Long, Int>> =
+        dao.recentSends(sinceMillis).map { it.sentAtMillis to (it.segmentsSent ?: it.segmentsExpected) }
     override fun update(entry: OutboxEntry) = dao.update(entry.toRow())
     override fun sendableCount(): Int = dao.sendableCount()
     override fun oldestSendableAcceptedAt(): Long? = dao.oldestSendableAcceptedAt()

@@ -80,7 +80,7 @@ class OutboundIntakeTest {
 
     @Test
     fun `a message that expires while queued is expired, not sent`() {
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
         intake.accept(Fixtures.message(id = "msg_ttl", nowMillis = clock.nowMillis(), ttlMillis = 60_000))
 
         clock.advanceSeconds(120)
@@ -121,7 +121,7 @@ class OutboundIntakeTest {
     fun `dedup survives terminal states because terminal rows are retained`() {
         val id = "msg_terminal_dedup"
         intake.accept(Fixtures.message(id = id, nowMillis = clock.nowMillis()))
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
         val d = coordinator.nextToSend() as SendDecision.Send
         coordinator.recordSent(d.entry.messageId, 1)
 
@@ -132,7 +132,7 @@ class OutboundIntakeTest {
     fun `pruning never removes a row inside the retention window`() {
         val id = "msg_prune"
         intake.accept(Fixtures.message(id = id, nowMillis = clock.nowMillis()))
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
         val d = coordinator.nextToSend() as SendDecision.Send
         coordinator.recordSent(d.entry.messageId, 1)
 
@@ -167,7 +167,7 @@ class OutboundIntakeTest {
     fun `priority orders the queue but never bypasses pacing`() {
         val paced = Fixtures.config(sendMinIntervalSeconds = 60)
         val pacer = Pacer(paced)
-        val coordinator = SendCoordinator(store, pacer, clock, paced)
+        val coordinator = SendCoordinator(store, pacer, clock, paced).apply { maySend = true }
         val pacedIntake = MessageIntake(store, clock, paced)
 
         pacedIntake.accept(Fixtures.message(id = "msg_low", priority = Priority.LOW, nowMillis = clock.nowMillis()))

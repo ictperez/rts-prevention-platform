@@ -20,7 +20,7 @@ class RecoveryTest {
     fun `work queued while offline drains on reconnect without duplicates`() {
         val store = FakeMessageStore()
         val intake = MessageIntake(store, clock, config)
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
         val radio = FakeSmsRadio()
 
         // Offline: the device cannot report, but it can still hold work.
@@ -49,7 +49,7 @@ class RecoveryTest {
     fun `terminal statuses accumulate for upload while the cloud is unreachable`() {
         val store = FakeMessageStore()
         val intake = MessageIntake(store, clock, config)
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
 
         intake.accept(Fixtures.message(id = "msg_rep_1", nowMillis = clock.nowMillis()))
         val d = coordinator.nextToSend() as SendDecision.Send
@@ -76,7 +76,7 @@ class RecoveryTest {
 
         // Reboot: fresh objects, same persisted state.
         val revivedStore = FakeMessageStore().apply { restoreFrom(persisted) }
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
         val radio = FakeSmsRadio()
 
         var sends = 0
@@ -95,7 +95,7 @@ class RecoveryTest {
     fun `an already-sent message is not re-sent after restart`() {
         val store = FakeMessageStore()
         val intake = MessageIntake(store, clock, config)
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
         val radio = FakeSmsRadio()
 
         intake.accept(Fixtures.message(id = "msg_sent_boot", nowMillis = clock.nowMillis()))
@@ -104,7 +104,7 @@ class RecoveryTest {
         coordinator.recordSent(d.entry.messageId, 1)
 
         val revivedStore = FakeMessageStore().apply { restoreFrom(store.snapshot()) }
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
 
         assertTrue(revivedCoordinator.nextToSend() !is SendDecision.Send)
         assertEquals(1, radio.countFor("msg_sent_boot"))
@@ -114,7 +114,7 @@ class RecoveryTest {
     fun `a scheduled retry survives restart and is not attempted early`() {
         val store = FakeMessageStore()
         val intake = MessageIntake(store, clock, config)
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
 
         intake.accept(Fixtures.message(id = "msg_retry_boot", nowMillis = clock.nowMillis()))
         coordinator.nextToSend()
@@ -122,7 +122,7 @@ class RecoveryTest {
         val nextAttemptAt = store.find("msg_retry_boot")!!.nextAttemptAtMillis!!
 
         val revivedStore = FakeMessageStore().apply { restoreFrom(store.snapshot()) }
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
 
         assertTrue(revivedCoordinator.nextToSend() !is SendDecision.Send, "backoff is respected across restart")
 
@@ -155,7 +155,7 @@ class RecoveryTest {
     fun `partial store corruption does not make terminal messages sendable again`() {
         val store = FakeMessageStore()
         val intake = MessageIntake(store, clock, config)
-        val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+        val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
 
         intake.accept(Fixtures.message(id = "msg_intact", nowMillis = clock.nowMillis()))
         val d = coordinator.nextToSend() as SendDecision.Send
@@ -163,7 +163,7 @@ class RecoveryTest {
 
         // Only rows that survived are restored; the terminal row is among them.
         val revivedStore = FakeMessageStore().apply { restoreFrom(store.snapshot()) }
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
         val revivedIntake = MessageIntake(revivedStore, clock, config)
 
         assertTrue(revivedCoordinator.nextToSend() !is SendDecision.Send)

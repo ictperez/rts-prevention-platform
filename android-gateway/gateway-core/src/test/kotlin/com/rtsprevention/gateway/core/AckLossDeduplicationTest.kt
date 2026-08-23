@@ -40,7 +40,7 @@ class AckLossDeduplicationTest {
     private val config = Fixtures.config()
     private val radio = FakeSmsRadio()
     private val intake = MessageIntake(store, clock, config)
-    private val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+    private val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
 
     /** Accept → select → transmit → record. Mirrors the real send worker. */
     private fun deliverAndSend(messageId: String): AckResult {
@@ -109,7 +109,7 @@ class AckLossDeduplicationTest {
 
         val revivedStore = FakeMessageStore().apply { restoreFrom(persisted) }
         val revivedIntake = MessageIntake(revivedStore, clock, config)
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
 
         clock.advanceSeconds(120)
         val ack = revivedIntake.accept(Fixtures.message(id = id, nowMillis = clock.nowMillis()))
@@ -133,7 +133,7 @@ class AckLossDeduplicationTest {
 
         val persisted = store.snapshot()
         val revivedStore = FakeMessageStore().apply { restoreFrom(persisted) }
-        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config)
+        val revivedCoordinator = SendCoordinator(revivedStore, Pacer(config), clock, config).apply { maySend = true }
 
         clock.advanceSeconds(config.sendingStaleSeconds.toLong() + 10)
         val recovered = revivedCoordinator.recoverStaleSending()

@@ -52,6 +52,26 @@ interface MessageStore {
     /** Terminal rows whose status the cloud has not yet acknowledged. */
     fun findUnreportedTerminal(limit: Int): List<OutboxEntry>
 
+    /**
+     * Rows sent before [sentBeforeMillis] that are still awaiting a delivery
+     * report.
+     *
+     * Queried from storage rather than tracked in memory, deliberately: an
+     * in-memory set is lost on process death, which would strand SENT rows
+     * forever — never terminal, never reported to the cloud.
+     */
+    fun findSentAwaitingDelivery(sentBeforeMillis: Long, limit: Int): List<OutboxEntry>
+
+    /**
+     * Send timestamps and segment counts since [sinceMillis], for rehydrating
+     * the pacing window after a restart.
+     *
+     * Without this the pacer starts empty on every reboot and could burst up
+     * to the full window immediately, which is exactly what trips the Android
+     * outgoing-SMS guard.
+     */
+    fun recentSends(sinceMillis: Long): List<Pair<Long, Int>>
+
     fun update(entry: OutboxEntry)
 
     /** Count of rows still awaiting a send. */

@@ -89,15 +89,18 @@ class DeliveryAggregator(
      *
      * Called periodically. Produces [MessageStatus.DELIVERY_UNKNOWN], never a
      * failure status.
+     *
+     * Candidates are **queried from the store**, not tracked in memory. An
+     * in-memory set is lost on process death, which would strand every SENT
+     * row from before the restart: never terminal, never reported, invisible
+     * to the cloud forever.
      */
-    fun settleUnreported(sentEntries: List<String>): List<StatusReport> {
+    fun settleUnreported(limit: Int = 100): List<StatusReport> {
         val now = clock.nowMillis()
         val cutoff = now - deliveryWindowSeconds * 1000L
-        return sentEntries.mapNotNull { id ->
-            val entry = store.find(id) ?: return@mapNotNull null
+        return store.findSentAwaitingDelivery(cutoff, limit).mapNotNull { entry ->
+            val id = entry.messageId
             if (entry.state != OutboxState.SENT) return@mapNotNull null
-            val sentAt = entry.sentAtMillis ?: return@mapNotNull null
-            if (sentAt > cutoff) return@mapNotNull null
 
             val updated = entry.copy(
                 state = OutboxState.DELIVERY_UNKNOWN,

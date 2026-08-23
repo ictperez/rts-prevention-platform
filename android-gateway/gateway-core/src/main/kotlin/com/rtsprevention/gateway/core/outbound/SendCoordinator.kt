@@ -5,6 +5,22 @@ import com.rtsprevention.gateway.core.contract.MessageStatus
 import com.rtsprevention.gateway.core.contract.StatusReport
 import com.rtsprevention.gateway.core.util.Clock
 
+/**
+ * A pre-send safety gate.
+ *
+ * Consulted immediately before any message is selected for sending. It exists
+ * because the platform can revoke SMS permission, eject a SIM, or lose
+ * telephony at any moment — including between the cloud's last heartbeat and
+ * the next send. Without this check the gateway would keep handing messages to
+ * a radio that cannot deliver them, burning attempts and producing misleading
+ * failures.
+ *
+ * Returns null when sending is permitted, or a human-readable blocking reason.
+ */
+fun interface SendGate {
+    fun blockingReason(): String?
+}
+
 /** What the caller should do next with a candidate message. */
 sealed interface SendDecision {
     /** Hand to the platform now. The row has already been marked SENDING. */
@@ -26,14 +42,27 @@ class SendCoordinator(
     private val store: MessageStore,
     private val pacer: Pacer,
     private val clock: Clock,
-    private val config: GatewayConfig
+    private val config: GatewayConfig,
+    /**
+     * Device-side preconditions (permissions, SIM, telephony). Defaults to
+     * "no opinion" so the core can be tested standalone; :app always supplies
+     * a real gate.
+     */
+    private val gate: SendGate = SendGate { null }
 ) {
 
     /** Set from a PAUSE_SENDING / RESUME_SENDING command, or an unhealthy state. */
     var paused: Boolean = false
 
-    /** False whenever device status is anything other than ACTIVE. */
-    var maySend: Boolean = true
+    /**
+     * Whether the cloud currently permits this device to send.
+     *
+     * **Defaults to false — fail closed.** Sending is enabled only after the
+     * cloud confirms `ACTIVE` in *this* session. A device that reboots while
+     * suspended must not resume sending from its local queue merely because a
+     * fresh object was constructed with an optimistic default.
+     */
+    var maySend: Boolean = false
 
     /**
      * Chooses the next message to send and marks it SENDING.
@@ -44,8 +73,13 @@ class SendCoordinator(
      */
     fun nextToSend(): SendDecision {
         val now = clock.nowMillis()
-        if (!maySend) return SendDecision.Halted("device not permitted to send")
+        if (!maySend) return SendDecision.Halted("device not permitted to send by cloud")
         if (paused) return SendDecision.Halted("sending paused by cloud command")
+
+        // Device-side preconditions, checked on every selection rather than
+        // once at startup: permissions can be revoked and a SIM ejected at any
+        // moment, including between heartbeats.
+        gate.blockingReason()?.let { return SendDecision.Halted(it) }
 
         // Expire anything past its deadline before considering it for sending.
         expireOverdue(now)
@@ -159,6 +193,20 @@ class SendCoordinator(
             store.update(updated)
             report(updated, MessageStatus.EXPIRED, nowMillis)
         }
+    }
+
+    /**
+     * Restores the pacing window from persisted send history.
+     *
+     * Called once at startup. Without it the pacer starts empty after every
+     * reboot and could immediately burst a full window of messages — the exact
+     * behaviour the Android outgoing-SMS guard punishes.
+     */
+    fun rehydratePacer() {
+        val since = clock.nowMillis() - config.sendWindowSeconds * 1000L
+        store.recentSends(since)
+            .sortedBy { it.first }
+            .forEach { (at, segments) -> pacer.recordSend(at, segments) }
     }
 
     /** Marks a terminal row's status as accepted by the cloud. */

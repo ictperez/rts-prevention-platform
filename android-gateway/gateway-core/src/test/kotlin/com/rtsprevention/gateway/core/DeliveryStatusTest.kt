@@ -16,7 +16,7 @@ class DeliveryStatusTest {
     private val store = FakeMessageStore()
     private val config = Fixtures.config()
     private val intake = MessageIntake(store, clock, config)
-    private val coordinator = SendCoordinator(store, Pacer(config), clock, config)
+    private val coordinator = SendCoordinator(store, Pacer(config), clock, config).apply { maySend = true }
     private val aggregator = DeliveryAggregator(store, clock, deliveryWindowSeconds = 300)
 
     private fun queueAndSend(id: String, segments: Int = 1): OutboxEntry {
@@ -65,7 +65,7 @@ class DeliveryStatusTest {
         queueAndSend("msg_silent")
         clock.advanceSeconds(400) // past the delivery window
 
-        val reports = aggregator.settleUnreported(listOf("msg_silent"))
+        val reports = aggregator.settleUnreported()
 
         assertEquals(1, reports.size)
         assertEquals(
@@ -81,7 +81,7 @@ class DeliveryStatusTest {
     fun `DELIVERY_UNKNOWN is terminal and is not confused with any failure state`() {
         queueAndSend("msg_unknown_terminal")
         clock.advanceSeconds(400)
-        aggregator.settleUnreported(listOf("msg_unknown_terminal"))
+        aggregator.settleUnreported()
 
         val state = store.find("msg_unknown_terminal")!!.state
         assertTrue(state.isTerminal)
@@ -94,7 +94,7 @@ class DeliveryStatusTest {
     fun `a message still inside the delivery window is not settled early`() {
         queueAndSend("msg_waiting")
         clock.advanceSeconds(60)
-        assertTrue(aggregator.settleUnreported(listOf("msg_waiting")).isEmpty())
+        assertTrue(aggregator.settleUnreported().isEmpty())
         assertEquals(OutboxState.SENT, store.find("msg_waiting")?.state)
     }
 

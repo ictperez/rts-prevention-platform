@@ -110,7 +110,11 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── RTS_BASELINE_DATA_REQUIREMENTS.md        # Baseline dataset specification
     ├── FEASIBILITY_DECISION.md                  # GO / NO-GO per subsystem
     ├── ANDROID_GATEWAY_REFERENCE_RESEARCH.md   # TextBee vs SMS Gate comparison
-    └── ANDROID_GATEWAY_IMPLEMENTATION.md       # Build, install, register, test
+    ├── ANDROID_GATEWAY_IMPLEMENTATION.md       # Build, install, register, test
+    ├── ANDROID_GATEWAY_VALIDATION_REPORT.md    # Audit, build attempt, safety review
+    ├── ANDROID_GATEWAY_VERIFICATION_REGISTER.md # 20 open NEEDS VERIFICATION items
+    ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests
+    └── SMART_VERIFICATION_CHECKLIST.md         # Carrier-dependent behaviour
 ```
 
 The first application code lives in `android-gateway/` — the MVP SMS transport

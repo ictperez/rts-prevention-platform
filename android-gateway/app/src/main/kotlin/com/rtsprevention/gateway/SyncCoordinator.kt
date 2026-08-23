@@ -44,6 +44,13 @@ class SyncCoordinator(
     // ---- enrolment (contract §5) ----
 
     fun enrol(enrolmentCode: String): Boolean {
+        // Re-enrolment would overwrite this device's identity and rebind it to
+        // a different record, orphaning the queue and the dedup ledger. An
+        // enrolled device must be explicitly reset by an operator first.
+        if (registry.isEnrolled()) {
+            logs.append("enrolment refused: device is already enrolled as ${registry.deviceId()}")
+            return false
+        }
         val publicKey = if (keyStore.hasKey()) keyStore.publicKeyBase64()!! else keyStore.createKeyPair()
         val simRaw = platform.simDiscriminator()
         registry.recordSimIdentity(simRaw)
@@ -78,7 +85,14 @@ class SyncCoordinator(
         val deviceId = registry.deviceId() ?: return null
         return when (val action = auth.next()) {
             is AuthAction.UseToken -> action.token
-            is AuthAction.Stop -> { logs.append("device halted: ${action.reason}"); null }
+            is AuthAction.Stop -> {
+                // A halted device must stop SENDING, not merely stop polling.
+                // Without this, queued messages would continue going out from
+                // a device the cloud has suspended or revoked.
+                pipeline.setMaySend(false)
+                logs.append("device halted: ${action.reason} — sending disabled")
+                null
+            }
             AuthAction.AcquireToken -> acquire(deviceId)
         }
     }
@@ -86,7 +100,11 @@ class SyncCoordinator(
     private fun acquire(deviceId: String): String? {
         val challenge = when (val r = client.authChallenge(deviceId)) {
             is CallResult.Ok -> r.value
-            is CallResult.Failed -> { auth.onApiError(r.error.code); return null }
+            is CallResult.Failed -> {
+                auth.onApiError(r.error.code)
+                if (auth.isStopped()) pipeline.setMaySend(false)
+                return null
+            }
             is CallResult.Unreachable -> return null
         }
         val signature = runCatching {

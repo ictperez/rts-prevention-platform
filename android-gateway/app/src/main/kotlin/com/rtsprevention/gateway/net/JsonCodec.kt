@@ -78,9 +78,11 @@ class JsonCodec {
             deviceStatus = DeviceStatus.parse(obj.strOrNull("device_status")),
             serverTimeMillis = obj.millis("server_time") ?: 0L,
             configVersion = obj.int("config_version") ?: 0,
+            // Unknown values are mapped to UNKNOWN_VALUE and PASSED THROUGH so
+            // the caller can log them. Dropping them here would hide a cloud
+            // contract change from every diagnostic.
             commands = obj["commands"]?.jsonArray
                 ?.map { GatewayCommand.parse(it.jsonPrimitive.contentOrNull) }
-                ?.filter { it != GatewayCommand.UNKNOWN_VALUE } // ignored, and logged by the caller
                 ?: emptyList()
         )
     }
