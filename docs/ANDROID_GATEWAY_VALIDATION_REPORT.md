@@ -4,8 +4,9 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Validation performed** | 2026-08-23 |
+| **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) and FIX-C5 (carrier field in the heartbeat — not applied) |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
 | **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
 | **Automated tests** | **96 tests, 0 failures** (`:gateway-core:test`) |
@@ -312,6 +313,19 @@ arrived.
 | **F-5** | Pacing window rehydrated from persisted send history at startup | `SendCoordinator.kt`, `MessageStore.kt`, `GatewayDatabase.kt` | 2 |
 | **F-6** | Re-enrolment refused on an already-enrolled device | `SyncCoordinator.kt` | — (Android layer) |
 | **F-7** | Unknown cloud commands pass through to be logged rather than dropped in the codec | `JsonCodec.kt` | 1 (existing) |
+| **F-8** | Diagnostic screen shows a **Test environment** block — carrier (as the SIM reports it), handset make/model/build, Android release + API + patch level, and SIM configuration — so one screenshot is the environment stamp a physical test result needs | `PlatformState.kt`, `DiagnosticActivity.kt`, `activity_diagnostic.xml` | — (Android layer, **uncompiled**) |
+
+> **F-8 is unverified code.** Like the rest of `app/`, it has never been
+> compiled — V-BUILD is open. It adds no permission: `simOperatorName` and
+> `simOperator` are readable without `READ_PHONE_STATE`, and everything else
+> comes from `Build`. It reads no MSISDN (V10 stands) and displays no customer
+> or order data. `activeModemCount` is guarded for API < 30.
+>
+> Why it exists: stage-1 validation may run on a Globe or DITO SIM, and the
+> single most likely way to corrupt this project's evidence base is for a
+> non-SMART observation to be filed later as a SMART one. Making the carrier
+> visible on the screen the tester already screenshots is the cheapest
+> available defence against that.
 
 ### 5.1 Fixes NOT applied — owner decisions
 
@@ -321,6 +335,7 @@ arrived.
 | **FIX-C2** | Self-test endpoint (`POST /v1/gateway/self-test`) is never called | Requires deciding what constitutes a self-test pass. Currently the operator performs it manually per the checklist |
 | **FIX-C3** | `offline_duration_seconds` and `signal_strength_level` are stubs | Needs a connectivity-history and a signal listener; both are additive, neither is a safety issue |
 | **FIX-C4** | Heartbeat on significant state change (AG-8.2) is not implemented | Only periodic heartbeats exist. Detection latency for a revoked permission is therefore up to one heartbeat interval |
+| **FIX-C5** | The heartbeat does not report the carrier. `DeviceState` carries `sim_identity_hash` but no operator name or MCC/MNC, so the cloud cannot attribute a result to a network on its own | Additive contract change (§7 of the API contract), and therefore the owner's call — the same reasoning as FIX-C1. **Recommended:** add `sim_operator_name` and `sim_operator_numeric` to `DeviceState`. They are transport metadata, not customer data, and they would make carrier attribution automatic instead of dependent on a human filling in a table correctly. Until then, carrier attribution is manual, via the diagnostic screen (F-8) and the run log |
 
 ---
 
@@ -392,9 +407,15 @@ then does the device checklist become runnable.
 1. Build the APK on a machine with the Android SDK (§2.5). Fix compile errors.
 2. Decide FIX-C1 (contract amendment for `SEND_INDETERMINATE`).
 3. Run [`ANDROID_GATEWAY_DEVICE_CHECKLIST.md`](ANDROID_GATEWAY_DEVICE_CHECKLIST.md)
-   on a dedicated phone with staff test numbers.
+   on a dedicated phone with staff test numbers. **Stage 1 may use a non-SMART
+   Philippine SIM (Globe or DITO)** — it validates Android, the software and
+   the handset, and closes the carrier-independent register items only. Stamp
+   every result with carrier, device model, Android version, SIM configuration
+   and date in
+   [`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md).
 4. Send [`SMART_VERIFICATION_CHECKLIST.md`](SMART_VERIFICATION_CHECKLIST.md)
-   §Operator-inquiry items to SMART **in writing**.
+   §Operator-inquiry items to SMART **in writing**, and run stage 2 on the
+   intended SMART SIM. **No Globe or DITO result closes a SMART item.**
 5. Only after both: consider opening `SMS_ALLOW_SEND`.
 
 `SMS_ALLOW_SEND` remains **closed**. No Pancake connection. No customer message

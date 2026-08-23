@@ -14,7 +14,7 @@ data class PartDeliveryResult(val partIndex: Int, val delivered: Boolean, val re
  *
  * ### The rule that matters
  *
- * **Absence of a delivery report is not failure.** Whether SMART returns
+ * **Absence of a delivery report is not failure.** Whether the carrier returns
  * delivery reports to the handset at all is **UNVERIFIED** (register V1), and
  * whether Android surfaces them per part for multipart messages is likewise
  * **UNVERIFIED** (V2).

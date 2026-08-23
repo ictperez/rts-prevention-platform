@@ -4,9 +4,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
 | **Status** | **No SMART-specific behaviour is confirmed anywhere in this project.** |
+| **Change in 1.1** | States explicitly that stage-1 validation on a Globe or DITO SIM closes **nothing** on this page |
 
 ---
 
@@ -17,8 +18,41 @@
 
 Every item here is either:
 
-- a **device test** — observed on our device with our SIM, dated and evidenced; or
+- a **device test** — observed on our device **with the SMART SIM**, dated and
+  evidenced; or
 - an **operator inquiry** — answered by SMART **in writing**.
+
+### ⛔ A Globe or DITO result closes nothing on this page
+
+Initial physical validation may be run on a non-SMART Philippine SIM — Globe or
+DITO — and that is useful work: it validates Android, the gateway software and
+the handset. See
+[`ANDROID_GATEWAY_DEVICE_CHECKLIST.md`](ANDROID_GATEWAY_DEVICE_CHECKLIST.md).
+
+**None of it applies here.** Every item on this page is scoped to SMART, and a
+result from another network is not weaker evidence for it — it is **evidence
+about a different network**. Globe returning a delivery report tells us Globe
+returns delivery reports.
+
+So, concretely:
+
+- A non-SMART observation may be **recorded** in the tables below in a row
+  clearly marked `INDICATIVE — <carrier>`, for comparison only.
+- It **never** changes a status from **NEEDS VERIFICATION**.
+- It **never** appears in the sign-off as a closed item.
+- Nothing downstream — no design decision, no risk-model behaviour, no
+  operational assumption — may be justified by it.
+
+Anything already known about Android *mechanism* from stage 1 (that our
+receiver fires, that statuses settle, that nothing is marked failed on silence)
+belongs to the Android register items, not to these carrier questions.
+
+### Every recorded result carries its environment
+
+Carrier, device make and model, Android version and build, SIM configuration
+and test date — on every row, every time. See
+[`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md). A result
+without that stamp is not evidence, and an item cannot be closed against it.
 
 ### ⚠️ Do not probe carrier limits by generating traffic
 
@@ -29,22 +63,32 @@ the single number the entire transport depends on, and is prohibited by
 
 The one exception is **V3**, which measures an *Android OS setting on hardware
 we own* — not a carrier control. That distinction is stated in the test itself
-and must not be blurred.
+and must not be blurred. Because V3 is an OS setting, **it is the one item here
+that a stage-1 Globe or DITO run does close** — for the tested handset and
+Android build.
+
+This prohibition applies to Globe and DITO too. A borrowed SIM is still a real
+number on a real network with a real fair-use policy; "it's only the test SIM"
+is not a licence to generate traffic until something breaks.
 
 ---
 
 ## Summary
 
-| ID | Question | Method | Owner | Status |
-| --- | --- | --- | --- | --- |
-| **V1** | Does SMART deliver a delivery report to Android's `PendingIntent`? | Device test | Engineering | **NEEDS VERIFICATION** |
-| **V3** | What happens when Android's SMS sending limit is reached? | Device test *(OS setting, not carrier)* | Engineering | **NEEDS VERIFICATION** |
-| **V4** | What SMART prepaid fair-use restrictions apply? | **Operator inquiry — do not probe** | Owner | **NEEDS VERIFICATION** |
-| **V5** | Does Android restricted-settings affect our sideloaded gateway? | Device test | Engineering | **NEEDS VERIFICATION** |
-| **V-SIM** | Does SIM identity behave correctly on removal and replacement? | Device test | Engineering | **NEEDS VERIFICATION** |
-| **V8** | Are SMS held and delivered after an offline period? | Device test | Engineering | **NEEDS VERIFICATION** |
-| **V9** | Is prepaid balance readable programmatically? | Device test + inquiry | Both | **NEEDS VERIFICATION** |
-| **V14** | Are inbound replies billed to the customer? | **Operator inquiry** | Owner | **NEEDS VERIFICATION** |
+| ID | Question | Method | SIM required | Owner | Status |
+| --- | --- | --- | --- | --- | --- |
+| **V1** | Does SMART deliver a delivery report to Android's `PendingIntent`? | Device test | **SMART only** | Engineering | **NEEDS VERIFICATION** |
+| **V3** | What happens when Android's SMS sending limit is reached? | Device test *(OS setting, not carrier)* | Any PH SIM — **Globe/DITO closes it** | Engineering | **NEEDS VERIFICATION** |
+| **V4** | What SMART prepaid fair-use restrictions apply? | **Operator inquiry — do not probe** | **No SIM closes it** | Owner | **NEEDS VERIFICATION** |
+| **V5** | Does Android restricted-settings affect our sideloaded gateway? | Device test | Any PH SIM — **Globe/DITO closes it** | Engineering | **NEEDS VERIFICATION** |
+| **V-SIM** | Does SIM identity behave correctly on removal and replacement? | Device test | Any PH SIM for the logic; one SMART re-confirmation | Engineering | **NEEDS VERIFICATION** |
+| **V8** | Are SMS held and delivered after an offline period? | Device test | **SMART** for the retention window | Engineering | **NEEDS VERIFICATION** |
+| **V9** | Is prepaid balance readable programmatically? | Device test + inquiry | **SMART only** | Both | **NEEDS VERIFICATION** |
+| **V14** | Are inbound replies billed to the customer? | **Operator inquiry** | **No SIM closes it** | Owner | **NEEDS VERIFICATION** |
+
+V3 and V5 appear here because they were first raised as carrier questions and
+turned out not to be. They are listed for traceability; their closure belongs
+to the stage-1 device run, not to a SMART session.
 
 ---
 
@@ -69,6 +113,10 @@ signal — precisely because the answer is unknown.
    number that is not in service) and record the result.
 
 ### Recording table
+
+**Carrier of record for this table:** ______  ·  **Device:** ______  ·  **Android:** ______  ·  **SIM config:** ______  ·  **Date:** ______  ·  **Run ID:** ______
+
+> Any row observed on a non-SMART SIM must be labelled `INDICATIVE — <carrier>` and closes nothing.
 
 | # | Sent at | Target state | `SENT` at | `DELIVERED` at | Final status | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -120,6 +168,10 @@ exactly happens when it is reached?
 
 ### Recording
 
+**Carrier of record for this table:** ______  ·  **Device:** ______  ·  **Android:** ______  ·  **SIM config:** ______  ·  **Date:** ______  ·  **Run ID:** ______
+
+> Any row observed on a non-SMART SIM must be labelled `INDICATIVE — <carrier>` and closes nothing.
+
 | Field | Value |
 | --- | --- |
 | `sms_outgoing_check_max_count` | |
@@ -167,6 +219,10 @@ application-driven SMS from a registered business prepaid SIM?
 
 ### Recording
 
+**Carrier of record for this table:** ______  ·  **Device:** ______  ·  **Android:** ______  ·  **SIM config:** ______  ·  **Date:** ______  ·  **Run ID:** ______
+
+> Any row observed on a non-SMART SIM must be labelled `INDICATIVE — <carrier>` and closes nothing.
+
 | Field | Value |
 | --- | --- |
 | Enquiry sent (date, channel) | |
@@ -211,6 +267,10 @@ which would be a silent total outage.
    *(this also feeds H-18)*.
 
 ### Recording
+
+**Carrier of record for this table:** ______  ·  **Device:** ______  ·  **Android:** ______  ·  **SIM config:** ______  ·  **Date:** ______  ·  **Run ID:** ______
+
+> Any row observed on a non-SMART SIM must be labelled `INDICATIVE — <carrier>` and closes nothing.
 
 | Field | Value |
 | --- | --- |
@@ -338,17 +398,35 @@ rather than inviting replies the customer must pay for without warning.
 
 ## Sign-off
 
-| Item | Method | Evidence filed | Date | Result | Closed? |
-| --- | --- | --- | --- | --- | --- |
-| V1 | Device test | | | | ☐ |
-| V3 | Device test | | | | ☐ |
-| V4 | **Inquiry** | | | | ☐ |
-| V5 | Device test | | | | ☐ |
-| V-SIM | Device test | | | | ☐ |
-| V8 | Device test | | | | ☐ |
-| V9 | Both | | | | ☐ |
-| V14 | **Inquiry** | | | | ☐ |
+**Environment of the SMART session** *(mandatory — an unstamped result closes
+nothing)*
+
+| Field | Value |
+| --- | --- |
+| Run ID | |
+| Carrier and plan | **SMART** — prepaid / postpaid: |
+| Device make & model | |
+| Android version, build, patch level | |
+| SIM configuration *(slot, physical/eSIM, dual-SIM state)* | |
+| SIM registered under *(RA 11934 registration confirmed)* | ☐ Yes |
+| Test date(s) | |
+| Tester | |
+
+| Item | Method | SIM used | Evidence filed | Date | Result | Closed? |
+| --- | --- | --- | --- | --- | --- | --- |
+| V1 | Device test | **must read SMART** | | | | ☐ |
+| V3 | Device test | any PH SIM | | | | ☐ |
+| V4 | **Inquiry** | n/a | | | | ☐ |
+| V5 | Device test | any PH SIM | | | | ☐ |
+| V-SIM | Device test | any + SMART re-confirm | | | | ☐ |
+| V8 | Device test | **must read SMART** | | | | ☐ |
+| V9 | Both | **must read SMART** | | | | ☐ |
+| V14 | **Inquiry** | n/a | | | | ☐ |
+
+If the *SIM used* column does not say SMART on a row that requires it, the row
+is **not** closed — whatever the result column says.
 
 **Until every row is closed, all SMART-dependent behaviour remains NEEDS
 VERIFICATION**, and no claim about SMART may appear in any project document,
-report or customer-facing statement.
+report or customer-facing statement. A successful stage-1 run on Globe or DITO
+does not change that sentence in any way.

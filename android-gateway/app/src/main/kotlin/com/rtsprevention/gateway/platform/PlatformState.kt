@@ -95,6 +95,69 @@ class PlatformState(private val context: Context) {
     fun androidVersion(): String = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString()
     fun fingerprint(): String = "${Build.MANUFACTURER}/${Build.MODEL}/${Build.ID}"
 
+    // ------------------------------------------------------------------
+    // Test-environment attribution
+    //
+    // Physical test results are only evidence if they carry the environment
+    // they came from: carrier, handset, Android build, SIM configuration.
+    // The tester must not have to reconstruct those from memory — a single
+    // screenshot of the diagnostic screen is the stamp.
+    //
+    // This matters most for carrier attribution. Stage-1 validation may run
+    // on a non-SMART SIM (Globe or DITO), and a result from one network says
+    // nothing about another. Naming the carrier on screen is what stops a
+    // Globe observation from later being read as a SMART one.
+    //
+    // None of these values needs a permission the gateway does not already
+    // hold: the SIM operator name and MCC/MNC are readable without
+    // READ_PHONE_STATE, and everything else comes from Build. The device's
+    // own MSISDN is deliberately NOT read here (V10) — the registry value is
+    // authoritative and is shown masked.
+    // ------------------------------------------------------------------
+
+    /** Carrier as the SIM reports it, e.g. `Globe Telecom (51502)`. */
+    fun carrierLabel(): String {
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+            ?: return "unknown (no telephony service)"
+        if (telephony.simState != TelephonyManager.SIM_STATE_READY) return "no SIM ready"
+        val name = telephony.simOperatorName.orEmpty().ifBlank { "unnamed" }
+        val numeric = telephony.simOperator.orEmpty().ifBlank { "—" }
+        val country = telephony.simCountryIso.orEmpty().uppercase().ifBlank { "—" }
+        return "$name ($numeric, $country)"
+    }
+
+    /** Handset make, model and build id. */
+    fun deviceLabel(): String = "${Build.MANUFACTURER} ${Build.MODEL} · build ${Build.ID}"
+
+    /** Android release, API level and security patch level. */
+    fun androidLabel(): String =
+        "Android ${androidVersion()} (API ${Build.VERSION.SDK_INT}) · patch ${Build.VERSION.SECURITY_PATCH}"
+
+    /**
+     * What the tester needs for the `SIM configuration` field, as far as it can
+     * be read without `READ_PHONE_STATE`.
+     *
+     * Modem count says whether the handset is dual-SIM capable; it does NOT say
+     * which slot carries the gateway SIM or whether a second SIM is inserted.
+     * The tester records that by inspection — this is a prompt, not an answer.
+     */
+    fun simConfigLabel(): String {
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+            ?: return "unknown"
+        val modems = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            telephony.activeModemCount
+        } else {
+            @Suppress("DEPRECATION")
+            telephony.phoneCount
+        }
+        val state = when (telephony.simState) {
+            TelephonyManager.SIM_STATE_READY -> "ready"
+            TelephonyManager.SIM_STATE_ABSENT -> "absent"
+            else -> "state ${telephony.simState}"
+        }
+        return "$modems modem(s) · SIM $state · record slot and eSIM state by inspection"
+    }
+
     private fun granted(permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 

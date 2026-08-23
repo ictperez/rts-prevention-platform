@@ -92,6 +92,15 @@ class DiagnosticActivity : AppCompatActivity() {
         } ?: "unknown"
 
         binding.textAppVersion.text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
+        // Test-environment stamp. Present so a tester screenshots the carrier,
+        // handset, Android build and SIM configuration together with the run —
+        // an unattributed result closes nothing, and a Globe observation must
+        // never end up filed as a SMART one.
+        binding.textCarrier.text = app.platform().carrierLabel()
+        binding.textDeviceModel.text = app.platform().deviceLabel()
+        binding.textAndroidBuild.text = app.platform().androidLabel()
+        binding.textSimConfig.text = app.platform().simConfigLabel()
         binding.textWarnings.text = health.issues
             .filterNot { it.blocking }
             .joinToString("\n") { "• ${it.detail}" }

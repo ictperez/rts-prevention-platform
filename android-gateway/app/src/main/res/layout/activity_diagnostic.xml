@@ -77,6 +77,21 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="App version" android:paddingTop="8dp" />
         <TextView android:id="@+id/textAppVersion" android:layout_width="match_parent" android:layout_height="wrap_content" />
 
+        <!-- Test environment. Screenshot this block as the environment stamp
+             required by every physical test: carrier, device, Android build and
+             SIM configuration, all in one place. A result recorded without it
+             closes no verification item. -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Test environment" android:textStyle="bold" android:paddingTop="16dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Carrier (as reported by the SIM)" />
+        <TextView android:id="@+id/textCarrier" android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Device" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textDeviceModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Android" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textAndroidBuild" android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="SIM configuration" android:paddingTop="8dp" />
+        <TextView android:id="@+id/textSimConfig" android:layout_width="match_parent" android:layout_height="wrap_content" android:textIsSelectable="true" />
+
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="Warnings" android:textStyle="bold" android:paddingTop="16dp" />
         <TextView android:id="@+id/textWarnings" android:layout_width="match_parent" android:layout_height="wrap_content" />

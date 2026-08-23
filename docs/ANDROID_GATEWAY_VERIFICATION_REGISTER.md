@@ -4,10 +4,11 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
-| **Open items** | **20** |
+| **Open items** | **21** |
 | **Closed items** | **0** |
+| **Change in 1.1** | Two-stage validation added. Every item now carries a **Carrier scope** and a statement of what a non-SMART (Globe / DITO) run may and may not close |
 
 ---
 
@@ -25,9 +26,64 @@ Every item is **NEEDS VERIFICATION** until real evidence exists.
 
 ### An item MAY be closed only by
 
-- a recorded observation on **our** device with **our** SIM, with a date and
-  captured evidence; **or**
+- a recorded observation on **our** device with a SIM **of the carrier the item
+  is scoped to**, with a full environment stamp (see *Environment stamp* below)
+  and captured evidence; **or**
 - a **written** answer from SMART, with a date and the sender identified.
+
+### Two-stage validation *(owner-approved, 2026-08-23)*
+
+Physical validation runs in two stages, because waiting for the production
+SMART SIM would block software validation that has nothing to do with carriers.
+
+| Stage | SIM | What it validates | What it may close |
+| --- | --- | --- | --- |
+| **Stage 1** | **Any Philippine SIM — Globe or DITO is acceptable** | Android behaviour, the gateway software, the device, the cloud protocol | Items marked **CARRIER-INDEPENDENT**, and only the software half of items marked **(split)** |
+| **Stage 2** | **The intended SMART SIM** | SMART's own behaviour | Items marked **CARRIER-SPECIFIC**, and the carrier half of **(split)** items |
+
+> **The hard rule: a Globe or DITO result never closes a SMART item.**
+>
+> Not "provisionally", not "pending confirmation", not "closed with a caveat".
+> A non-SMART observation of a carrier-scoped question is recorded as
+> **indicative only** and the item's status stays **NEEDS VERIFICATION**. Three
+> carriers on the same handset can behave three different ways; that is exactly
+> why these items are carrier-scoped in the first place.
+>
+> Operator-inquiry items (**V4**, **V14**) are closable by **no** device test on
+> **any** carrier. Running traffic on a Globe SIM to estimate SMART's fair-use
+> threshold is not a shortcut — it is an invalid measurement of the wrong
+> network, and it still risks a number.
+
+### Environment stamp — required on every physical test
+
+A result with no environment is not evidence. Every recorded observation must
+carry, at minimum:
+
+| Field | Example of an acceptable entry |
+| --- | --- |
+| **Carrier** | `Globe (prepaid)` / `DITO (prepaid)` / `SMART (prepaid)` |
+| **Device make & model** | `<make> <model>` as printed in Settings → About phone |
+| **Android version & build** | `Android 14`, build number, security patch level |
+| **SIM configuration** | `single physical SIM, slot 1, eSIM unused` / `dual SIM, gateway SIM in slot 2` |
+| **Test date** | ISO date of the observation |
+| **Run ID** | `RUN-YYYY-MM-DD-x` — see [`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md) |
+
+The Run ID is the citation an item's closure points at. **An item closed without
+a Run ID is not closed.**
+
+### Closure is scoped, not universal
+
+A pass closes an item **for the environment recorded in the run**, not for all
+environments. Concretely:
+
+- a different **carrier** re-opens every carrier-scoped item;
+- a different **device model or OEM skin** re-opens the device-scoped items
+  (V7, V15, V-Keystore, H-17);
+- a different **Android major version** re-opens the platform-scoped items
+  (V3, V5, V11, H-18).
+
+If the production handset is not the handset that was tested, say so and re-run
+the device-scoped items on the real one.
 
 A **negative** result closes an item just as well as a positive one. *"SMART
 does not return delivery reports"* is a complete, useful answer that changes the
@@ -36,6 +92,16 @@ design — it is not a failure to verify.
 ### Categories
 
 `Android` · `Device` · `SMART/carrier` · `Security` · `Network` · `Operational`
+
+### Carrier scope values
+
+| Value | Meaning |
+| --- | --- |
+| **CARRIER-INDEPENDENT** | Closeable in stage 1 on Globe, DITO or SMART. The answer is a property of Android, the handset or our own code |
+| **CARRIER-SPECIFIC** | Requires the SMART SIM. A non-SMART observation is indicative only and closes nothing |
+| **CARRIER-SPECIFIC (split)** | Has a carrier-independent software half closeable in stage 1, and a carrier half that stays open until stage 2 |
+| **CARRIER-SPECIFIC — operator inquiry** | Closeable by no device test on any carrier. Written answer from SMART only |
+| **NOT A DEVICE TEST** | No SIM or handset involved |
 
 ### Do not probe carrier limits
 
@@ -53,6 +119,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does SMART deliver an SMS delivery report that reaches Android's `deliveryIntent` `PendingIntent` for a prepaid SIM? |
 | **Why it matters** | Determines whether `DELIVERED` is ever observable. The `INVALID_PHONE` risk signal depends on real delivery failures; if reports never arrive, the platform must rely entirely on `DELIVERY_UNKNOWN` and reachability cannot be measured this way at all |
 | **Category** | SMART/carrier |
+| **Carrier scope** | **CARRIER-SPECIFIC (split)** |
+| **Non-SMART (stage 1) result** | **Closes nothing about SMART.** A Globe/DITO run may close only the *software* half — that the send path requests a delivery report, that `SendStatusReceiver` fires and updates the status trail, and that absence settles to `DELIVERY_UNKNOWN` with no failure reason. Record the observed carrier behaviour as **indicative only**; V1 stays open until the SMART SIM is tested |
 | **Test method** | Send one SMS from the gateway to a staff handset with `request_delivery_report = true`. Observe whether `SendStatusReceiver` fires for `ACTION_SMS_DELIVERED` within 10 minutes. Repeat 5×, and once to a handset that is powered off |
 | **Required evidence** | Device log lines showing the delivered broadcast (or its absence) with timestamps; cloud `SMSLogs` status transitions; screenshot of the receiving handset |
 | **Pass criteria** | ≥4 of 5 sends produce a `DELIVERED` status within 10 minutes |
@@ -68,6 +136,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does Android surface a separate delivery report for each part of a multipart message, and are the parts distinguishable? |
 | **Why it matters** | `DeliveryAggregator` marks a message delivered only when all parts are. If parts are indistinguishable or only one report arrives, a 4-segment awareness SMS could sit un-settled until the window expires |
 | **Category** | Android + SMART/carrier |
+| **Carrier scope** | **CARRIER-SPECIFIC (split)** |
+| **Non-SMART (stage 1) result** | A non-SMART run may close the per-part accounting in our code (segment counts, aggregation rule). Whether SMART emits per-part reports is untested until the SMART SIM is used |
 | **Test method** | Send a ~500-character message (4 segments) to a staff handset. Count `ACTION_SMS_DELIVERED` broadcasts and record each `part_index` |
 | **Required evidence** | Device log showing each broadcast with its part index; final cloud status and `segments_delivered` |
 | **Pass criteria** | 4 distinct broadcasts with correct indices, final status `DELIVERED`, `segments_delivered = 4` |
@@ -83,6 +153,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | What is the value of the Android outgoing-SMS guard on the target device, and what exactly happens when it is reached? |
 | **Why it matters** | Sets the ceiling for `send_window_max`. Each part of a multipart message counts separately, so a 4-segment awareness SMS consumes 4 units. If pacing is set above the guard, sends stop and an unattended device shows a user-confirmation prompt nobody will answer |
 | **Category** | Android |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO. This measures an **Android OS setting on hardware we own**, not a carrier control. Closure is bound to the recorded device model and Android build, not to the SIM |
 | **Test method** | (a) Read the current setting: `adb shell settings get global sms_outgoing_check_max_count` and `..._interval_ms`. (b) With pacing temporarily raised **in a test build only**, send to a **staff number** until the guard trips. Record the count reached and the exact symptom |
 | **Required evidence** | ADB output of both settings; device log at the trip point; screenshot of any system prompt; the platform result code returned |
 | **Pass criteria** | Guard value recorded, and the production `send_window_max` is set at or below **50%** of it |
@@ -99,6 +171,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | What SMART prepaid usage, fair-use or anti-spam restrictions apply to an application-driven SMS gateway on a registered business SIM? |
 | **Why it matters** | Sets the real capacity ceiling and the risk of the number being throttled or blocked. The whole transport depends on this one number remaining usable |
 | **Category** | SMART/carrier |
+| **Carrier scope** | **CARRIER-SPECIFIC — operator inquiry** |
+| **Non-SMART (stage 1) result** | **Untouchable by any device test, on any carrier.** A Globe or DITO SIM says nothing about SMART's fair-use policy, and running traffic on a Globe SIM to infer SMART's threshold would be doubly invalid. Written answer from SMART only |
 | **Test method** | **OPERATOR INQUIRY — written enquiry to SMART.** Ask: daily/hourly SMS limits for a prepaid business SIM; whether application-originated SMS is permitted; what triggers throttling or suspension; the notification and appeal process; whether a business/enterprise plan is more appropriate |
 | **Required evidence** | Written response from SMART (email or letter), dated, with the responding department identified. Filed with the compliance register |
 | **Pass criteria** | A written answer stating the applicable limits, and the projected volume sits within them with margin |
@@ -115,6 +189,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the Android 15+ restricted-settings requirement affect installation or operation of our sideloaded gateway, and what is the exact unlock sequence on the target device? |
 | **Why it matters** | If SMS permissions cannot be granted, the gateway cannot function at all. The runbook must contain the exact steps for the actual device, since OEM menus differ |
 | **Category** | Android + Operational |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO — restricted settings is an Android platform behaviour tied to the Android build and the install method, not to the SIM |
 | **Test method** | Install the APK by sideload on the target device and Android build. Attempt to grant SMS permissions **without** unlocking restricted settings; record what happens. Then follow App info → ⋮ → *Allow restricted settings* → Permissions → SMS → Allow. Record each screen |
 | **Required evidence** | Screenshots of every step including the failure state; exact menu wording; Android build number |
 | **Pass criteria** | SMS permissions grantable after a documented sequence, and that sequence is transcribed verbatim into the device checklist |
@@ -130,6 +206,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the SIM discriminator behave correctly when the SIM is removed, reinserted, and replaced with a different SIM — including a different SIM on the same operator? |
 | **Why it matters** | A changed SIM means the number customers see has changed and replies route to a stranger. The gateway halts sending on a mismatch and requires operator re-activation. A **false negative** (swap not detected) is a correctness failure; a **false positive** (spurious halt) is an outage |
 | **Category** | Device + Security |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Closeable on Globe or DITO for the identity-binding logic. One stage-2 re-confirmation is still required: that the device enrolled against the **SMART** SIM refuses to operate if that SIM is swapped out |
 | **Test method** | Four cases, recording `sim_identity_matches` and the banner after each: (1) remove SIM while running; (2) reinsert the **same** SIM; (3) insert a **different SMART** SIM; (4) insert a **different-operator** SIM |
 | **Required evidence** | Heartbeat payloads for each case; diagnostic screen state; device log; whether sending halted |
 | **Pass criteria** | (1) blocked, `NO_SIM`. (2) resumes without operator action. (3) **halts** with `SIM_CHANGED`. (4) halts with `SIM_CHANGED` |
@@ -145,6 +223,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Can this app hold SMS permissions under Google Play policy, or must it be distributed outside Play? |
 | **Why it matters** | Decides the distribution method, which in turn decides whether V5 applies at all — Play-installed apps are exempt from the restricted-settings flow |
 | **Category** | Operational |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Not a carrier question. Distribution policy is unaffected by which SIM is inserted |
 | **Test method** | Review the current Play SMS/Call Log policy against this app's declared use. If pursuing Play, submit a test build to internal testing and record the review outcome |
 | **Required evidence** | Policy citation with date; if submitted, the review decision |
 | **Pass criteria** | A recorded decision on the distribution method, with its consequences for V5 documented |
@@ -160,6 +240,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the gateway keep operating under Doze, App Standby and the target OEM's battery management over multiple days? |
 | **Why it matters** | Directly determines whether NFR-1 (awareness SMS within 5 minutes) is achievable, and whether the gateway silently stops overnight |
 | **Category** | Android + Device |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO. Closure is bound to the **device model, OEM skin and Android build** recorded in the run — a different handset re-opens it, a different SIM does not |
 | **Test method** | 72-hour soak on the target device: mains powered, battery-optimisation exemption granted, idle periods included. Enqueue a message every 30 minutes to a staff number and record enqueue→receipt latency |
 | **Required evidence** | Latency series for every message; heartbeat continuity log; any gap over 5 minutes with the device state at that time |
 | **Pass criteria** | p95 latency < 5 minutes; no heartbeat gap over 3× the interval; no manual intervention |
@@ -175,6 +257,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Are SMS sent to the gateway SIM while the device is powered off or out of coverage delivered on reconnection, and within what retention window? |
 | **Why it matters** | Inbound is the platform's highest-value RTS signal. If messages are lost during an outage, a device failure silently loses customer replies |
 | **Category** | SMART/carrier + Device |
+| **Carrier scope** | **CARRIER-SPECIFIC (split)** |
+| **Non-SMART (stage 1) result** | A non-SMART run closes the device half: an SMS arriving while the data connection is down is captured, persisted and uploaded on reconnect with nothing lost. The **carrier store-and-forward retention window** is a SMART question and stays open |
 | **Test method** | Power the device off. From a staff handset send 3 messages at 0, 30 and 120 minutes. Power on after 3 hours and record which arrive |
 | **Required evidence** | Send timestamps; arrival timestamps; cloud `InboundMessages` rows |
 | **Pass criteria** | All 3 delivered on reconnection |
@@ -190,6 +274,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Can the prepaid balance be read programmatically without USSD interaction? |
 | **Why it matters** | Balance exhaustion is a **silent, total outage** with no distinguishing application-level error. Without programmatic reading, the only defence is a scheduled human check |
 | **Category** | Android + SMART/carrier |
+| **Carrier scope** | **CARRIER-SPECIFIC (split)** |
+| **Non-SMART (stage 1) result** | A non-SMART run can show whether *an* API path exists on the device, but balance syntax, USSD codes and what the carrier returns are SMART-specific. Do not generalise a Globe balance result to SMART |
 | **Test method** | Attempt to read balance via available APIs on the target device. Record whether SMART exposes balance by SMS query or app API, and whether either is automatable without intrusive USSD |
 | **Required evidence** | Test result; SMART's documented balance-check method |
 | **Pass criteria** | A programmatic method exists and is implemented in the heartbeat |
@@ -205,6 +291,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Can the device reliably read its own MSISDN on the target hardware? |
 | **Why it matters** | Used only to cross-check the registry value. The registry, confirmed by the self-test SMS, remains authoritative either way |
 | **Category** | Android |
+| **Carrier scope** | **CARRIER-SPECIFIC (split)** |
+| **Non-SMART (stage 1) result** | The permission and API path is carrier-independent and closeable in stage 1. **Whether a number is returned at all depends on whether the carrier wrote MSISDN to the SIM** — a Globe SIM returning a number does not mean a SMART SIM will |
 | **Test method** | Attempt the read on the target device with the SMART SIM; compare with the known number |
 | **Required evidence** | Value returned (or null), compared with the actual number |
 | **Pass criteria** | Correct value returned → may be reported as advisory |
@@ -220,6 +308,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Do the fragments of a long inbound SMS arrive in a single broadcast, and is the reassembled text complete and correctly ordered? |
 | **Why it matters** | The implementation joins fragments **within one broadcast only**. If the platform delivers fragments across separate broadcasts, long customer messages arrive split, and the cloud sees fragments instead of a message |
 | **Category** | Android |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Closeable on Globe or DITO. Concatenation headers are set by the *originating* handset and network; note the sending network in the run record, and prefer at least one send from a handset on the same network as the eventual production SIM |
 | **Test method** | From a staff handset send a ~500-character message with distinguishable numbered sections. Repeat 3×. Inspect the uploaded body and `parts_count` |
 | **Required evidence** | Sent text; uploaded body; `parts_count` and `parts_complete` |
 | **Pass criteria** | Complete text in one upload, correctly ordered, `parts_complete: true`, in all 3 |
@@ -235,6 +325,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | What is the real latency from cloud enqueue to SMS handed to the radio? |
 | **Why it matters** | NFR-1 requires the awareness SMS within 5 minutes of order creation. The awareness message is the single highest-value RTS intervention and its value decays quickly |
 | **Category** | Network + Device |
+| **Carrier scope** | **CARRIER-INDEPENDENT (figures indicative)** |
+| **Non-SMART (stage 1) result** | The software path — enqueue, poll or push, dispatch — is closeable in stage 1. **Absolute latency numbers are data-network dependent** and must be recorded as indicative for the tested carrier, never quoted as the SMART figure |
 | **Test method** | Enqueue 100 messages to staff numbers over 24 hours at varied times including idle periods. Record enqueue time and radio hand-off time |
 | **Required evidence** | Latency series; p50/p95/max; poll interval and pacing config in force |
 | **Pass criteria** | p95 < 60 s under normal conditions; p95 < 5 min including Doze periods |
@@ -250,6 +342,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | On dual-SIM hardware, can a specific subscription be selected reliably for sending? |
 | **Why it matters** | Required before multi-SIM (one SIM per business/brand) can be implemented. Not needed for the single-SIM MVP |
 | **Category** | Android |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Deferred and out of MVP scope. If ever tested, any two PH SIMs suffice |
 | **Test method** | Deferred. Requires dual-SIM hardware and `READ_PHONE_STATE`, neither in MVP scope |
 | **Required evidence** | Deferred |
 | **Pass criteria** | Deferred |
@@ -265,6 +359,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Is a customer charged standard SMS rates to reply to the gateway number, and is a reverse-billed alternative available? |
 | **Why it matters** | The communication model invites replies as the primary correction path. A customer who pays to reply will reply less, which directly weakens the platform's strongest inbound signals |
 | **Category** | SMART/carrier |
+| **Carrier scope** | **CARRIER-SPECIFIC — operator inquiry** |
+| **Non-SMART (stage 1) result** | **Untouchable by any device test.** Globe's or DITO's reply-billing behaviour tells us nothing about SMART's. Written answer from SMART only |
 | **Test method** | **OPERATOR INQUIRY — written enquiry to SMART**, alongside V4 |
 | **Required evidence** | Written response, dated |
 | **Pass criteria** | Confirmed billing treatment, and any cost is acceptable to the owner |
@@ -280,6 +376,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the gateway degrade as the device's SMS database and the local Room database grow over weeks? |
 | **Why it matters** | A gateway that slows or fails after a month of operation is an outage with a long, confusing lead-up |
 | **Category** | Device |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO. Bound to the recorded device model and Android build |
 | **Test method** | During the soak (V7), monitor Room database size, log file size, free storage and send latency. Include a pre-populated SMS store |
 | **Required evidence** | Size and latency series over ≥7 days |
 | **Pass criteria** | Bounded growth; no latency trend; log truncation working |
@@ -295,6 +393,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the target device provide hardware-backed Keystore storage and key attestation for the device credential? |
 | **Why it matters** | The security model's core claim is that extracting app storage does not yield a usable credential. Without hardware backing that claim weakens, and the reduction must be recorded rather than assumed away |
 | **Category** | Security + Device |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO. Hardware-backed key storage is a property of the handset, not the SIM. Bound to the recorded device model |
 | **Test method** | Generate the device key and inspect `KeyInfo.isInsideSecureHardware` (or attestation). Record the security level |
 | **Required evidence** | Key attestation output or `KeyInfo` dump; device model and Android build |
 | **Pass criteria** | Hardware-backed (TEE or StrongBox) |
@@ -310,6 +410,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does a `dataSync` foreground service survive multi-day operation on the target OEM without being killed or throttled? |
 | **Why it matters** | The service drives the tight poll cadence. If the OEM kills it, latency falls back to the 15-minute WorkManager floor and NFR-1 is missed |
 | **Category** | Android + Device |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO. Bound to the recorded device model, OEM skin and Android build |
 | **Test method** | During the V7 soak, log service lifecycle events and every restart |
 | **Required evidence** | Service start/stop log over ≥72 h; any OEM-specific kill events |
 | **Pass criteria** | No unexplained termination, or automatic recovery within one WorkManager cycle |
@@ -325,6 +427,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the Android restricted-settings unlock survive an OS update on the target device? |
 | **Why it matters** | If it resets, an unattended OTA is a **silent total outbound outage**. This is the reason permission state is reported in every heartbeat |
 | **Category** | Android + Operational |
+| **Carrier scope** | **CARRIER-INDEPENDENT** |
+| **Non-SMART (stage 1) result** | Fully closeable on Globe or DITO — an OTA is an Android platform event, unrelated to the SIM |
 | **Test method** | With the gateway operating and permissions granted, apply an OS update. After reboot, check permission state without re-granting anything |
 | **Required evidence** | Heartbeat permission fields before and after; diagnostic screen after the update |
 | **Pass criteria** | Permissions still granted after the OTA |
@@ -340,6 +444,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the Android app module compile, and does `:app:assembleDebug` produce a working APK? |
 | **Why it matters** | **The module has never been compiled anywhere.** Everything downstream — installation, device testing, the entire physical checklist — is blocked on it |
 | **Category** | Operational |
+| **Carrier scope** | **NOT A DEVICE TEST** |
+| **Non-SMART (stage 1) result** | Compilation is unrelated to any SIM. Blocked here by network policy, not by carrier |
 | **Test method** | On a machine with Android SDK API 35 + build-tools 35.0.0: `./gradlew :app:assembleDebug`, then `:app:lintDebug` |
 | **Required evidence** | Full build output; the APK path and size; lint report |
 | **Pass criteria** | `BUILD SUCCESSFUL`; APK produced at `app/build/outputs/apk/debug/app-debug.apk` |
@@ -355,6 +461,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Question** | Does the cloud accept the `SEND_INDETERMINATE` message status, which the device emits for a send interrupted by process death? |
 | **Why it matters** | The value is **not** in the approved contract's `message_status` enum, but AG-6.5 forbids blind-retrying a possibly-sent message and no contract-legal status expresses "outcome unknown". If the cloud rejects it, those statuses are lost and the message is stranded |
 | **Category** | Operational |
+| **Carrier scope** | **NOT A DEVICE TEST** |
+| **Non-SMART (stage 1) result** | An owner decision about the API contract. No carrier or device involvement |
 | **Test method** | Contract review with the owner; then an integration test against the development cloud posting a `SEND_INDETERMINATE` status |
 | **Required evidence** | Owner decision on the contract amendment; cloud response to the status POST |
 | **Pass criteria** | Contract amended and the cloud accepts the value |
@@ -366,6 +474,8 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 
 ## Summary
 
+### By category
+
 | Category | Items | IDs |
 | --- | --- | --- |
 | Android | 7 | V2, V3, V5, V7, V10, V11, H-18 |
@@ -375,9 +485,36 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | Network | 1 | V12 |
 | Operational | 4 | V6, V13, V-BUILD, V-CONTRACT |
 
-**Operator inquiries to SMART (do not probe): V4, V14** — and V9 in part.
+### By carrier scope — what stage 1 can and cannot reach
 
-**Blocking everything else: V-BUILD.** Until the APK exists, no device test can
-run.
+| Carrier scope | Count | IDs |
+| --- | --- | --- |
+| **CARRIER-INDEPENDENT** — closeable on Globe or DITO | 11 | V3, V5, V6, V7, V11, V13 *(deferred)*, V15, V-SIM, V-Keystore, H-17, H-18 |
+| **CARRIER-INDEPENDENT (figures indicative)** | 1 | V12 — the path closes, the latency numbers do not transfer |
+| **CARRIER-SPECIFIC (split)** — software half only in stage 1 | 5 | V1, V2, V8, V9, V10 |
+| **CARRIER-SPECIFIC — operator inquiry, no device test on any carrier** | 2 | **V4, V14** |
+| **NOT A DEVICE TEST** | 2 | V-BUILD, V-CONTRACT |
+| | **21** | |
 
-**Total: 20 open, 0 closed.**
+**Best case after a complete stage-1 run on a Globe or DITO SIM: 11 items
+closed** (the 12 carrier-independent ones less V13, which is deferred out of
+MVP scope), **10 still open.** Of those 10, **seven need the SMART SIM or a
+written answer from SMART** — V1, V2, V4, V8, V9, V10, V14 — and the remaining
+three are V13 (deferred), V-BUILD and V-CONTRACT, which no carrier affects.
+
+Stage 1 is real progress on the software. It is **zero** progress on the
+carrier.
+
+### Standing rules
+
+- **Operator inquiries to SMART (do not probe): V4, V14** — and V9 in part.
+  No device test on any carrier closes these.
+- **A Globe or DITO result never closes a SMART-scoped item.** Record it as
+  indicative and leave the status open.
+- **Every closure cites a Run ID** from
+  [`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md),
+  carrying carrier, device model, Android version, SIM configuration and date.
+- **Blocking everything else: V-BUILD.** Until the APK exists, no device test
+  can run on any carrier.
+
+**Total: 21 open, 0 closed.**

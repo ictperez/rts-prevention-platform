@@ -656,3 +656,22 @@ and Android version, or a written answer from SMART.
 **Rule:** a `NEEDS VERIFICATION` item may not be quietly resolved by reading
 third-party documentation. It is closed by a recorded test result on our own
 device, or a written answer from the carrier, with a date.
+
+### 15.1 Two-stage validation *(added 2026-08-23)*
+
+Physical validation runs in two stages. Stage 1 may use **any Philippine SIM —
+Globe or DITO is acceptable** — and validates Android, the gateway software and
+the handset. Stage 2 uses the **intended SMART SIM** and is the only thing that
+can answer a question about SMART.
+
+**A Globe or DITO result never closes a SMART-scoped item**, not even
+provisionally. Of the items above, **V1, V2, V4, V8, V9, V10 and V14** are
+carrier-scoped; the rest are properties of Android, the handset or our own code
+and close in stage 1. Per-item carrier scope, and what a non-SMART run may
+close for each, are in
+[`ANDROID_GATEWAY_VERIFICATION_REGISTER.md`](ANDROID_GATEWAY_VERIFICATION_REGISTER.md).
+
+Every physical result is stamped with carrier, device make and model, Android
+version and build, SIM configuration and test date, under a Run ID in
+[`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md). An item
+closed without a Run ID is not closed.

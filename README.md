@@ -112,9 +112,10 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ANDROID_GATEWAY_REFERENCE_RESEARCH.md   # TextBee vs SMS Gate comparison
     ├── ANDROID_GATEWAY_IMPLEMENTATION.md       # Build, install, register, test
     ├── ANDROID_GATEWAY_VALIDATION_REPORT.md    # Audit, build attempt, safety review
-    ├── ANDROID_GATEWAY_VERIFICATION_REGISTER.md # 20 open NEEDS VERIFICATION items
-    ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests
-    └── SMART_VERIFICATION_CHECKLIST.md         # Carrier-dependent behaviour
+    ├── ANDROID_GATEWAY_VERIFICATION_REGISTER.md # 21 open NEEDS VERIFICATION items
+    ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests (stage 1)
+    ├── GATEWAY_TEST_ENVIRONMENT_LOG.md         # Carrier/device/Android/SIM per run
+    └── SMART_VERIFICATION_CHECKLIST.md         # SMART-only; a Globe/DITO run closes nothing here
 ```
 
 The first application code lives in `android-gateway/` — the MVP SMS transport
@@ -125,7 +126,7 @@ no Pancake or J&T integration, no AI, no order or customer records. See
 ```
 android-gateway/
 ├── gateway-core/   Pure Kotlin/JVM. Dedup, expiry, retry, pacing, boundary
-│                   guard. 86 unit tests; no Android SDK required.
+│                   guard. 96 unit tests; no Android SDK required.
 └── app/            Android adapters: Room, SmsManager, WorkManager, OkHttp,
                     Keystore, one dataSync foreground service, diagnostic UI.
 ```

@@ -93,7 +93,7 @@ class SendPipeline(
      * A carrier delivery report arrived.
      *
      * This is the **only** basis on which delivery is ever claimed. Whether
-     * SMART sends these at all is UNVERIFIED (V1).
+     * the carrier sends these at all is UNVERIFIED (V1, scoped to SMART).
      */
     fun onDeliveryResult(messageId: String, result: PartDeliveryResult) {
         aggregator.recordPart(messageId, result)?.let(onStatus)

@@ -16,7 +16,8 @@ import com.rtsprevention.gateway.core.outbound.OutboxEntry
  *
  * Sent and delivered callbacks use the standard `PendingIntent` broadcast
  * pattern. **No assumption is made that a delivery report will ever arrive:**
- * whether SMART returns them is UNVERIFIED (register V1), and whether Android
+ * whether the carrier returns them is UNVERIFIED (register V1 — and that item
+ * is scoped to SMART, so a result on another network does not close it), and whether Android
  * surfaces them per part for multipart messages is UNVERIFIED (V2). Silence is
  * settled as DELIVERY_UNKNOWN by the core aggregator, never as a failure.
  */
