@@ -147,7 +147,7 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
 | **Actual** | |
 | **Pass / Fail** | |
-| **If it crashes** | Capture the full stack and **stop**. Fix the cause — never by relaxing a security control that happens to sit in the startup path. The first run of this APK died parsing `network_security_config.xml` because the certificate pins were placeholders; the fix was to remove the unrunnable placeholder, not the pinning |
+| **If it crashes** | Capture the full stack and **stop**. Fix the cause — never by relaxing the control that caught it. Two crashes have already been found this way: placeholder certificate pins in `network_security_config.xml` (fixed by removing the unrunnable placeholder, not the pinning), and a Room query on the main thread in `onResume` (fixed by moving the read off-thread, not by `allowMainThreadQueries`). Expect each fix to reveal the next failure slightly further into startup — that is normal for a first bring-up, not a sign the design is wrong |
 
 ### C3. Launch after reboot
 

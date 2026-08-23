@@ -481,7 +481,7 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Pass criteria** | No `FATAL EXCEPTION`; the diagnostic screen renders; the app survives a reboot |
 | **Failure criteria** | Any crash during process start. **Fix the cause - never by weakening a security control that happens to sit in the startup path** |
 | **Owner** | Engineering |
-| **Status** | **NEEDS VERIFICATION - first attempt FAILED, fix applied, re-test required.** Android 13 handset: `RuntimeException: Failed to parse XML configuration from network_security_config` / `Invalid pin digest` / `bad base-64`, before `GatewayApplication` was constructed. Cause: placeholder certificate pins in `network_security_config.xml`. Fixed without weakening TLS - see validation report §2.11 |
+| **Status** | **NEEDS VERIFICATION - two failures so far, both fixed, re-test required.** (1) `Invalid pin digest` / `bad base-64` while parsing `network_security_config.xml`, before `GatewayApplication` was constructed - placeholder certificate pins, fixed without weakening TLS (report §2.10). (2) `IllegalStateException: Cannot access database on the main thread` in `DiagnosticActivity.onResume`, with the same defect in `GatewayForegroundService` - both moved off the main thread (report §2.11). **Each fix so far has revealed the next failure one step further into startup, which is the expected shape of a first device bring-up** |
 
 ## V-CONTRACT — `SEND_INDETERMINATE` acceptance *(new)*
 

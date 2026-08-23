@@ -52,19 +52,52 @@ class GatewayForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     /** Re-renders the notification so the shade reflects current health. */
-    fun refreshNotification() = startForegroundCompat()
+    fun refreshNotification() = refreshHealthAsync()
+
+    /**
+     * Health as last read, for the notification.
+     *
+     * Cached because [startForegroundCompat] must not read it: health comes
+     * from Room, Room refuses main-thread queries, and `startForeground` has to
+     * happen on the main thread within seconds of the service starting or the
+     * OS kills the process. Those two constraints cannot both be met by a
+     * synchronous read, so the notification goes up immediately from the cache
+     * and is corrected as soon as the real value is available.
+     *
+     * The initial value is **not operating**: the shade must never claim the
+     * gateway is running before anything has confirmed it.
+     */
+    @Volatile private var lastSafe = false
+    @Volatile private var lastDetail = "Starting"
 
     private fun startForegroundCompat() {
-        val assessment = app.currentHealth()
-        val notification = buildNotification(
-            safe = assessment.safeToOperate,
-            detail = assessment.blockingIssues.firstOrNull()?.detail
-                ?: "Queued: ${app.pendingOutboundCount()}"
-        )
+        val notification = buildNotification(safe = lastSafe, detail = lastDetail)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+        refreshHealthAsync()
+    }
+
+    /**
+     * Reads health off the main thread and updates the already-posted
+     * notification.
+     *
+     * `notify` with the same id updates the foreground notification in place;
+     * it does not detach the service from the foreground, and NotificationManager
+     * is safe to call from a background thread.
+     */
+    private fun refreshHealthAsync() {
+        app.backgroundExecutor.execute {
+            runCatching {
+                val assessment = app.currentHealth()
+                lastSafe = assessment.safeToOperate
+                lastDetail = assessment.blockingIssues.firstOrNull()?.detail
+                    ?: "Queued: ${app.pendingOutboundCount()}"
+                getSystemService(NotificationManager::class.java)
+                    ?.notify(NOTIFICATION_ID, buildNotification(lastSafe, lastDetail))
+            }
         }
     }
 

@@ -53,64 +53,151 @@ class DiagnosticActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); refresh() }
 
+    /**
+     * Repaints the screen.
+     *
+     * **Every read happens off the main thread.** Several of these values come
+     * from Room - queue depth, health, last inbound - and Room refuses a query
+     * on the main thread, correctly: a UI that blocks on a database is a UI
+     * that freezes when the database is busy. The first build on a real device
+     * crashed here for exactly that reason.
+     *
+     * So: collect on the background executor, render on the main thread. The
+     * split also means adding a new field to this screen cannot reintroduce the
+     * crash, whether or not the new value touches storage.
+     */
     private fun refresh() {
+        app.backgroundExecutor.execute {
+            val snapshot = collectSnapshot()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) render(snapshot)
+            }
+        }
+    }
+
+    /**
+     * Everything the screen shows, already formatted. Runs on the background
+     * executor - it must touch no view.
+     *
+     * `timeFormat` is a [SimpleDateFormat] and therefore not thread-safe; it is
+     * used only from here, and the executor is single-threaded, so there is one
+     * user at a time.
+     */
+    private fun collectSnapshot(): Snapshot {
         val health = app.currentHealth()
         val permissions = app.platform().permissions()
         val registry = app.deviceRegistry
+        val state = app.platform().deviceState(true, null)
+        val pending = app.pendingOutboundCount()
 
-        // --- the banner ---
-        if (health.safeToOperate) {
+        return Snapshot(
+            safeToOperate = health.safeToOperate,
+            bannerDetail = if (health.safeToOperate) {
+                "Queued: $pending"
+            } else {
+                health.blockingIssues.joinToString("\n\n") { "• ${it.detail}" }
+            },
+            deviceId = registry.deviceId() ?: "not enrolled",
+            registration = if (registry.isEnrolled()) {
+                "${registry.deviceStatus()} · business ${registry.businessId() ?: "—"}"
+            } else "not enrolled",
+            sender = Redaction.maskPhone(registry.senderMsisdn()),
+            connection = app.platform().networkType().name,
+            lastHeartbeat = format(app.syncCoordinator.lastHeartbeatAtMillis),
+            lastPull = format(app.syncCoordinator.lastSuccessfulPullAtMillis),
+            pendingOutbound = pending.toString(),
+            lastInbound = format(app.lastInboundAtMillis()),
+            permissionSms = check(permissions.smsSend && permissions.smsReceive),
+            permissionNotifications = check(permissions.notificationsAllowed),
+            batteryExempt = check(permissions.batteryOptimisationExempt),
+            sim = if (state.simPresent) "present" else "NOT PRESENT",
+            battery = state.batteryLevel?.let {
+                "$it%${if (state.batteryCharging == true) " (charging)" else " — NOT CHARGING"}"
+            } ?: "unknown",
+            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            // Test-environment stamp. Present so a tester screenshots the
+            // carrier, handset, Android build and SIM configuration together
+            // with the run - an unattributed result closes nothing, and a Globe
+            // observation must never end up filed as a SMART one.
+            carrier = app.platform().carrierLabel(),
+            deviceModel = app.platform().deviceLabel(),
+            androidBuild = app.platform().androidLabel(),
+            simConfig = app.platform().simConfigLabel(),
+            warnings = health.issues
+                .filterNot { it.blocking }
+                .joinToString("\n") { "• ${it.detail}" }
+                .ifBlank { "none" },
+            log = app.logStore.tail(40).joinToString("\n").ifBlank { "no entries" },
+            enrolled = registry.isEnrolled()
+        )
+    }
+
+    /** Applies a snapshot to the views. Main thread only; reads nothing. */
+    private fun render(s: Snapshot) {
+        if (s.safeToOperate) {
             binding.bannerStatus.text = "GATEWAY OPERATING"
             binding.bannerStatus.setBackgroundColor(0xFF1B5E20.toInt())
-            binding.bannerDetail.text = "Queued: ${app.pendingOutboundCount()}"
         } else {
             binding.bannerStatus.text = "NOT OPERATING — ACTION REQUIRED"
             binding.bannerStatus.setBackgroundColor(0xFFB71C1C.toInt())
-            binding.bannerDetail.text = health.blockingIssues.joinToString("\n\n") { "• ${it.detail}" }
         }
+        binding.bannerDetail.text = s.bannerDetail
 
-        binding.textDeviceId.text = registry.deviceId() ?: "not enrolled"
-        binding.textRegistration.text = if (registry.isEnrolled()) {
-            "${registry.deviceStatus()} · business ${registry.businessId() ?: "—"}"
-        } else "not enrolled"
+        binding.textDeviceId.text = s.deviceId
+        binding.textRegistration.text = s.registration
+        binding.textSender.text = s.sender
+        binding.textConnection.text = s.connection
+        binding.textLastHeartbeat.text = s.lastHeartbeat
+        binding.textLastPull.text = s.lastPull
+        binding.textPendingOutbound.text = s.pendingOutbound
+        binding.textLastInbound.text = s.lastInbound
 
-        binding.textSender.text = Redaction.maskPhone(registry.senderMsisdn())
-        binding.textConnection.text = app.platform().networkType().name
-        binding.textLastHeartbeat.text = format(app.syncCoordinator.lastHeartbeatAtMillis)
-        binding.textLastPull.text = format(app.syncCoordinator.lastSuccessfulPullAtMillis)
-        binding.textPendingOutbound.text = app.pendingOutboundCount().toString()
-        binding.textLastInbound.text = format(app.lastInboundAtMillis())
+        binding.textPermissionSms.text = s.permissionSms
+        binding.textPermissionNotifications.text = s.permissionNotifications
+        binding.textBatteryExempt.text = s.batteryExempt
 
-        binding.textPermissionSms.text = check(permissions.smsSend && permissions.smsReceive)
-        binding.textPermissionNotifications.text = check(permissions.notificationsAllowed)
-        binding.textBatteryExempt.text = check(permissions.batteryOptimisationExempt)
+        binding.textSim.text = s.sim
+        binding.textBattery.text = s.battery
+        binding.textAppVersion.text = s.appVersion
 
-        val state = app.platform().deviceState(true, null)
-        binding.textSim.text = if (state.simPresent) "present" else "NOT PRESENT"
-        binding.textBattery.text = state.batteryLevel?.let {
-            "$it%${if (state.batteryCharging == true) " (charging)" else " — NOT CHARGING"}"
-        } ?: "unknown"
+        binding.textCarrier.text = s.carrier
+        binding.textDeviceModel.text = s.deviceModel
+        binding.textAndroidBuild.text = s.androidBuild
+        binding.textSimConfig.text = s.simConfig
 
-        binding.textAppVersion.text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-
-        // Test-environment stamp. Present so a tester screenshots the carrier,
-        // handset, Android build and SIM configuration together with the run —
-        // an unattributed result closes nothing, and a Globe observation must
-        // never end up filed as a SMART one.
-        binding.textCarrier.text = app.platform().carrierLabel()
-        binding.textDeviceModel.text = app.platform().deviceLabel()
-        binding.textAndroidBuild.text = app.platform().androidLabel()
-        binding.textSimConfig.text = app.platform().simConfigLabel()
-        binding.textWarnings.text = health.issues
-            .filterNot { it.blocking }
-            .joinToString("\n") { "• ${it.detail}" }
-            .ifBlank { "none" }
-
-        binding.textLog.text = app.logStore.tail(40).joinToString("\n").ifBlank { "no entries" }
+        binding.textWarnings.text = s.warnings
+        binding.textLog.text = s.log
 
         binding.groupEnrolment.visibility =
-            if (registry.isEnrolled()) android.view.View.GONE else android.view.View.VISIBLE
+            if (s.enrolled) android.view.View.GONE else android.view.View.VISIBLE
     }
+
+    /** One repaint's worth of state, formatted off the main thread. */
+    private data class Snapshot(
+        val safeToOperate: Boolean,
+        val bannerDetail: String,
+        val deviceId: String,
+        val registration: String,
+        val sender: String,
+        val connection: String,
+        val lastHeartbeat: String,
+        val lastPull: String,
+        val pendingOutbound: String,
+        val lastInbound: String,
+        val permissionSms: String,
+        val permissionNotifications: String,
+        val batteryExempt: String,
+        val sim: String,
+        val battery: String,
+        val appVersion: String,
+        val carrier: String,
+        val deviceModel: String,
+        val androidBuild: String,
+        val simConfig: String,
+        val warnings: String,
+        val log: String,
+        val enrolled: Boolean
+    )
 
     private fun requestPermissions() {
         val wanted = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)

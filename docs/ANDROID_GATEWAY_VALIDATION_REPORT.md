@@ -4,10 +4,11 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.6 |
+| **Document version** | 1.7 |
 | **Validation performed** | 2026-08-23 |
 | **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
 | **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
+| **Change in 1.7** | §2.11 - second launch crash: Room queried on the main thread by the diagnostic screen, and the same defect in the foreground service. Both fixed off-thread; `allowMainThreadQueries` deliberately not used |
 | **Change in 1.6** | **V-BUILD closed** - APK built and installed on an Android 13 device. §2.10: first launch crashed on placeholder certificate pins; fixed without weakening TLS; V-LAUNCH added |
 | **Change in 1.5** | §2.8 AndroidX opt-in added (Jetifier deliberately not enabled); §2.9 the Kotlin double-load warning investigated and documented as benign |
 | **Change in 1.4** | §2.7 — root-declared Kotlin JVM plugin identified as the cause of the `kotlin.android` resolution failure on the owner's machine; root plugins block removed |
@@ -442,7 +443,52 @@ than only OkHttp.
 
 Tracked as **V-LAUNCH** in the verification register.
 
-### 2.11 Static pre-build audit
+### 2.11 Second launch crash: Room on the main thread
+
+With the pin placeholders gone, the network-security config parsed and the app
+got as far as drawing its screen, then died:
+
+```
+FATAL EXCEPTION: main
+java.lang.RuntimeException: Unable to resume activity {DiagnosticActivity}
+Caused by: java.lang.IllegalStateException: Cannot access database on the main
+    thread since it may potentially lock the UI for a long period of time.
+  at androidx.room.RoomDatabase.assertNotMainThread
+  at OutboxDao_Impl.sendableCount
+  at RoomMessageStore.sendableCount        (GatewayDatabase.kt:188)
+  at SyncCoordinator.localHealth           (SyncCoordinator.kt:261)
+  at GatewayApplication.currentHealth      (GatewayApplication.kt:198)
+  at DiagnosticActivity.refresh            (DiagnosticActivity.kt:57)
+  at DiagnosticActivity.onResume           (DiagnosticActivity.kt:54)
+```
+
+**A real defect in our code, and Room is right.** `refresh()` read queue depth,
+health and last-inbound time synchronously while painting the screen. A UI that
+blocks on a database freezes whenever the database is busy - which, on this
+device, is exactly when a queue is draining.
+
+**The same bug sat in `GatewayForegroundService`**, one step further along:
+`startForegroundCompat()` called `currentHealth()` and `pendingOutboundCount()`
+from `onCreate`/`onStartCommand`, both main-thread. Fixing only the activity
+would have moved the crash to the moment the service starts - which is
+immediately after enrolment, and on every boot.
+
+**Fixes**
+
+| Component | Change |
+| --- | --- |
+| `DiagnosticActivity` | `refresh()` splits into `collectSnapshot()` on the existing background executor and `render()` on the main thread. Every value is formatted off-thread; the render method touches no storage. Adding a field to the screen can no longer reintroduce the crash |
+| `GatewayForegroundService` | The notification is built from a cached `lastSafe`/`lastDetail` pair so `startForeground` stays synchronous and instant - it must be, or the OS kills the process - then health is read on the background executor and the notification updated in place via `NotificationManager.notify` with the same id |
+
+**`allowMainThreadQueries()` was not used.** It is the one-line version of this
+fix and it is the wrong one: it silences the check that just caught a real
+defect, and leaves the UI free to block on storage.
+
+The service's cached health starts at **not operating**. The shade must never
+claim the gateway is running before anything has confirmed that it is - the
+same fail-closed default the send path uses.
+
+### 2.12 Static pre-build audit
 
 Since the module cannot be compiled here, the mechanically checkable parts were
 audited instead — view-binding fields against layout ids, manifest components
