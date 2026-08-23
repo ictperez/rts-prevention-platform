@@ -4,9 +4,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
+| **Document version** | 1.2 |
 | **Last updated** | 2026-08-23 |
 | **Change in 1.1** | §4.2 — why no plugin may be declared in the root build file (the Kotlin JVM / Kotlin Android shared-artifact trap) |
+| **Change in 1.2** | §4.3 AndroidX opt-in and the Jetifier decision; §4.4 the Kotlin "loaded multiple times" warning |
 | **Applies to** | `android-gateway/` — the `:app` module |
 | **Verification item** | **V-BUILD** — open. **No APK has ever been produced.** |
 
@@ -169,6 +170,8 @@ error:
 | `Installed Build Tools revision … is corrupted` | Re-install `build-tools;35.0.0` |
 | KSP/Room version complaint | Kotlin and KSP prefixes must match exactly (§2) |
 | *"plugin is already on the classpath with an unknown version"* | A plugin was declared in the **root** `build.gradle.kts` — see §4.2 |
+| *"contains AndroidX dependencies, but the android.useAndroidX property is not enabled"* | `android.useAndroidX=true` missing from `gradle.properties` — see §4.3 |
+| *"Kotlin Gradle plugin was loaded multiple times in different subprojects"* | Expected here, and benign — see §4.4 |
 
 ### 4.2 Never declare a plugin in the root `build.gradle.kts`
 
@@ -200,6 +203,69 @@ the Android plugins out of the shared classpath, which is what lets
 
 If a future change needs a plugin in more than one module, declare it in each
 module — do not centralise it in the root.
+
+### 4.3 AndroidX is opt-in
+
+`android.useAndroidX=true` must be present in
+`android-gateway/gradle.properties`. AGP does not assume it; without it the
+build stops at the first Android task:
+
+```
+Configuration :app:debugRuntimeClasspath contains AndroidX dependencies,
+but the android.useAndroidX property is not enabled.
+```
+
+Every Android dependency in this project is an `androidx.*` artifact, plus
+`com.google.android.material`, which is AndroidX-native. **Jetifier is
+deliberately not enabled** — it exists to rewrite legacy `com.android.support:*`
+artifacts, of which this project has none. Enabling it would add a
+bytecode-rewriting pass over every dependency for no benefit, and would put a
+transformation step between the audited source of a library and what ships on
+the device.
+
+If a future dependency drags in a legacy support-library artifact, AGP names it
+in the error. Prefer replacing that dependency; enable Jetifier only if there is
+genuinely no AndroidX-native alternative, and record the reason in
+`gradle.properties`.
+
+### 4.4 The Kotlin "loaded multiple times" warning is expected
+
+```
+The Kotlin Gradle plugin was loaded multiple times in different subprojects,
+which is not supported and may break the build.
+The Kotlin plugin was loaded in the following projects: ':app', ':gateway-core'
+```
+
+**This is accurate, not spurious — the plugin really is loaded twice** — and it
+is benign in this project. Why:
+
+- Gradle keys a plugin classloader on the *whole* resolved classpath of a
+  project's `plugins { }` block, not on individual plugin coordinates.
+- `:gateway-core` requests `{kotlin.jvm}`. `:app` requests
+  `{com.android.application, kotlin.android, ksp, kotlin.plugin.serialization}`.
+  Different classpaths, so the Kotlin Gradle Plugin is loaded into two
+  classloaders.
+- Reproduced both ways: two subprojects requesting the *same* plugin set at the
+  same version produce **no** warning; two requesting *different* sets at the
+  same version produce it.
+
+The failure mode the warning guards against is **version skew** — two
+incompatible KGP instances in one build. That cannot happen here: both are
+`2.1.0`, from the same artifact, pinned in one place in `libs.versions.toml`.
+The cost is a second classloader: some memory and configuration time, nothing
+more.
+
+**Do not "fix" it by moving plugin declarations to the root project.** The
+warning's own advice is exactly what caused the resolution failure in §4.2.
+
+If the warning ever needs to go — it is cosmetic, so this is optional — the
+correct form is narrow: declare **only the Kotlin plugins** at the root with
+`apply false`, and drop the version from the subprojects' requests. AGP must
+still be declared only in `:app`, or the whole build starts demanding Google's
+Maven and `:gateway-core:test` stops working on a machine with no Android
+toolchain. That variant was tested and does silence the warning; it is left
+unapplied because a cosmetic warning is not worth re-touching plugin resolution
+during build bring-up.
 
 ---
 

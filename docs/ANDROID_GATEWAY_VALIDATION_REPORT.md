@@ -4,10 +4,11 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.4 |
+| **Document version** | 1.5 |
 | **Validation performed** | 2026-08-23 |
 | **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
 | **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
+| **Change in 1.5** | §2.8 AndroidX opt-in added (Jetifier deliberately not enabled); §2.9 the Kotlin double-load warning investigated and documented as benign |
 | **Change in 1.4** | §2.7 — root-declared Kotlin JVM plugin identified as the cause of the `kotlin.android` resolution failure on the owner's machine; root plugins block removed |
 | **Change in 1.3** | V-BUILD re-investigated (§2.6, §2.8): still blocked, `maven.google.com` now reachable but redirect-only; Maven Central and Ubuntu SDK ruled out; static pre-build audit clean; prerequisites documented separately |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
@@ -320,7 +321,59 @@ toolchain.
 **V-BUILD remains open.** This removes one blocker on the owner's machine; it
 does not produce an APK, and no APK has been produced anywhere.
 
-### 2.8 Static pre-build audit
+### 2.8 AndroidX opt-in missing
+
+With plugin resolution fixed, the Windows build reached the Android module and
+stopped at `:app:dataBindingMergeDependencyArtifactsDebug`:
+
+```
+Configuration :app:debugRuntimeClasspath contains AndroidX dependencies,
+but the android.useAndroidX property is not enabled.
+```
+
+`android-gateway/gradle.properties` held four lines — JVM args, parallel,
+caching, Kotlin code style — and **no `android.*` property at all**. There was
+no conflicting or partial AndroidX configuration to reconcile: the file simply
+predates the Android module ever being configured by AGP, and AndroidX is
+opt-in.
+
+Fixed by adding `android.useAndroidX=true`. **Jetifier was not enabled**: it
+rewrites legacy `com.android.support:*` artifacts, and this dependency graph is
+AndroidX-native (`androidx.*` plus `com.google.android.material`, itself
+AndroidX). Turning it on would add a bytecode-rewriting pass over every
+dependency for no benefit, and would insert a transformation between the
+audited source of a library and what ships on the device. If a legacy artifact
+ever appears, AGP names it and the decision can be revisited — recorded in
+`gradle.properties`, not assumed.
+
+### 2.9 The Kotlin "loaded multiple times" warning
+
+The same build warns that the Kotlin Gradle Plugin is loaded in both `:app` and
+`:gateway-core`. **The warning is accurate — it really is loaded twice — and it
+is benign here.**
+
+Gradle keys a plugin classloader on a project's whole resolved plugin
+classpath. `:gateway-core` requests `{kotlin.jvm}`; `:app` requests
+`{com.android.application, kotlin.android, ksp, kotlin.plugin.serialization}`.
+Different classpaths, two classloaders. Reproduced both ways in a scratch
+build: identical plugin sets at the same version produce **no** warning;
+different sets at the same version produce it verbatim.
+
+What the warning guards against is **version skew** — two incompatible KGP
+instances in one build. That cannot occur here: both are `2.1.0`, from the same
+artifact, pinned once in `libs.versions.toml`. The cost is a second
+classloader — memory and configuration time.
+
+Its suggested remedy (move the plugin to the root project) is precisely what
+caused the resolution failure in §2.7, so it is **not** followed. A narrower
+variant — root declaring only the Kotlin plugins with `apply false`, versions
+dropped from the subprojects, AGP still only in `:app` — was tested and does
+silence it. Left unapplied: a cosmetic warning does not justify re-touching
+plugin resolution during build bring-up. Documented in
+[`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md)
+§4.4.
+
+### 2.10 Static pre-build audit
 
 Since the module cannot be compiled here, the mechanically checkable parts were
 audited instead — view-binding fields against layout ids, manifest components
