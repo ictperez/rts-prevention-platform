@@ -135,7 +135,7 @@ git clone <repo>
 cd rts-prevention-platform/android-gateway
 
 # Core logic + full test suite. Works with NO Android SDK.
-./gradlew :gateway-core:test        # 96 tests
+./gradlew :gateway-core:test        # 113 tests
 ```
 
 To build the APK, point Gradle at an SDK:
@@ -409,7 +409,7 @@ review, never a silently truncated fragment.
 
 ```bash
 cd android-gateway
-./gradlew :gateway-core:test                 # 96 tests, no Android SDK needed
+./gradlew :gateway-core:test                 # 113 tests, no Android SDK needed
 ./gradlew :gateway-core:test --tests '*AckLoss*'  # the critical suite alone
 ```
 
@@ -425,6 +425,7 @@ HTML report: `gateway-core/build/reports/tests/test/index.html`
 | `RecoveryTest` | 8 | Offline/reconnect, restart, local database loss |
 | `BoundaryAndSecurityTest` | 13 | Order/customer field rejection, id forgery, redaction |
 | `HealthAndHeartbeatTest` | 12 | Permission detection, restricted settings, SIM change, heartbeat |
+| `CarrierMetadataTest` | 17 | Carrier attribution: available (Globe/DITO-style), unavailable, missing SIM, malformed values, MSISDN rejection, backward compatibility, and that the send path cannot see it |
 | `InboundNormalizationTest` | 7 | Capture, verbatim body, multipart, no on-device classification |
 | `PacingTest` | 5 | Interval, segment counting, rolling window, backoff |
 | **Total** | **96** | |
@@ -493,13 +494,17 @@ The controls:
 4. **Throughput is bounded** by the Android outgoing-SMS guard and by carrier
    fair use, neither of which is verified.
 5. **Prepaid balance is not readable** programmatically; the heartbeat reports
-   it as unavailable, which is a normal state.
+   it as unavailable, which is a normal state. The **carrier**, by contrast, is
+   readable without any extra permission and *is* reported
+   (`sim_operator_name` / `sim_operator_numeric`, contract §7.1) — diagnostic
+   attribution only, never a routing input, and `null` whenever the value is
+   unreadable or malformed.
 6. **FCM is not implemented.** Pull is the only path, which is correct but
    means latency is bounded by the poll interval.
 7. **The `app` module has never been compiled anywhere.** Both
    `maven.google.com` (AGP, AndroidX) and `dl.google.com` (SDK) return HTTP 403
    from the development environment's egress proxy. The core module builds and
-   its 96 tests pass; the Android layer is unverified by build. Tracked as
+   its 113 tests pass; the Android layer is unverified by build. Tracked as
    **V-BUILD**, which blocks every device test.
 8. **The SIM discriminator is coarse.** It uses operator/name/country rather
    than ICCID, to avoid requesting `READ_PHONE_STATE`. It will not detect a

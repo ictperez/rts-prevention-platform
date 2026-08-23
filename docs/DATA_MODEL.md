@@ -377,6 +377,8 @@ The owner-operated Android devices that carry the MVP transport.
 | `battery_level`, `battery_charging` | number/bool | |
 | `network_type`, `signal_level` | text/number | |
 | `prepaid_balance`, `prepaid_balance_available` | text/bool | Null balance is **not** an error |
+| `sim_operator_name` | text | Carrier as the SIM reports it, e.g. `Globe Telecom`. **Diagnostic only** — never a routing input. Null when unreadable or malformed |
+| `sim_operator_numeric` | text | MCC+MNC, 5–6 digits, e.g. `51502`. Stored as **text** so a leading zero survives. Null when unreadable or malformed |
 | `queue_depth`, `queue_oldest_age_seconds` | number | |
 | `permissions_ok` | bool | SMS send/receive, restricted-settings unlock, battery exemption |
 | `activated_by`, `activated_at` | text | **An operator activates; never automatic** |
@@ -388,6 +390,17 @@ The owner-operated Android devices that carry the MVP transport.
 > cannot reliably read its own number (**NEEDS VERIFICATION** V10), so the
 > authoritative sender identity is what an operator recorded and confirmed by a
 > test SMS.
+
+> **`sim_operator_*` is attribution, not identity.** It names the *network*, so
+> a health record — and any physical test result taken alongside it — can be
+> tied to the carrier it came from. Stage-1 validation runs on a Globe or DITO
+> SIM and stage 2 on the SMART SIM; a result from one closes nothing scoped to
+> the other, and this column is what stops the two being confused later.
+>
+> It carries no subscriber identity: a value containing a long digit run is
+> rejected at the device rather than reported, precisely so an MSISDN cannot
+> arrive here by accident. Null is normal and is not an error state. Nothing in
+> routing, pacing or channel selection reads it (`CLAUDE.md` §12.4).
 
 ### 4.16b `GatewayEvents` 🟡 A — *new*
 

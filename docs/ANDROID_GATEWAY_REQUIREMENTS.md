@@ -212,6 +212,15 @@ Full model: [`SMS_GATEWAY_SECURITY_MODEL.md`](SMS_GATEWAY_SECURITY_MODEL.md).
 | AG-13.3 | **Stop sending on detecting a SIM change** until the cloud re-activates the device | MUST |
 | AG-13.4 | Report the device's own MSISDN where readable, as **advisory only** | SHOULD — **NEEDS VERIFICATION** (V10) |
 | AG-13.5 | Report device fingerprint and app version in every heartbeat | MUST |
+| AG-13.6 | Report the SIM's carrier (`sim_operator_name`, `sim_operator_numeric`) in every heartbeat as **diagnostic metadata only** — never a routing, pacing or failover input; `null`/UNKNOWN when unreadable or malformed; **no MSISDN, and no additional permission** | MUST |
+
+> **AG-13.6 exists for evidence integrity, not for operations.** Physical
+> validation runs on a non-SMART SIM first (Globe or DITO) and on the SMART SIM
+> second; a result from one network closes nothing scoped to the other. Having
+> the device state which network it was on turns carrier attribution from
+> something a tester remembers into something the record contains. It grants
+> the platform no new capability: the router still has no input representing
+> carrier state.
 
 > **AG-13.3 is deliberately aggressive.** A changed SIM means the number
 > customers see has changed — replies would go to a stranger, and sticky routing

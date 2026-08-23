@@ -158,6 +158,7 @@ reduced assurance — and that reduction must be recorded, not assumed away.
 | Reported in every heartbeat | Mismatch detected within one interval |
 | **Mismatch → automatic suspension** | No sending until an operator re-activates |
 | MSISDN | Registry value is authoritative; device-reported is advisory (V10) |
+| Carrier attribution | `sim_operator_name` / `sim_operator_numeric` in every heartbeat — **network identity, never subscriber identity**. Sanitized and length-bounded at the device; a name containing a digit run of 7+ is rejected rather than reported, so an MSISDN cannot arrive by this route. Needs no additional permission. Diagnostic only (contract §7.1) |
 | RA 11934 registration | Every SIM registered to the business, recorded in `CommunicationChannels.sim_registration_status` |
 
 **No auto-recovery from a SIM change.** A changed SIM means customers now see a

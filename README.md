@@ -126,7 +126,7 @@ no Pancake or J&T integration, no AI, no order or customer records. See
 ```
 android-gateway/
 ├── gateway-core/   Pure Kotlin/JVM. Dedup, expiry, retry, pacing, boundary
-│                   guard. 96 unit tests; no Android SDK required.
+│                   guard. 113 unit tests; no Android SDK required.
 └── app/            Android adapters: Room, SmsManager, WorkManager, OkHttp,
                     Keystore, one dataSync foreground service, diagnostic UI.
 ```

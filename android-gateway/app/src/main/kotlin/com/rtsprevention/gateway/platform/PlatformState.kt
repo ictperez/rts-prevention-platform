@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.rtsprevention.gateway.core.contract.DeviceState
 import com.rtsprevention.gateway.core.contract.NetworkType
 import com.rtsprevention.gateway.core.contract.PermissionState
+import com.rtsprevention.gateway.core.platform.CarrierMetadata
 
 /**
  * Reads live device state for the heartbeat and the diagnostic screen.
@@ -60,7 +61,25 @@ class PlatformState(private val context: Context) {
             batteryCharging = isCharging(),
             storageAvailableMb = context.filesDir.usableSpace / (1024 * 1024),
             prepaidBalance = null,
-            prepaidBalanceAvailable = false // V9 unresolved; null is expected, not an error
+            prepaidBalanceAvailable = false, // V9 unresolved; null is expected, not an error
+            carrier = carrierMetadata()
+        )
+    }
+
+    /**
+     * Carrier attribution for the heartbeat — diagnostic metadata only.
+     *
+     * Reads the two values Android exposes without `READ_PHONE_STATE` and hands
+     * them straight to the pure normalizer, which decides what is reportable.
+     * No MSISDN is read here or anywhere else in this class.
+     */
+    fun carrierMetadata(): CarrierMetadata {
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+            ?: return CarrierMetadata.UNKNOWN
+        return CarrierMetadata.of(
+            rawName = telephony.simOperatorName,
+            rawNumeric = telephony.simOperator,
+            simReady = telephony.simState == TelephonyManager.SIM_STATE_READY
         )
     }
 
@@ -115,15 +134,20 @@ class PlatformState(private val context: Context) {
     // authoritative and is shown masked.
     // ------------------------------------------------------------------
 
-    /** Carrier as the SIM reports it, e.g. `Globe Telecom (51502)`. */
+    /**
+     * Carrier as the SIM reports it, e.g. `Globe Telecom (51502)`.
+     *
+     * Shows exactly what the heartbeat reports — the same normalized values, so
+     * the screenshot a tester files and the record the cloud holds cannot
+     * disagree. Country is appended for the operator's benefit only and is not
+     * part of the contract.
+     */
     fun carrierLabel(): String {
+        val carrier = carrierMetadata()
+        if (carrier.isUnknown) return CarrierMetadata.UNKNOWN_LABEL
         val telephony = context.getSystemService(TelephonyManager::class.java)
-            ?: return "unknown (no telephony service)"
-        if (telephony.simState != TelephonyManager.SIM_STATE_READY) return "no SIM ready"
-        val name = telephony.simOperatorName.orEmpty().ifBlank { "unnamed" }
-        val numeric = telephony.simOperator.orEmpty().ifBlank { "—" }
-        val country = telephony.simCountryIso.orEmpty().uppercase().ifBlank { "—" }
-        return "$name ($numeric, $country)"
+        val country = telephony?.simCountryIso.orEmpty().uppercase()
+        return if (country.isBlank()) carrier.describe() else "${carrier.describe()} · $country"
     }
 
     /** Handset make, model and build id. */

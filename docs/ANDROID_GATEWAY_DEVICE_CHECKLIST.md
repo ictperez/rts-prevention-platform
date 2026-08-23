@@ -83,7 +83,7 @@ record. Register closures cite the Run ID.
 | E–G | Permissions, notification, battery | **Closes** |
 | H | Connectivity | **Closes** |
 | I | SIM detection | **Closes** the detection logic. Re-run once on the SMART SIM |
-| J–M | Enrolment, keystore, auth, heartbeat | **Closes** — cloud protocol, no carrier involvement |
+| J–M, M2 | Enrolment, keystore, auth, heartbeat, carrier attribution | **Closes** — cloud protocol. M reads the carrier the SIM reports; on a Globe or DITO SIM it must say Globe or DITO, and the run record must agree |
 | N, N2, N3 | Outbound, multipart, expiry | **Closes** our send path. Segment counts and acceptance on SMART are **stage 2** |
 | O, O2 | Inbound, multipart reassembly *(V11)* | **Closes** — Android reassembly. Note the *sending* handset's network |
 | **P** | **Delivery reports *(V1, V2)*** | **STAGE 2.** Whether the receiver fires and statuses settle correctly **closes the software half**. Whether the carrier emits reports at all is indicative only — **V1 stays open** |
@@ -251,9 +251,22 @@ stage 1.** What stays open is what SMART does with the traffic.
 | | |
 | --- | --- |
 | **Setup** | Device `ACTIVE` after operator activation |
-| **Action** | Watch heartbeats for 10 minutes |
+| **Action** | Watch heartbeats for 10 minutes. Read `state.sim_operator_name` and `state.sim_operator_numeric` in the payload |
 | **Expected** | Heartbeats at the configured interval. Payload carries SIM state, permissions, queue depth, counters. `prepaid_balance: null` and `prepaid_balance_available: false` are **normal** |
 | **Evidence** | Three consecutive heartbeat payloads |
+| **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
+| **Actual** | |
+| **Pass / Fail** | |
+| **Carrier attribution** | The reported carrier must match the SIM actually inserted, and must match the run record. **A mismatch invalidates the run's attribution** — stop and find out which is wrong before recording any result. `null` on both fields is a valid reading (the SIM exposes no operator) and is not a failure; record it as read |
+
+### M2. Carrier reported after a SIM change
+
+| | |
+| --- | --- |
+| **Setup** | Device operating, carrier fields populated |
+| **Action** | Power off, remove the SIM, power on. Read the next heartbeat. Then reinsert and read again |
+| **Expected** | With no SIM: both fields `null` (**not** the stale previous carrier). With the SIM back: the correct carrier returns. Sending stays halted per AG-13.3 until an operator re-activates — **the carrier fields must not affect that in either direction** |
+| **Evidence** | Heartbeat payloads at each step |
 | **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
 | **Actual** | |
 | **Pass / Fail** | |
@@ -512,7 +525,7 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Run ID** | |
 | **Stage** | ☐ Stage 1 (non-SMART) ☐ Stage 2 (SMART SIM) |
 | **Carrier / device / Android / SIM config / date** | |
-| Tests passed | ___ / 33 |
+| Tests passed | ___ / 34 |
 | Tests failed | |
 | Blockers found | |
 | Verification items closed *(carrier-independent only, if stage 1)* | |

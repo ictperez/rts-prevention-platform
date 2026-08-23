@@ -4,12 +4,13 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
+| **Document version** | 1.2 |
 | **Validation performed** | 2026-08-23 |
-| **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) and FIX-C5 (carrier field in the heartbeat — not applied) |
+| **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
+| **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
 | **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
-| **Automated tests** | **96 tests, 0 failures** (`:gateway-core:test`) |
+| **Automated tests** | **113 tests, 0 failures** (`:gateway-core:test`) |
 | **Verdict** | **Core logic validated. Android layer unverified by build. Not ready for a physical device until §2 is resolved elsewhere.** |
 
 ---
@@ -313,6 +314,7 @@ arrived.
 | **F-5** | Pacing window rehydrated from persisted send history at startup | `SendCoordinator.kt`, `MessageStore.kt`, `GatewayDatabase.kt` | 2 |
 | **F-6** | Re-enrolment refused on an already-enrolled device | `SyncCoordinator.kt` | — (Android layer) |
 | **F-7** | Unknown cloud commands pass through to be logged rather than dropped in the codec | `JsonCodec.kt` | 1 (existing) |
+| **F-9** | `sim_operator_name` and `sim_operator_numeric` reported in the heartbeat — carrier attribution as diagnostic metadata (FIX-C5, approved 2026-08-23). Pure normalizer in core; Android reads the two values that need no `READ_PHONE_STATE` | `CarrierMetadata.kt` *(new)*, `Dtos.kt`, `JsonCodec.kt`, `PlatformState.kt` | **17** |
 | **F-8** | Diagnostic screen shows a **Test environment** block — carrier (as the SIM reports it), handset make/model/build, Android release + API + patch level, and SIM configuration — so one screenshot is the environment stamp a physical test result needs | `PlatformState.kt`, `DiagnosticActivity.kt`, `activity_diagnostic.xml` | — (Android layer, **uncompiled**) |
 
 > **F-8 is unverified code.** Like the rest of `app/`, it has never been
@@ -335,7 +337,11 @@ arrived.
 | **FIX-C2** | Self-test endpoint (`POST /v1/gateway/self-test`) is never called | Requires deciding what constitutes a self-test pass. Currently the operator performs it manually per the checklist |
 | **FIX-C3** | `offline_duration_seconds` and `signal_strength_level` are stubs | Needs a connectivity-history and a signal listener; both are additive, neither is a safety issue |
 | **FIX-C4** | Heartbeat on significant state change (AG-8.2) is not implemented | Only periodic heartbeats exist. Detection latency for a revoked permission is therefore up to one heartbeat interval |
-| **FIX-C5** | The heartbeat does not report the carrier. `DeviceState` carries `sim_identity_hash` but no operator name or MCC/MNC, so the cloud cannot attribute a result to a network on its own | Additive contract change (§7 of the API contract), and therefore the owner's call — the same reasoning as FIX-C1. **Recommended:** add `sim_operator_name` and `sim_operator_numeric` to `DeviceState`. They are transport metadata, not customer data, and they would make carrier attribution automatic instead of dependent on a human filling in a table correctly. Until then, carrier attribution is manual, via the diagnostic screen (F-8) and the run log |
+
+> **FIX-C5 was approved by the owner on 2026-08-23 and is applied** as F-9
+> above. The contract change is additive and stays within `/v1/`: see
+> [`SMS_GATEWAY_API_CONTRACT.md`](SMS_GATEWAY_API_CONTRACT.md) §7.1, including
+> its backward-compatibility table for gateways that predate the field.
 
 ---
 
@@ -353,11 +359,12 @@ arrived.
 | `AuthAndRegistrationTest` | 12 | pass |
 | `HealthAndHeartbeatTest` | 12 | pass |
 | `DeliveryStatusTest` | 11 | pass |
-| **`FailClosedTest`** *(new)* | **10** | **pass** |
+| **`FailClosedTest`** | **10** | **pass** |
+| **`CarrierMetadataTest`** *(new — FIX-C5)* | **17** | **pass** |
 | `RecoveryTest` | 8 | pass |
 | `InboundNormalizationTest` | 7 | pass |
 | `PacingTest` | 5 | pass |
-| **Total** | **96** | **0 failures** |
+| **Total** | **113** | **0 failures** |
 
 **Android module tests (`:app:testDebugUnitTest`, `:app:connectedAndroidTest`)
 could not be run** — the module does not build here (§2).
@@ -392,7 +399,7 @@ could not be run** — the module does not build here (§2).
 
 ## 8. Verdict and next step
 
-**Core transport logic: validated.** 96 tests, 0 failures, including ten new
+**Core transport logic: validated.** 113 tests, 0 failures, including ten new
 fail-closed tests covering gaps this audit found.
 
 **Android layer: unverified by build**, and cannot be verified here. This is an

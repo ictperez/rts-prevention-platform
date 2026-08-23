@@ -5,8 +5,9 @@ came from
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
+| **Change in 1.1** | The heartbeat now reports the carrier (contract §7.1); run records cross-check it against the SIM actually inserted |
 | **Runs recorded** | **0** |
 | **Purpose** | Every physical observation of the Android gateway is stamped with its carrier, handset, Android build, SIM configuration and date, under a Run ID that verification items cite when they close |
 
@@ -47,6 +48,21 @@ Two things depend on it:
 > [`SMART_VERIFICATION_CHECKLIST.md`](SMART_VERIFICATION_CHECKLIST.md) for the
 > items that only a SMART SIM or a written SMART answer can settle.
 
+### The device reports its own carrier
+
+Since contract §7.1, every heartbeat carries `sim_operator_name` and
+`sim_operator_numeric`. **Cross-check them against the carrier written in the
+run record.** If the two disagree, the run's attribution is wrong — stop and
+resolve it before filing any result, rather than trusting the form.
+
+Both fields `null` is a valid reading (the SIM exposes no operator name, or no
+SIM is ready); it is not a failure and does not invalidate a run. It does mean
+the carrier is recorded by the tester alone for that run, so state it
+explicitly.
+
+The device fields are diagnostic only. They do not steer routing, pacing or
+failover, and nothing in this log's process should treat them as if they did.
+
 ### Run ID format
 
 `RUN-YYYY-MM-DD-x` — the date the run started, plus a letter for runs on the
@@ -86,6 +102,8 @@ entry; blank is not.
 | Other SIM present | none / carrier + slot |
 | APK version & build | |
 | Cloud environment | |
+| Carrier reported by the device | `sim_operator_name` / `sim_operator_numeric` from a heartbeat |
+| Reported carrier matches the SIM inserted | yes / no / both null (not readable) |
 | `SMS_ALLOW_SEND` state | closed / open for staff numbers only |
 | Staff test handsets | role labels + their carriers |
 | Test date(s) | |

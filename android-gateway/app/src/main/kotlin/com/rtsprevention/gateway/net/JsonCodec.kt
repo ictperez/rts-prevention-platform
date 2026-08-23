@@ -236,6 +236,18 @@ class JsonCodec {
             // Null balance is normal and is reported as such (V9 unresolved).
             put("prepaid_balance", h.state.prepaidBalance?.let { JsonPrimitive(it) } ?: JsonNull)
             put("prepaid_balance_available", h.state.prepaidBalanceAvailable)
+            // Carrier attribution (contract §7.1) — diagnostic only, never a
+            // routing input. Emitted explicitly as null when unknown so the
+            // cloud can tell "device reported nothing readable" apart from an
+            // older gateway that does not send the fields at all.
+            put(
+                "sim_operator_name",
+                h.state.carrier.operatorName?.let { JsonPrimitive(it) } ?: JsonNull
+            )
+            put(
+                "sim_operator_numeric",
+                h.state.carrier.operatorNumeric?.let { JsonPrimitive(it) } ?: JsonNull
+            )
         }
         putJsonObject("permissions") {
             put("sms_send", h.permissions.smsSend)

@@ -1,5 +1,7 @@
 package com.rtsprevention.gateway.core.contract
 
+import com.rtsprevention.gateway.core.platform.CarrierMetadata
+
 /**
  * Wire types for `docs/SMS_GATEWAY_API_CONTRACT.md`.
  *
@@ -95,7 +97,20 @@ data class DeviceState(
     val storageAvailableMb: Long?,
     /** Null is normal — see V9. Not an error state. */
     val prepaidBalance: String? = null,
-    val prepaidBalanceAvailable: Boolean = false
+    val prepaidBalanceAvailable: Boolean = false,
+    /**
+     * Carrier the SIM is attached to — **diagnostic metadata only**.
+     *
+     * Present so a physical test result can be attributed to the network it
+     * was observed on (contract §7.1). Never an input to routing, channel
+     * selection, pacing or retry: see [CarrierMetadata].
+     *
+     * [CarrierMetadata.UNKNOWN] (both fields null) is a normal value, not an
+     * error — no SIM, an unreadable operator, or a malformed one all report it.
+     * Older gateways omit both JSON fields entirely; the cloud treats absent
+     * exactly as null.
+     */
+    val carrier: CarrierMetadata = CarrierMetadata.UNKNOWN
 )
 
 data class PermissionState(

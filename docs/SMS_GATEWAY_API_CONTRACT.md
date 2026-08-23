@@ -4,7 +4,8 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
+| **Change in 1.1** | §7.1 adds `sim_operator_name` and `sim_operator_numeric` to the heartbeat device state — additive, non-breaking, diagnostic only (approved 2026-08-23) |
 | **Last updated** | 2026-08-22 |
 | **Status** | Contract design. No implementation. No device connected. |
 | **Authority** | Subordinate to [`CLAUDE.md`](../CLAUDE.md). Parent: [`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md) |
@@ -351,7 +352,9 @@ the cloud by `message_id` (AG-4.4).
     "battery_charging": true,
     "storage_available_mb": 4096,
     "prepaid_balance": null,
-    "prepaid_balance_available": false
+    "prepaid_balance_available": false,
+    "sim_operator_name": "Globe Telecom",
+    "sim_operator_numeric": "51502"
   },
   "permissions": {
     "sms_send": true,
@@ -399,6 +402,74 @@ the cloud by `message_id` (AG-4.4).
 
 `prepaid_balance_available: false` is the expected MVP value until V9 is
 resolved; a null balance is **not** an error state.
+
+### 7.1 Carrier attribution — `sim_operator_name`, `sim_operator_numeric`
+
+Two **diagnostic-only** fields naming the network the gateway SIM is attached
+to, so a health record and any physical test result taken alongside it can be
+attributed to the carrier it actually came from.
+
+| Field | Type | Contract |
+| --- | --- | --- |
+| `sim_operator_name` | `string \| null` | Operator name as the SIM reports it, e.g. `Globe Telecom`. Sanitized and length-bounded (≤ 40 chars). `null` when unreadable, blank, or malformed |
+| `sim_operator_numeric` | `string \| null` | MCC+MNC, exactly 5 or 6 ASCII digits, e.g. `51502`. `null` when unreadable or malformed |
+
+**Why the contract carries this at all.** Physical validation runs in two
+stages — stage 1 on any Philippine SIM (Globe or DITO), stage 2 on the SMART
+SIM — and a result on one network closes nothing scoped to another. Leaving
+carrier attribution to a human filling in a form is the weak point: the failure
+mode is a Globe observation later read as a SMART one, which corrupts the
+evidence base quietly and irreversibly. Recording it in the health record makes
+attribution a fact rather than a recollection.
+
+#### Rules
+
+1. **Diagnostic metadata only.** Neither field may influence routing, channel
+   selection, pacing, retry, or any other decision on the device or in the
+   cloud. The router selects on brand, purpose, health and headroom and has no
+   input representing carrier state (`CLAUDE.md` §12.4); that is the structural
+   guarantee that the platform never moves traffic between networks to evade a
+   carrier control, and these fields do not weaken it. They are written to the
+   device health record and read by people.
+2. **No MSISDN.** A carrier label is a network identity, never a subscriber
+   identity. The device rejects any operator name containing a digit run of 7
+   or more — a "carrier name" that looks like a phone number is malformed input
+   and possibly a subscriber number, and the safe response is to report
+   nothing. The device's own number stays governed by AG-13.4 and V10, reported
+   separately and advisory only.
+3. **No new permission.** Both values are readable without `READ_PHONE_STATE`,
+   which this MVP does not request. Richer carrier data is not a sufficient
+   reason to widen device access.
+4. **UNKNOWN, never a guess.** No SIM ready, a blank or control-only name, a
+   name over the length bound, or a numeric that is not 5–6 digits all report
+   `null`. Values are **rejected, not repaired**: an over-long name is not
+   truncated, because a truncated string is a fabricated carrier name.
+5. **The two fields are independent.** A readable name with a malformed numeric
+   reports the name and a `null` numeric. Partial knowledge is knowledge;
+   invented knowledge is not.
+6. **`null` is a normal value, not a fault.** It must not degrade device health,
+   raise an alert, or block sending.
+
+#### Backward compatibility
+
+Per contract rule 11.8 (*unknown fields are ignored*), this is an **additive,
+non-breaking** change and stays within `/v1/`:
+
+| Gateway version | Sends | Cloud behaviour |
+| --- | --- | --- |
+| Before this change | Neither key | Treat both as `null` — identical to a device that reports them as unreadable |
+| After this change, value readable | Both keys with values | Record as reported |
+| After this change, value unreadable | Both keys, explicitly `null` | Record as unknown |
+
+A device that omits the keys and one that sends `null` are **not**
+distinguishable by the cloud, and deliberately so: both mean "no carrier
+attribution available", and the cloud needs no special case for either. The
+device always emits both keys explicitly so that the absent case only ever
+arises from an older gateway.
+
+Cloud-side, both fields are untrusted device-reported input (rule 11.6):
+schema-validated, length-bounded, and never interpolated into a message,
+a query, or a log line unescaped.
 
 ---
 

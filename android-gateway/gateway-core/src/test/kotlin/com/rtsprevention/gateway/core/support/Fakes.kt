@@ -1,6 +1,7 @@
 package com.rtsprevention.gateway.core.support
 
 import com.rtsprevention.gateway.core.contract.*
+import com.rtsprevention.gateway.core.platform.CarrierMetadata
 import com.rtsprevention.gateway.core.inbound.InboundSpool
 import com.rtsprevention.gateway.core.outbound.MessageStore
 import com.rtsprevention.gateway.core.outbound.OutboxEntry
@@ -158,7 +159,8 @@ object Fixtures {
         simMatches: Boolean = true,
         connected: Boolean = true,
         battery: Int = 100,
-        charging: Boolean = true
+        charging: Boolean = true,
+        carrier: CarrierMetadata = CarrierMetadata.UNKNOWN
     ) = DeviceState(
         simPresent = simPresent,
         simIdentityHash = "sha256-fake",
@@ -170,7 +172,8 @@ object Fixtures {
         batteryCharging = charging,
         storageAvailableMb = 4096,
         prepaidBalance = null,
-        prepaidBalanceAvailable = false
+        prepaidBalanceAvailable = false,
+        carrier = carrier
     )
 
     fun permissions(

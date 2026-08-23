@@ -71,6 +71,14 @@ carry, at minimum:
 The Run ID is the citation an item's closure points at. **An item closed without
 a Run ID is not closed.**
 
+Since contract §7.1 the device reports the carrier itself
+(`sim_operator_name`, `sim_operator_numeric` in every heartbeat), so the
+recorded carrier can be cross-checked against what the SIM actually says
+instead of resting on the tester's memory. A disagreement between the two
+invalidates the run's attribution until it is resolved. Both fields `null` is a
+valid reading, not a failure — it simply means the tester's entry is the only
+record of the carrier for that run.
+
 ### Closure is scoped, not universal
 
 A pass closes an item **for the environment recorded in the run**, not for all
