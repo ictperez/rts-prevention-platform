@@ -2,34 +2,79 @@
 <!--
   TLS is mandatory everywhere, in every build variant.
 
-  There is no debug override permitting cleartext. One of the reference
-  projects ships an "insecure" variant with cleartext enabled; a build flag
-  that disables TLS is a production incident waiting for a mis-built APK, so it
-  does not exist here.
+  There is no debug override permitting cleartext, and no user-CA trust. One of
+  the reference projects ships an "insecure" variant with cleartext enabled; a
+  build flag that disables TLS is a production incident waiting for a mis-built
+  APK, so it does not exist here.
 
-  Certificate pins are configured per environment. NOTE the rotation hazard:
-  a pinned certificate that expires without a device update bricks the gateway.
-  The backup pin below is mandatory, not optional — see
-  docs/ANDROID_GATEWAY_IMPLEMENTATION.md "Certificate pin rotation".
+  ============================================================================
+  WHY THERE IS NO <pin-set> IN THIS FILE (yet)
+  ============================================================================
+
+  This file previously carried REPLACE_WITH_*_SPKI_PIN placeholders. That is
+  not a runnable state: Android base64-decodes every <pin> digest while parsing
+  this XML, before the Application object is constructed, so a placeholder
+  crashes the process at launch:
+
+      java.lang.RuntimeException: Failed to parse XML configuration from
+          network_security_config
+      Caused by: XmlConfigSource$ParserException: Invalid pin digest
+      Caused by: java.lang.IllegalArgumentException: bad base-64
+
+  The platform's XML has no way to express "pin not configured yet" - a <pin>
+  element must be valid base64 decoding to exactly 32 bytes for SHA-256. So
+  until real pins exist, the platform layer stays commented out and pinning is
+  enforced by the application layer, where "unconfigured" IS representable.
+
+  PINNING IS NOT DISABLED. It is enforced in OkHttp via CertificatePinner, from
+  cloud_pin_current / cloud_pin_backup in res/values/config.xml. See
+  CloudClient and docs/SMS_GATEWAY_SECURITY_MODEL.md.
+
+  ============================================================================
+  WHEN REAL PINS EXIST - restore the platform layer as well
+  ============================================================================
+
+  Two independent layers are better than one: this XML covers every HTTP stack
+  in the process, not only OkHttp. Uncomment the block below, replacing the
+  hostname and BOTH pins with real values.
+
+  Two pins are mandatory, never one:
+    - the current leaf/intermediate SPKI;
+    - a backup SPKI already provisioned but not yet in service.
+  A single pin is a single point of failure for the whole fleet, and a pinned
+  certificate that expires without a device update bricks the gateway. Keep the
+  expiration date ahead of the certificate's own expiry and rotate deliberately
+  - see docs/ANDROID_GATEWAY_IMPLEMENTATION.md "Certificate pin rotation".
+
+  Generate a pin from the server certificate with:
+
+    openssl s_client -servername HOST -connect HOST:443 < /dev/null \
+      | openssl x509 -pubkey -noout \
+      | openssl pkey -pubin -outform der \
+      | openssl dgst -sha256 -binary \
+      | openssl enc -base64
+
+  <domain-config cleartextTrafficPermitted="false">
+      <domain includeSubdomains="true">cloud.example.invalid</domain>
+      <pin-set expiration="2027-12-31">
+          <pin digest="SHA-256">BASE64_32_BYTE_SHA256_OF_CURRENT_SPKI</pin>
+          <pin digest="SHA-256">BASE64_32_BYTE_SHA256_OF_BACKUP_SPKI</pin>
+      </pin-set>
+  </domain-config>
+
+  Keep the values in config.xml in step with whatever is pinned here.
 -->
 <network-security-config>
+    <!--
+      Applies to every connection the app makes, in every variant:
+        - cleartext HTTP is refused outright;
+        - only the system CA store is trusted, so a user-installed CA (the
+          usual interception setup) cannot intercept gateway traffic even on a
+          device someone has configured for it.
+    -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-
-    <!--
-      Replace REPLACE_WITH_* before any deployment. Two pins are required:
-        - the current leaf/intermediate SPKI
-        - a backup SPKI that is already provisioned but not yet in service
-      Deploying with a single pin is a single point of failure for the fleet.
-    -->
-    <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="true">REPLACE_WITH_CLOUD_HOSTNAME</domain>
-        <pin-set expiration="2027-12-31">
-            <pin digest="SHA-256">REPLACE_WITH_CURRENT_SPKI_PIN</pin>
-            <pin digest="SHA-256">REPLACE_WITH_BACKUP_SPKI_PIN</pin>
-        </pin-set>
-    </domain-config>
 </network-security-config>

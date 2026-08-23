@@ -1,14 +1,52 @@
 <resources>
     <!--
+      Cloud endpoint and certificate pins.
+
       Development defaults. Replace before any deployment.
 
-      The pins are intentionally blank in the development build so a local
-      cloud with a self-signed-but-trusted certificate can be used; pinning is
-      enforced in release builds (see app/build.gradle.kts PIN_CERTIFICATES).
-      TLS validation itself is NEVER disabled in any variant.
+      ======================================================================
+      PINNING IS ENFORCED FROM THESE VALUES
+      ======================================================================
+
+      The platform-level pin-set in res/xml/network_security_config.xml is
+      commented out, because Android's XML cannot express "no pin configured
+      yet" - a placeholder there base64-decodes at parse time and crashes the
+      app before it starts. Pinning therefore runs in OkHttp
+      (CertificatePinner in CloudClient), driven by the two values below and
+      gated on BuildConfig.PIN_CERTIFICATES: off in debug, ON in release.
+
+      Consequences to be deliberate about:
+
+        - A RELEASE build with these blank ships with NO certificate pinning.
+          TLS validation still applies in full and cleartext is still refused,
+          but a certificate from any system-trusted CA would be accepted. Fill
+          both in before cutting a release, and re-enable the platform layer in
+          network_security_config.xml at the same time.
+
+        - Two pins, always: current plus an already-provisioned backup. One pin
+          is a single point of failure for the whole fleet.
+
+        - In DEBUG there is no pinning, and there is also no debug override for
+          trust: only the system CA store is trusted. A self-signed development
+          certificate will NOT work. Give the development cloud a publicly
+          trusted certificate, or tunnel to it through a host that has one.
+
+      Generate a pin from the server certificate:
+
+        openssl s_client -servername HOST -connect HOST:443 < /dev/null \
+          | openssl x509 -pubkey -noout \
+          | openssl pkey -pubin -outform der \
+          | openssl dgst -sha256 -binary \
+          | openssl enc -base64
     -->
     <string name="cloud_base_url" translatable="false">https://REPLACE_WITH_CLOUD_HOSTNAME</string>
     <string name="cloud_pinned_host" translatable="false">REPLACE_WITH_CLOUD_HOSTNAME</string>
+
+    <!--
+      Blank means "not configured". Blank is safe at launch and honest at
+      runtime; a placeholder string here would be neither, and a placeholder in
+      the platform XML is what crashed the first device build.
+    -->
     <string name="cloud_pin_current" translatable="false"></string>
     <string name="cloud_pin_backup" translatable="false"></string>
 </resources>

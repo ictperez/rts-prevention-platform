@@ -79,6 +79,7 @@ record. Register closures cite the Run ID.
 | Test | Subject | Stage-1 (non-SMART) outcome |
 | --- | --- | --- |
 | A–C | Install, Android version, APK | **Closes** — no SIM involved |
+| C2, C3 | First launch, launch after reboot *(V-LAUNCH)* | **Closes** — no SIM or network involved |
 | D | Restricted settings *(V5)* | **Closes** — Android platform behaviour |
 | E–G | Permissions, notification, battery | **Closes** |
 | H | Connectivity | **Closes** |
@@ -131,6 +132,30 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Action** | `adb install -r app/build/outputs/apk/debug/app-debug.apk` |
 | **Expected** | `Success`. App appears in the launcher |
 | **Evidence** | adb output; screenshot of the launcher icon |
+| **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
+| **Actual** | |
+| **Pass / Fail** | |
+
+### C2. First launch *(closes V-LAUNCH)*
+
+| | |
+| --- | --- |
+| **Setup** | APK installed, no permissions granted yet |
+| **Action** | Start `adb logcat` first, then launch the app from the launcher. Keep the log from process start onward |
+| **Expected** | The diagnostic screen renders. **No `FATAL EXCEPTION`.** The app is expected to report itself NOT operating (unenrolled, permissions missing) — that is a healthy first launch, not a failure |
+| **Evidence** | Logcat from process start; screenshot of the diagnostic screen |
+| **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
+| **Actual** | |
+| **Pass / Fail** | |
+| **If it crashes** | Capture the full stack and **stop**. Fix the cause — never by relaxing a security control that happens to sit in the startup path. The first run of this APK died parsing `network_security_config.xml` because the certificate pins were placeholders; the fix was to remove the unrunnable placeholder, not the pinning |
+
+### C3. Launch after reboot
+
+| | |
+| --- | --- |
+| **Action** | Reboot the device. Do **not** open the app. Wait 2 minutes, then open it |
+| **Expected** | No crash; the app reports the same state it held before the reboot |
+| **Evidence** | Logcat around boot; diagnostic screenshot |
 | **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
 | **Actual** | |
 | **Pass / Fail** | |
@@ -525,7 +550,7 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Run ID** | |
 | **Stage** | ☐ Stage 1 (non-SMART) ☐ Stage 2 (SMART SIM) |
 | **Carrier / device / Android / SIM config / date** | |
-| Tests passed | ___ / 34 |
+| Tests passed | ___ / 36 |
 | Tests failed | |
 | Blockers found | |
 | Verification items closed *(carrier-independent only, if stage 1)* | |

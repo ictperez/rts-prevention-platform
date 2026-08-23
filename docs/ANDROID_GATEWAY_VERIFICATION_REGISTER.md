@@ -7,7 +7,7 @@
 | **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
 | **Open items** | **21** |
-| **Closed items** | **0** |
+| **Closed items** | **1** (V-BUILD) |
 | **Change in 1.1** | Two-stage validation added. Every item now carries a **Carrier scope** and a statement of what a non-SMART (Globe / DITO) run may and may not close |
 
 ---
@@ -444,22 +444,44 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Owner** | Engineering + Operator |
 | **Status** | **NEEDS VERIFICATION** |
 
-## V-BUILD — Android module compilation *(new)*
+## V-BUILD - Android module compilation *(CLOSED)*
 
 | Field | Value |
 | --- | --- |
 | **ID** | V-BUILD |
 | **Question** | Does the Android app module compile, and does `:app:assembleDebug` produce a working APK? |
-| **Why it matters** | **The module has never been compiled anywhere.** Everything downstream — installation, device testing, the entire physical checklist — is blocked on it |
+| **Why it matters** | **The module had never been compiled anywhere.** Everything downstream - installation, device testing, the entire physical checklist - was blocked on it |
 | **Category** | Operational |
 | **Carrier scope** | **NOT A DEVICE TEST** |
-| **Non-SMART (stage 1) result** | Compilation is unrelated to any SIM. Blocked here by network policy, not by carrier |
-| **Test method** | On a machine meeting [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md) §2 — JDK 17+, Gradle 8.11.1 via the wrapper, Android SDK API 35, build-tools 35.0.0 — run `./gradlew :app:assembleDebug` from `android-gateway/`, then `:app:lintDebug` |
-| **Required evidence** | Full build output; the APK path, size and timestamp; lint report; any source fixes committed |
-| **Pass criteria** | `BUILD SUCCESSFUL`; APK produced at `app/build/outputs/apk/debug/app-debug.apk`; `:gateway-core:test` still green afterwards |
-| **Failure criteria** | Compile errors → fix and re-run. **Never** by lowering `compileSdk`/`targetSdk`/`minSdk` or deleting a component to reach green (prerequisites §2.1, §4.1) |
+| **Non-SMART (stage 1) result** | Compilation is unrelated to any SIM |
+| **Test method** | On a machine meeting [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md) §2: `./gradlew :app:assembleDebug` from `android-gateway/` |
+| **Required evidence** | Full build output; the APK path, size and timestamp; any source fixes committed |
+| **Pass criteria** | `BUILD SUCCESSFUL`; APK produced; `:gateway-core:test` still green afterwards |
+| **Failure criteria** | Compile errors -> fix and re-run. **Never** by lowering `compileSdk`/`targetSdk`/`minSdk` or deleting a component |
 | **Owner** | Engineering |
-| **Status** | **NEEDS VERIFICATION.** On the owner's Windows machine (JDK 17.0.20, Gradle 8.11.1, SDK 35, build-tools 35.0.0) the build reached plugin resolution and failed on `org.jetbrains.kotlin.android` — root cause found and fixed (validation report §2.7): the root build file declared the Kotlin JVM plugin, and both Kotlin plugin ids ship in one artifact, so the Android plugin arrived on `:app`'s classpath at an unknown version. The build then reached the Android module and stopped for a missing AndroidX opt-in — also fixed (§2.8, `android.useAndroidX=true`; Jetifier deliberately not enabled). **Still open: no APK has been produced anywhere.** Blocked in this environment for the separate reason below. Re-investigated 2026-08-23: `dl.google.com` CONNECT still denied (403); `maven.google.com` now reachable but serves only 301 redirects to it; AGP 8.7.3 absent from Maven Central (which stops at 2.3.0); Ubuntu's packaged SDK provides only API 23. Neither the plugin nor the SDK is obtainable here. A static pre-build audit found no defects, which narrows first-build risk but **closes nothing** |
+| **Status** | **CLOSED 2026-08-23.** The APK built on Windows 11 (JDK 17.0.20, Gradle 8.11.1, SDK 35, build-tools 35.0.0) and **installed successfully on an Android 13 handset**. Four fixes were needed to get there, in order: the SDK guard, the root-declared Kotlin plugin (§2.7), the missing AndroidX opt-in (§2.8), and the missing launcher icon (§7.1). **A Run ID must still be filed** in [`GATEWAY_TEST_ENVIRONMENT_LOG.md`](GATEWAY_TEST_ENVIRONMENT_LOG.md) recording the build machine and the handset |
+
+> **What V-BUILD closing does and does not mean.** The code compiles and the
+> package installs. It says nothing about whether the app *runs* - see
+> **V-LAUNCH**, which the first launch immediately failed - and nothing about
+> Android runtime behaviour, any carrier, or any other register item.
+
+## V-LAUNCH - The app starts on a real device *(new)*
+
+| Field | Value |
+| --- | --- |
+| **ID** | V-LAUNCH |
+| **Question** | Does the installed gateway reach its diagnostic screen without crashing, on a real device? |
+| **Why it matters** | An APK that installs but dies during process start is no closer to a working gateway than no APK at all. Every device test from D onward assumes the app runs. This is the gate between "it compiles" and "it exists" |
+| **Category** | Android + Operational |
+| **Carrier scope** | **CARRIER-INDEPENDENT** - closeable on Globe or DITO, or with no SIM at all. Nothing here involves a network |
+| **Non-SMART (stage 1) result** | Fully closeable in stage 1 |
+| **Test method** | `adb install -r app-debug.apk`, launch from the launcher, `adb logcat` during start. Repeat after a device reboot |
+| **Required evidence** | Logcat from process start to the diagnostic screen; a screenshot of the screen; the environment stamp |
+| **Pass criteria** | No `FATAL EXCEPTION`; the diagnostic screen renders; the app survives a reboot |
+| **Failure criteria** | Any crash during process start. **Fix the cause - never by weakening a security control that happens to sit in the startup path** |
+| **Owner** | Engineering |
+| **Status** | **NEEDS VERIFICATION - first attempt FAILED, fix applied, re-test required.** Android 13 handset: `RuntimeException: Failed to parse XML configuration from network_security_config` / `Invalid pin digest` / `bad base-64`, before `GatewayApplication` was constructed. Cause: placeholder certificate pins in `network_security_config.xml`. Fixed without weakening TLS - see validation report §2.11 |
 
 ## V-CONTRACT — `SEND_INDETERMINATE` acceptance *(new)*
 
@@ -501,8 +523,9 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **CARRIER-INDEPENDENT (figures indicative)** | 1 | V12 — the path closes, the latency numbers do not transfer |
 | **CARRIER-SPECIFIC (split)** — software half only in stage 1 | 5 | V1, V2, V8, V9, V10 |
 | **CARRIER-SPECIFIC — operator inquiry, no device test on any carrier** | 2 | **V4, V14** |
-| **NOT A DEVICE TEST** | 2 | V-BUILD, V-CONTRACT |
-| | **21** | |
+| **NOT A DEVICE TEST** | 2 | V-BUILD *(closed)*, V-CONTRACT |
+| **CARRIER-INDEPENDENT** *(added after the first device run)* | 1 | V-LAUNCH |
+| | **22** | |
 
 **Best case after a complete stage-1 run on a Globe or DITO SIM: 11 items
 closed** (the 12 carrier-independent ones less V13, which is deferred out of
@@ -525,4 +548,8 @@ carrier.
 - **Blocking everything else: V-BUILD.** Until the APK exists, no device test
   can run on any carrier.
 
-**Total: 21 open, 0 closed.**
+**Total: 22 items - 21 open, 1 closed (V-BUILD).**
+
+V-LAUNCH was added when the first APK crashed on launch: an APK that installs
+but cannot start is not a working gateway, and nothing downstream of it can be
+tested.

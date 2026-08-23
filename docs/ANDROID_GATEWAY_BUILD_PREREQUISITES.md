@@ -4,13 +4,14 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.3 |
+| **Document version** | 1.4 |
 | **Last updated** | 2026-08-23 |
 | **Change in 1.1** | §4.2 — why no plugin may be declared in the root build file (the Kotlin JVM / Kotlin Android shared-artifact trap) |
 | **Change in 1.2** | §4.3 AndroidX opt-in and the Jetifier decision; §4.4 the Kotlin "loaded multiple times" warning |
 | **Change in 1.3** | §7.1 - the missing launcher icon the static audit skipped, and the fix |
+| **Change in 1.4** | V-BUILD closed; §5b runtime prerequisites, after the first launch crashed on placeholder certificate pins |
 | **Applies to** | `android-gateway/` — the `:app` module |
-| **Verification item** | **V-BUILD** — open. **No APK has ever been produced.** |
+| **Verification item** | **V-BUILD — CLOSED 2026-08-23.** The APK builds on Windows and installs on an Android 13 handset. **V-LAUNCH** is now the open item: the first launch crashed, and the fix awaits re-test |
 
 ---
 
@@ -314,6 +315,20 @@ There is no workaround that produces a genuine APK here, and a build that
 application than the one that will run on the phone.
 
 ---
+
+## 5b. Runtime prerequisites - what the APK needs to actually start
+
+Building is not running. The first APK installed cleanly and then died during
+process start, so these are recorded as prerequisites in their own right.
+
+| Prerequisite | Why | State |
+| --- | --- | --- |
+| **No placeholder certificate pins in `network_security_config.xml`** | Android base64-decodes every `<pin>` while parsing the file, *before* the `Application` object exists. A placeholder is not a "to-do" - it is a guaranteed crash on every launch | **Fixed.** The platform pin block is commented out until real pins exist |
+| **Real pins in `config.xml` before any release build** | Pinning is enforced in OkHttp from those values, on in release. Blank pins in a release build ship **unpinned** - TLS validation and the cleartext ban still hold, but any system-trusted CA would be accepted | **Outstanding.** Required before a release, not before development testing |
+| **A publicly trusted certificate on the development cloud** | Only the system CA store is trusted and there is deliberately no debug override, so a self-signed development certificate will be rejected. Use a real certificate, or tunnel through a host that has one | **Outstanding.** Needed when the device first talks to a cloud, not to launch the app |
+
+None of these can be resolved by relaxing a security control. If the app will
+not start because of one, the fix is the configuration, not the control.
 
 ## 6. What closes V-BUILD
 

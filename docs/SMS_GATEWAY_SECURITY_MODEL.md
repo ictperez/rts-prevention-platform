@@ -150,6 +150,36 @@ reduced assurance — and that reduction must be recorded, not assumed away.
 
 ---
 
+### 5b. Certificate pinning - where it is enforced
+
+Pinning runs in **two layers by design**, and exactly one of them is active
+today:
+
+| Layer | Mechanism | State |
+| --- | --- | --- |
+| Application | OkHttp `CertificatePinner`, pins from `res/values/config.xml`, gated on `BuildConfig.PIN_CERTIFICATES` | **Active** - off in debug, on in release |
+| Platform | `<pin-set>` in `res/xml/network_security_config.xml` | **Commented out until real pins exist** |
+
+The platform layer is stronger in reach - it covers every HTTP stack in the
+process, not just OkHttp - but Android's XML cannot express "not configured
+yet": a `<pin>` must be valid base64 decoding to 32 bytes, and it is decoded
+while the config is parsed, before any application code runs. Placeholder pins
+there crashed the first device build outright. The application layer can
+represent "unconfigured" as a blank string, so it carries pinning until real
+pins are provisioned; then both layers are enabled together.
+
+Regardless of layer, and in every variant: **cleartext is refused, only the
+system CA store is trusted** (so a user-installed CA cannot intercept gateway
+traffic), and there is no debug override for either. Two pins are always
+required - current plus an already-provisioned backup - because a single pin is
+a fleet-wide single point of failure, and a pinned certificate that expires
+without a device update bricks the gateway.
+
+**A release build with blank pins ships unpinned.** TLS validation still
+applies in full, but any system-trusted CA would be accepted. Filling both pins
+and re-enabling the platform layer is a release prerequisite, recorded at the
+top of `config.xml`.
+
 ## 6. SIM and sender identity integrity
 
 | Control | Detail |

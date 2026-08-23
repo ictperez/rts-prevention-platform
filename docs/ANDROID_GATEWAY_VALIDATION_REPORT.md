@@ -4,17 +4,18 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.5 |
+| **Document version** | 1.6 |
 | **Validation performed** | 2026-08-23 |
 | **Change in 1.1** | Two-stage physical validation recorded: stage 1 may use a non-SMART PH SIM (Globe/DITO); stage 2 requires the SMART SIM. Adds F-8 (on-device environment stamp) |
 | **Change in 1.2** | **FIX-C5 approved and applied** as F-9: `sim_operator_name` / `sim_operator_numeric` added to the heartbeat contract, diagnostic only. Tests 96 → 113 |
+| **Change in 1.6** | **V-BUILD closed** - APK built and installed on an Android 13 device. §2.10: first launch crashed on placeholder certificate pins; fixed without weakening TLS; V-LAUNCH added |
 | **Change in 1.5** | §2.8 AndroidX opt-in added (Jetifier deliberately not enabled); §2.9 the Kotlin double-load warning investigated and documented as benign |
 | **Change in 1.4** | §2.7 — root-declared Kotlin JVM plugin identified as the cause of the `kotlin.android` resolution failure on the owner's machine; root plugins block removed |
 | **Change in 1.3** | V-BUILD re-investigated (§2.6, §2.8): still blocked, `maven.google.com` now reachable but redirect-only; Maven Central and Ubuntu SDK ruled out; static pre-build audit clean; prerequisites documented separately |
 | **Subject** | `android-gateway/` at commit `7834236`, plus fixes committed with this report |
-| **Android APK** | **NOT BUILT.** The toolchain is unavailable in this environment — see §2 |
+| **Android APK** | **BUILT 2026-08-23** on the owner's Windows machine and installed on an Android 13 handset (§2.10). Still not buildable in this environment - see §2 |
 | **Automated tests** | **113 tests, 0 failures** (`:gateway-core:test`) |
-| **Verdict** | **Core logic validated. Android layer unverified by build. Not ready for a physical device until §2 is resolved elsewhere.** |
+| **Verdict** | **Core logic validated. The APK builds and installs. First launch crashed on placeholder certificate pins (§2.10); fixed, re-test pending as V-LAUNCH.** |
 
 ---
 
@@ -373,7 +374,75 @@ plugin resolution during build bring-up. Documented in
 [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md)
 §4.4.
 
-### 2.10 Static pre-build audit
+### 2.10 Build succeeded - and the first launch crashed
+
+The APK built on Windows 11 and installed on an Android 13 handset. **V-BUILD is
+closed.** It then crashed during process start:
+
+```
+FATAL EXCEPTION: main
+java.lang.RuntimeException: Failed to parse XML configuration from
+    network_security_config
+Caused by: android.security.net.config.XmlConfigSource$ParserException:
+    Invalid pin digest
+Caused by: java.lang.IllegalArgumentException: bad base-64
+```
+
+**Cause: literal placeholders where certificate pins belong.**
+`res/xml/network_security_config.xml` contained
+
+```xml
+<pin digest="SHA-256">REPLACE_WITH_CURRENT_SPKI_PIN</pin>
+<pin digest="SHA-256">REPLACE_WITH_BACKUP_SPKI_PIN</pin>
+```
+
+Both are invalid base64 - `_` is outside the alphabet, and the first is also
+not a multiple of 4 characters (29). Android decodes every `<pin>` digest while
+*parsing* this file, which happens before the `Application` object is
+constructed, so the process dies before a line of our code runs. A valid digest
+must decode to exactly 32 bytes for SHA-256.
+
+The deeper fault is a design one, not a typo: **pins were specified in two
+places, and one of them cannot express "not configured yet."** The platform XML
+requires a syntactically valid pin or nothing at all; there is no "unset". The
+OkHttp layer already reads pins from `config.xml`, where blank is a perfectly
+good way to say "no pin". Keeping both meant the unrunnable representation was
+guaranteed to ship.
+
+**Fix, without weakening anything:**
+
+| Kept | How |
+| --- | --- |
+| TLS mandatory in every variant | `base-config cleartextTrafficPermitted="false"` unchanged |
+| No cleartext, no debug override | No `debug-overrides` element exists, in any variant |
+| System trust anchors only | Unchanged - a user-installed CA cannot intercept gateway traffic |
+| Certificate pinning | Enforced in OkHttp (`CertificatePinner`), gated on `BuildConfig.PIN_CERTIFICATES`: off in debug, **on in release** |
+| The two-pin model | `CertificatePinner` adds current + backup from `config.xml`; one pin is still refused as a fleet-wide single point of failure |
+
+What changed: the placeholder `<pin-set>` and its `<domain-config>` were removed
+from the XML. No pin value was invented, none was replaced with a dummy, and
+nothing was disabled. The platform-level pin block remains in the file **as a
+comment**, with the `openssl` command that generates a real pin, to be
+uncommented when real pins exist - two independent pinning layers are better
+than one, since the XML layer covers every HTTP stack in the process rather
+than only OkHttp.
+
+**Runtime prerequisites this exposes** (recorded rather than worked around):
+
+1. **A release build with blank pins in `config.xml` ships unpinned.** TLS
+   validation and the cleartext ban still hold, but any system-trusted CA would
+   be accepted. Both pins must be filled, and the XML layer re-enabled, before
+   a release is cut. Stated at the top of `config.xml`.
+2. **A self-signed development certificate will not work.** Only the system CA
+   store is trusted and there is no debug override - by design. The development
+   cloud needs a publicly trusted certificate, or a tunnel through a host that
+   has one.
+3. Neither is a blocker for the current gateway launch, which makes no network
+   call before reaching the diagnostic screen.
+
+Tracked as **V-LAUNCH** in the verification register.
+
+### 2.11 Static pre-build audit
 
 Since the module cannot be compiled here, the mechanically checkable parts were
 audited instead — view-binding fields against layout ids, manifest components
