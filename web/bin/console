@@ -6,6 +6,8 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Rts\Application\App;
+use Rts\Domain\Automation\AutomationTrigger;
+use Rts\Domain\Automation\DefaultAutomations;
 use Rts\Domain\Order\Customer;
 use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Order\Order;
@@ -52,6 +54,44 @@ switch ($command) {
         }
         break;
 
+    case 'automations':
+        foreach ($app->automations->all() as $a) {
+            printf(
+                "%-32s %-18s %-8s pri %-4d v%d\n",
+                $a->automationId,
+                $a->trigger->value,
+                $a->enabled ? 'enabled' : 'DISABLED',
+                $a->priority,
+                $a->version,
+            );
+            printf("  %s\n", $a->name);
+            foreach ($a->conditions as $c) {
+                printf("  when   %s\n", $c->describe());
+            }
+            foreach ($a->actions as $action) {
+                printf("  then   %s\n", $action->describe());
+            }
+            printf("  key    %s\n\n", $a->idempotencyKeyTemplate);
+        }
+        break;
+
+    case 'runs':
+        foreach ($app->automations->recentRuns(40) as $run) {
+            printf(
+                "%s  %-10s %-32s %-18s %s\n",
+                date('Y-m-d H:i:s', intdiv($run->startedAtMillis, 1000)),
+                $run->outcome->value,
+                $run->automationId,
+                $run->orderId,
+                $run->error,
+            );
+        }
+        break;
+
+    case 'dry-run':
+        dryRun($app, $argv[2] ?? '', $argv[3] ?? AutomationTrigger::ORDER_CREATED->value, $now);
+        break;
+
     case 'assess':
         $result = $app->risk->assessAll($now);
         printf("assessed %d orders, %d need attention\n", $result['assessed'], $result['atRisk']);
@@ -73,14 +113,79 @@ switch ($command) {
         echo <<<TXT
         usage: php bin/console <command>
 
-          migrate   create the schema
-          seed      load synthetic demo orders
-          templates show the stored SMS templates and their variables
-          assess    re-derive signals for every order and rescore it
-          drain     pull delivery events and inbound messages from the transport
-          gates     show the safety flags and the active transport
+          migrate     create the schema
+          seed        load synthetic demo orders
+          templates   show the stored SMS templates and their variables
+          automations show the stored automations, their conditions and actions
+          runs        show the most recent automation runs
+          dry-run     dry-run <order_id> [TRIGGER] - evaluate without executing
+          assess      re-derive signals for every order and rescore it
+          drain       pull delivery events and inbound messages from the transport
+          gates       show the safety flags and the active transport
 
         TXT;
+}
+
+/**
+ * Evaluates the automations bound to a trigger against a real order and shows
+ * the full decision trace, executing nothing (CLAUDE.md §8.7).
+ *
+ * This is how an automation is reviewed before it is enabled, and it is the
+ * only safe way to change automation configuration on a live system.
+ */
+function dryRun(App $app, string $orderId, string $triggerName, int $now): void
+{
+    if ($orderId === '') {
+        echo "usage: php bin/console dry-run <order_id> [TRIGGER]\n";
+        return;
+    }
+
+    $order = $app->orders->find($orderId);
+    if ($order === null) {
+        printf("no such order: %s\n", $orderId);
+        return;
+    }
+
+    $trigger = AutomationTrigger::tryFrom($triggerName);
+    if ($trigger === null) {
+        printf("unknown trigger: %s\n", $triggerName);
+        return;
+    }
+
+    printf("DRY RUN - nothing is executed, nothing is recorded\n");
+    printf("order    %s (%s, risk %s)\n", $order->orderId, $order->lifecycleState->value, $order->riskLevel->value);
+    printf("trigger  %s\n\n", $trigger->value);
+
+    $runs = $app->dryRunEngine()->fire($trigger, $order, $now, 'dryrun_' . $orderId);
+
+    if ($runs === []) {
+        echo "no enabled automation is bound to this trigger\n";
+        return;
+    }
+
+    foreach ($runs as $run) {
+        printf("%s (v%d)\n", $run->automationId, $run->automationVersion);
+        printf("  idempotency key  %s\n", $run->idempotencyKey);
+        foreach ($run->conditionResults as $c) {
+            printf("  condition        %s\n", $c->describe());
+        }
+        printf("  conditions       %s\n", $run->conditionsPassed ? 'PASSED' : 'FAILED');
+        foreach ($run->actionResults as $a) {
+            printf("  would            %s - %s\n", $a->type, $a->detail);
+        }
+        printf("  outcome          %s\n\n", $run->outcome->value);
+    }
+
+    $counts = $app->messages->countsByStatus();
+    printf(
+        "outbox unchanged: %d message(s) stored (%s)\n",
+        array_sum($counts),
+        $counts === [] ? 'none' : implode(', ', array_map(
+            static fn (string $k, int $v): string => $k . '=' . $v,
+            array_keys($counts),
+            array_values($counts),
+        )),
+    );
 }
 
 function seed(App $app, int $now): void
@@ -91,6 +196,12 @@ function seed(App $app, int $now): void
     // through the repository from then on (§7.1).
     if ($app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID) === null) {
         $app->templates->save(OrderConfirmationTemplate::default($now));
+    }
+
+    // So are automations. The awareness SMS is no longer a call in this file:
+    // it is a record an administrator can edit or disable (§8.1).
+    if ($app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null) {
+        $app->automations->save(DefaultAutomations::awarenessOnOrderCreated($now));
     }
 
     $people = [
@@ -137,10 +248,13 @@ function seed(App $app, int $now): void
     ];
 
     foreach ($fixtures as $f) {
+        // Every order starts where a real one does. The later states are
+        // reached by transition, so the seed exercises the same path a courier
+        // feed would - including the automations each transition fires.
         $order = new Order(
             orderId: $f['id'],
             customerId: $f['customer'],
-            lifecycleState: $f['state'],
+            lifecycleState: LifecycleState::ORDER_CREATED,
             riskLevel: RiskLevel::NONE,
             codAmount: $f['cod'],
             currency: 'PHP',
@@ -152,15 +266,21 @@ function seed(App $app, int $now): void
             items: $f['items'],
             waybillNo: $f['state']->isDispatched() ? 'WB' . substr($f['id'], -4) : null,
         );
-        $app->orders->save($order);
 
-        $app->orderService->applyTransition($order, new Transition(
-            $f['state'],
-            TransitionSource::PLATFORM,
-            'seed_' . $f['id'],
-            'seed',
-            $now - 2 * $day,
-        ));
+        // ORDER_CREATED fires the automation engine, which is what produces the
+        // awareness SMS. With SMS_ALLOW_SEND closed it lands in the outbox and
+        // is never transmitted - which is the point.
+        $app->orderService->recordNewOrder($order, $now - 2 * $day, 'seed_' . $f['id']);
+
+        if ($f['state'] !== LifecycleState::ORDER_CREATED) {
+            $app->orderService->applyTransition($order, new Transition(
+                $f['state'],
+                TransitionSource::JNT,
+                sprintf('seed_%s_%s', $f['id'], strtolower($f['state']->value)),
+                'courier',
+                $now - $day,
+            ));
+        }
 
         // Recorded delivery attempts, as a courier feed would report them.
         for ($attempt = 0; $attempt < ($f['failedAttempts'] ?? 0); $attempt++) {
@@ -177,13 +297,5 @@ function seed(App $app, int $now): void
 
         // Nothing is hand-fed: the order scores itself from what is stored.
         $app->risk->assess($order, $now);
-
-        // The awareness SMS now comes from the ORDER_CONFIRMATION template,
-        // not from a string in this file. With SMS_ALLOW_SEND closed it lands
-        // in the outbox and is never transmitted - which is the point.
-        $awareness = $app->awareness->sendOrderConfirmation($order, $now);
-        if (!$awareness->rendered) {
-            printf("  %s: no awareness message - %s\n", $f['id'], $awareness->reason);
-        }
     }
 }

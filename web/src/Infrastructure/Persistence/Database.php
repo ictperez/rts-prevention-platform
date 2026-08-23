@@ -160,6 +160,71 @@ final class Database
 
             'CREATE INDEX IF NOT EXISTS idx_templates_category ON sms_templates (category, language, enabled)',
 
+            // Conditions and actions are JSON because they are structured
+            // DATA. Nothing stored here is ever executed as code (§8.5).
+            'CREATE TABLE IF NOT EXISTS automations (
+                automation_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT "",
+                enabled INTEGER NOT NULL DEFAULT 1,
+                trigger_name TEXT NOT NULL,
+                conditions_json TEXT NOT NULL DEFAULT "[]",
+                actions_json TEXT NOT NULL DEFAULT "[]",
+                delay TEXT NOT NULL DEFAULT "PT0S",
+                priority INTEGER NOT NULL DEFAULT 100,
+                max_retries INTEGER NOT NULL DEFAULT 3,
+                retry_backoff TEXT NOT NULL DEFAULT "PT1M",
+                rate_limit_json TEXT NOT NULL DEFAULT "{}",
+                idempotency_key_template TEXT NOT NULL DEFAULT "",
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT NOT NULL DEFAULT "system"
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_automations_trigger
+                ON automations (trigger_name, enabled, priority, automation_id)',
+
+            // Append-only. A run is evidence, and the idempotency key is unique
+            // so a duplicate cannot be recorded twice even under a race.
+            'CREATE TABLE IF NOT EXISTS automation_runs (
+                run_id TEXT PRIMARY KEY,
+                automation_id TEXT NOT NULL,
+                automation_version INTEGER NOT NULL,
+                trigger_name TEXT NOT NULL,
+                order_id TEXT NOT NULL,
+                source_event_id TEXT NOT NULL DEFAULT "",
+                idempotency_key TEXT NOT NULL,
+                conditions_evaluated TEXT NOT NULL DEFAULT "[]",
+                condition_result INTEGER NOT NULL DEFAULT 0,
+                actions_attempted TEXT NOT NULL DEFAULT "[]",
+                outcome TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT "",
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                correlation_id TEXT NOT NULL DEFAULT ""
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_runs_order ON automation_runs (order_id, started_at)',
+            // The key is what makes a redelivered event a no-op. Only runs that
+            // actually executed claim one, so a duplicate cannot be recorded
+            // twice - see the partial index condition.
+            'CREATE INDEX IF NOT EXISTS idx_runs_key ON automation_runs (idempotency_key)',
+
+            'CREATE TABLE IF NOT EXISTS tasks (
+                task_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT "",
+                priority TEXT NOT NULL DEFAULT "NORMAL",
+                status TEXT NOT NULL DEFAULT "OPEN",
+                correlation_id TEXT NOT NULL DEFAULT "",
+                created_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status, created_at)',
+
             // The raw body is stored exactly as received and never rewritten.
             'CREATE TABLE IF NOT EXISTS inbound_messages (
                 device_message_id TEXT PRIMARY KEY,

@@ -29,8 +29,17 @@ php vendor/bin/phpunit
 | --- | --- |
 | `php bin/console migrate` | Creates the schema |
 | `php bin/console seed` | Loads synthetic demo orders |
+| `php bin/console templates` | Shows the stored SMS templates and their variables |
+| `php bin/console automations` | Shows the stored automations, their conditions and actions |
+| `php bin/console runs` | Shows the most recent automation runs |
+| `php bin/console dry-run <order_id> [TRIGGER]` | Evaluates automations against a real order, executing nothing (§8.7) |
+| `php bin/console assess` | Re-derives signals for every order and rescores it |
 | `php bin/console drain` | Pulls delivery events and inbound messages from the transport |
 | `php bin/console gates` | Prints the safety flags and the active transport |
+
+`dry-run` is how an automation is reviewed before it is enabled. It uses a
+separate executor that holds no dispatcher, no repositories and no transport, so
+it cannot send or write anything even if a branch were wrong.
 
 ## Safety
 
@@ -44,8 +53,8 @@ the safe value.
 ## Layout
 
 ```
-src/Domain/         Pure logic - lifecycle rules, risk model, messaging types.
-                    No I/O, no clock, no framework.
+src/Domain/         Pure logic - lifecycle rules, risk model, templates,
+                    automation conditions. No I/O, no clock, no framework.
 src/Application/    Wiring, the send pipeline, controllers.
 src/Infrastructure/ Adapters - PDO repositories, the fake transport, HTTP.
 templates/          Plain PHP templates. Every value is escaped.

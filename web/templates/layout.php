@@ -40,6 +40,10 @@
   .r-HIGH { background: #fdeaea; color: var(--bad); }
   .r-CRITICAL { background: var(--crit); color: #fff; }
   .state { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #333; }
+  .o-SUCCESS { background: #e8f2e9; color: var(--ok); }
+  .o-PARTIAL, .o-SKIPPED_RATE_LIMIT { background: #fdf3e0; color: var(--warn); }
+  .o-FAILED { background: #fdeaea; color: var(--bad); }
+  .o-SKIPPED_DUPLICATE, .o-SKIPPED_CONDITIONS, .o-DRY_RUN { background: #eef1f4; color: #4a5158; }
   .muted { color: var(--muted); }
   .banner { border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; font-size: 14px; }
   .banner.closed { background: #e8f2e9; border: 1px solid #b7ddba; color: var(--ok); }
@@ -56,6 +60,7 @@
     <a href="/customers">Customers</a>
     <a href="/messages">Messages</a>
     <a href="/templates">Templates</a>
+    <a href="/automations">Automations</a>
     <a href="/safety">Safety</a>
   </div>
 </header>

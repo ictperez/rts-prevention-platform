@@ -15,6 +15,7 @@ use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Order\RiskLevel;
 use Rts\Domain\Template\ExpectedReplyContext;
+use Rts\Domain\Automation\DefaultAutomations;
 use Rts\Domain\Template\OrderConfirmationTemplate;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Infrastructure\Persistence\Database;
@@ -33,6 +34,10 @@ final class AwarenessMessageTest extends TestCase
         $db->migrate();
         $app = new App($db, $gates ?? Gates::allClosed(), new FakeSmsTransport(self::NOW));
         $app->templates->save(OrderConfirmationTemplate::default(self::NOW));
+        // Since slice 4 the awareness SMS is fired by an automation record, not
+        // by a call in OrderService. Storing it here is what makes these tests
+        // a regression guard: the same message, now through the engine.
+        $app->automations->save(DefaultAutomations::awarenessOnOrderCreated(self::NOW));
         $app->customers->save(new Customer('cus_1', 'Maria Santos', '+639000000101'));
 
         return $app;

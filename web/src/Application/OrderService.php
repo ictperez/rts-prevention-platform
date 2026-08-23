@@ -10,6 +10,8 @@ use Rts\Domain\Order\OrderEvent;
 use Rts\Domain\Order\Transition;
 use Rts\Domain\Order\TransitionSource;
 use Rts\Domain\Order\TransitionDecision;
+use Rts\Application\Automation\AutomationEngine;
+use Rts\Domain\Automation\AutomationTrigger;
 use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Repository\OrderRepository;
 use Rts\Domain\Risk\RiskAssessment;
@@ -30,7 +32,7 @@ final class OrderService
         private readonly OrderRepository $orders,
         private readonly LifecycleEngine $lifecycle,
         private readonly RiskScorer $scorer,
-        private readonly ?AwarenessMessageService $awareness = null,
+        private readonly ?AutomationEngine $engine = null,
     ) {
     }
 
@@ -59,9 +61,10 @@ final class OrderService
             $nowMillis,
         ));
 
-        if ($order->lifecycleState === LifecycleState::ORDER_CREATED) {
-            $this->awareness?->sendOrderConfirmation($order, $nowMillis);
-        }
+        // The awareness SMS is no longer wired in here. ORDER_CREATED fires
+        // the automation engine, and what happens next is configuration an
+        // administrator owns (§8.1) rather than a call in this method.
+        $this->fireTrigger(AutomationTrigger::ORDER_CREATED, $order, $nowMillis, $sourceEventId);
 
         return $decision;
     }
@@ -84,6 +87,11 @@ final class OrderService
             $this->orders->save($order);
         }
 
+        $firesTrigger = $decision->outcome->changedState()
+            && $decision->current !== LifecycleState::ORDER_CREATED
+                ? AutomationTrigger::forLifecycleState($decision->current)
+                : null;
+
         $this->orders->appendEvent(new OrderEvent(
             // A fresh row id every time. Reusing the vendor's event id here
             // would make a redelivered event collide with the row that recorded
@@ -99,7 +107,26 @@ final class OrderService
             correlationId: $transition->correlationId,
         ));
 
+        if ($firesTrigger !== null) {
+            $this->fireTrigger($firesTrigger, $order, $transition->occurredAtMillis, $transition->sourceEventId);
+        }
+
         return $decision;
+    }
+
+    /**
+     * Fires the automations bound to a lifecycle transition.
+     *
+     * Only an applied transition fires anything: a redelivered or out-of-order
+     * courier event changed nothing, so it must not cause a message either.
+     */
+    public function fireTrigger(
+        AutomationTrigger $trigger,
+        Order $order,
+        int $nowMillis,
+        string $sourceEventId = '',
+    ): array {
+        return $this->engine?->fire($trigger, $order, $nowMillis, $sourceEventId) ?? [];
     }
 
     /**

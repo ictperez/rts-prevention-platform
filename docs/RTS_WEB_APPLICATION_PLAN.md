@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
 | **Scope** | The web application that *is* the product. The Android gateway is transport underneath it |
-| **Status** | Audit complete; first slice implemented in `web/` |
+| **Status** | Audit complete; slices 1-4 implemented in `web/` |
 
 ---
 
@@ -13,12 +13,14 @@
 
 ```
    ┌──────────────────────────────────────────────────────┐
-   │  RTS WEB APPLICATION            web/    SLICE 1 EXISTS│
-   │  Dashboard · Orders · Customers · Messages · Safety   │
-   │  Lifecycle engine · Risk model · Repositories         │
-   │                       │                               │
-   │                 SmsTransport (port)                   │
-   └───────────────────────┬───────────────────────────────┘
+   │  RTS WEB APPLICATION          web/   SLICES 1-4 EXIST│
+   │  Dashboard · Orders · Customers · Messages · Templates│
+   │  Automations · Safety                                │
+   │  Lifecycle engine · Risk model · Automation engine   │
+   │  Templates · Repositories                            │
+   │                       │                              │
+   │                 SmsTransport (port)                  │
+   └───────────────────────┬──────────────────────────────┘
                  ┌─────────┴──────────┐
                  ▼                    ▼
         FakeSmsTransport      Gateway API  ── NOT BUILT in web/
@@ -40,7 +42,7 @@
 | --- | --- |
 | `android-gateway/` | Built, installed, running. 113 core tests. Cannot enrol - nothing to enrol against |
 | `cloud/` | Four endpoints, 32 tests, **not deployed**. Per-instance storage makes Cloud Run unusable for enrolment |
-| `web/` | **New.** Slice 1: domain, risk model, repositories, fake transport, five screens, 62 tests |
+| `web/` | Slices 1-4: domain, risk model, templates, automation engine, repositories, fake transport, seven screens, 190 tests |
 | Pancake / J&T | Not started. Every capability still **UNKNOWN** (CLAUDE.md §22.2) |
 
 **The relationship in one sentence:** the web application decides *what to say and when*; the gateway decides *nothing* and only carries it.
@@ -77,8 +79,8 @@ Entities the specification names, with no invented fields. Slice 1 implements th
 | `RiskScore` | §4.20 | ✅ appended never updated, with reasons and model version |
 | `SmsOutbox` / `SMSLogs` | §4.11 | ✅ message, status, segments |
 | `InboundMessage` | §4.13 | ✅ raw body preserved |
-| `SMSTemplate` | §4.10, §7.3 | Slice 3 |
-| `Automation` / `AutomationRun` | §4.17-18 | Slice 4 |
+| `SMSTemplate` | §4.10, §7.3 | Slice 3 ✅ |
+| `Automation` / `AutomationRun` | §4.17-18 | Slice 4 ✅ |
 | `RTSIntervention` | §4.21, §11.1 | Slice 5 |
 | `OrderChangeRequest` / `OrderChangeAudit` | §4.8-9 | Slice 6 |
 | `GatewayDevice` | §4.16 | Exists in `cloud/` |
@@ -97,7 +99,8 @@ Money is a decimal string with its currency. Timestamps are integer milliseconds
 | **Safety** | The six gates, and which transport is live | ✅ |
 | Intervention queue | The operator's actual work list | Slice 5 |
 | Conversation view | Reply beside order context (§9.5) | Slice 5 |
-| Templates admin | Edit without a deploy (§7.1) | Slice 3 |
+| Templates admin | Edit without a deploy (§7.1) | Slice 3 ✅ (read-only) |
+| Automations | Rules, and the run log that explains a message | Slice 4 ✅ (read-only) |
 
 ## 5. RTS prevention workflow
 
@@ -242,6 +245,88 @@ moves the whole message to UCS-2 and roughly doubles its cost without changing
 a word. Ordinary Philippine order data stays in GSM-7; the counter proves it
 rather than assuming it.
 
+## 8d. Automation engine — what slice 4 built
+
+`CLAUDE.md` §8 asks for configurable, auditable rules connecting lifecycle
+events to actions. Four decisions carry the weight.
+
+**Conditions are inert data and cannot become code.** A condition is
+`{field, op, value}` — a field name from a closed namespace, one of eleven
+operators, and a literal. There is no expression parser, no callback, no
+`eval`, and no place to put one: an unknown field or operator evaluates to
+**false** and is logged, never to true. §8.5 requires this because automation
+configuration is administrator-editable, and configuration that can execute is
+a remote code execution feature with a friendlier name.
+
+The field namespace also has a deliberate hole in it: **there is no address
+field.** No `barangay`, no `city`, no `province`, no postcode. §10.3's fairness
+constraint forbids risk features that proxy for where someone lives, and an
+automation that messaged only certain areas would arrive at the same place by
+another route. A test asserts the namespace stays clear of them.
+
+**Evaluation and execution are separate objects.** The engine decides; an
+`ActionExecutor` performs. That separation is what makes §8.7's dry-run
+*structural* rather than a flag: `DryRunActionExecutor` holds **no
+collaborators at all** — no dispatcher, no repositories, no transport — so it
+cannot send, write or mutate anything, and a test asserts by reflection that it
+has zero properties. A dry-run guarded by `if ($dryRun)` is one negated
+condition away from sending a real message; one that holds nothing to send
+with is not.
+
+The dry-run suite runs with **every gate open**, deliberately. If it passed
+only with `SMS_ALLOW_SEND` closed, it would be testing the gate, not the
+dry-run.
+
+**A duplicate is recorded, not dropped.** Every run computes
+`{automation_id}:{order_id}:{trigger}:{source_event_id}`, and a key already
+seen is a no-op logged as `SKIPPED_DUPLICATE` (§8.6.1). Courier webhooks are
+redelivered as a matter of routine; without this, a redelivery is a second SMS
+to a customer who already has one. The duplicate check runs *before* conditions
+are evaluated — "have we already done this" is settled first — and the
+`SKIPPED_DUPLICATE` and `DRY_RUN` rows are themselves excluded when looking a
+key up, so a recorded skip cannot block the run it was recording.
+
+**Every run is logged, including the ones that did nothing**, with each
+condition stored beside the value it actually compared. "Why did this customer
+get this message?" and "why didn't they?" are the same question from opposite
+sides, and both are answered from the same table — which is why the run log has
+an operator-facing screen and a per-order card rather than living only in the
+database.
+
+### What was replaced
+
+`OrderService::recordNewOrder` no longer calls the awareness service. It fires
+the `ORDER_CREATED` trigger, and whether a message follows is now a stored
+record an administrator owns. The seven awareness tests that used to exercise
+the direct call now store `DefaultAutomations::awarenessOnOrderCreated()`
+first — which converts them into the regression guard that the message still
+goes out through the engine.
+
+**The send path is unchanged.** `SEND_SMS` goes through `MessagingService` →
+`SmsDispatcher`, which is where the gates, suppression and the outbox live. The
+engine has no transport of its own and cannot acquire one; §8.3's actions
+describe intent, and a dedicated executor performs it subject to §3.2.
+
+### Deliberately not built
+
+`CREATE_REVIEW_LINK`, `CREATE_AI_TASK` and `CREATE_RTS_INTERVENTION` exist as
+action **types** — §8.3 names them — but are not executable: asking for one
+fails the action with the reason it is unavailable ("review tokens do not exist
+yet (slice 6)") and the run records `FAILED` rather than pretending. Review
+tokens are slice 6, interventions are slice 5, the AI VA is phase 7. `rate_limit` is stored on the automation
+record and **not yet enforced**; `SKIPPED_RATE_LIMIT` is reserved for when it
+is. Retries and the circuit breaker (§8.6.3, §8.6.8) need a queue, which this
+slice does not have.
+
+**One caveat worth stating.** The default idempotency key includes
+`source_event_id`. A caller that ingests the same order twice under two
+different event ids produces two different keys, and the customer gets two
+awareness messages. `recordNewOrder` defaults the id to `intake_{order_id}`,
+which is stable per order, so the platform's own path is safe — but an
+integration that passes a webhook delivery id instead would not be. Closing
+that properly needs the ingest layer (slice 8), where the vendor's own order
+identity is available.
+
 ## 9. Development plan
 
 Each slice ends with something runnable and tested.
@@ -251,7 +336,7 @@ Each slice ends with something runnable and tested.
 | **1** | **Foundation** ✅ | Domain, risk model, repositories, fake transport, five screens, 62 tests |
 | **2** | **Signal derivation** ✅ | Six signals derived from stored data; callers name an order, not a list of signals. 100 tests |
 | **3** | **Templates + awareness message** ✅ | Editable `SMSTemplates` records with the §7.3 shape, deterministic rendering that fails closed, GSM-7/UCS-2 segment counting, `ORDER_CONFIRMATION` firing at `ORDER_CREATED`. 141 tests |
-| 4 | Automation engine | Conditions as data, idempotent runs, full decision trace, dry-run |
+| **4** | **Automation engine** ✅ | 13 triggers, conditions as inert data, 6 actions, mandatory idempotency with recorded `SKIPPED_DUPLICATE`, per-run decision trace, structural dry-run. 190 tests |
 | 5 | Inbound classification + interventions | Keyword layer, intent → action policy, intervention queue, conversation view |
 | 6 | WebCake form + change requests | Token service, correction requests, audit |
 | 7 | Gateway API in PHP | The four endpoints, validated against the Kotlin contract tests |

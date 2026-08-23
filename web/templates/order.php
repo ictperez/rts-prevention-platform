@@ -83,3 +83,34 @@
     </table>
   <?php endif; ?>
 </div>
+
+<div class="card">
+  <h2>Automation runs for this order</h2>
+  <p class="muted" style="margin-top:0">Why this order was — or was not — messaged.</p>
+  <?php if ($runs === []): ?>
+    <p class="muted">No automation has run against this order.</p>
+  <?php else: ?>
+    <table>
+      <tr><th>When</th><th>Outcome</th><th>Automation</th><th>Trigger</th><th>Detail</th></tr>
+      <?php foreach ($runs as $run): ?>
+        <tr>
+          <td class="muted"><?= T::e(date('Y-m-d H:i', intdiv($run->startedAtMillis, 1000))) ?></td>
+          <td><span class="pill o-<?= T::e($run->outcome->value) ?>"><?= T::e($run->outcome->value) ?></span></td>
+          <td class="state"><?= T::e($run->automationId) ?> v<?= (int) $run->automationVersion ?></td>
+          <td class="state"><?= T::e($run->trigger->value) ?></td>
+          <td>
+            <?php foreach ($run->conditionResults as $c): ?>
+              <div class="state"><?= T::e($c->describe()) ?></div>
+            <?php endforeach; ?>
+            <?php foreach ($run->actionResults as $r): ?>
+              <div class="state"><?= T::e($r->type) ?>: <?= T::e($r->detail) ?></div>
+            <?php endforeach; ?>
+            <?php if ($run->error !== ''): ?>
+              <div class="muted"><?= T::e($run->error) ?></div>
+            <?php endif; ?>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+</div>

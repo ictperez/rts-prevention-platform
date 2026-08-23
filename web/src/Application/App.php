@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Application\Automation\ActionExecutor;
+use Rts\Application\Automation\AutomationEngine;
+use Rts\Application\Automation\DryRunActionExecutor;
+use Rts\Application\Automation\LiveActionExecutor;
 use Rts\Domain\Messaging\SmsTransport;
+use Rts\Domain\Repository\AutomationRepository;
+use Rts\Domain\Repository\TaskRepository;
 use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
@@ -17,7 +23,9 @@ use Rts\Infrastructure\Http\Router;
 use Rts\Infrastructure\Persistence\Database;
 use Rts\Infrastructure\Persistence\PdoCustomerRepository;
 use Rts\Infrastructure\Persistence\PdoMessageRepository;
+use Rts\Infrastructure\Persistence\PdoAutomationRepository;
 use Rts\Infrastructure\Persistence\PdoOrderRepository;
+use Rts\Infrastructure\Persistence\PdoTaskRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
 
@@ -44,6 +52,10 @@ final class App
     public readonly RiskAssessmentService $risk;
     public readonly TemplateRepository $templates;
     public readonly AwarenessMessageService $awareness;
+    public readonly MessagingService $messaging;
+    public readonly AutomationRepository $automations;
+    public readonly TaskRepository $tasks;
+    public readonly AutomationEngine $engine;
 
     public function __construct(
         public readonly Database $db,
@@ -61,11 +73,19 @@ final class App
         // The awareness service is built before the order service, which fires
         // it: what to say is decided before anything can ask for it to be said.
         $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms);
+        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms);
+        $this->automations = new PdoAutomationRepository($db);
+        $this->tasks = new PdoTaskRepository($db);
+        $this->engine = new AutomationEngine(
+            $this->automations,
+            $this->customers,
+            new LiveActionExecutor($this->messaging, $this->tasks, $this->orders),
+        );
         $this->orderService = new OrderService(
             $this->orders,
             $this->lifecycle,
             $this->scorer,
-            $this->awareness,
+            $this->engine,
         );
         $this->risk = new RiskAssessmentService(
             $this->orders,
@@ -83,6 +103,17 @@ final class App
         $db->migrate();
 
         return new self($db, Gates::fromEnvironment(), new FakeSmsTransport((int) (microtime(true) * 1000)));
+    }
+
+    /**
+     * An engine that evaluates against real orders and performs nothing (§8.7).
+     *
+     * A separate instance with a dry-run executor, rather than a flag: the mode
+     * cannot execute because it holds nothing to execute with.
+     */
+    public function dryRunEngine(): AutomationEngine
+    {
+        return new AutomationEngine($this->automations, $this->customers, new DryRunActionExecutor());
     }
 
     public function router(): Router

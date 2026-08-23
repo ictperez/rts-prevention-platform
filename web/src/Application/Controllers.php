@@ -33,6 +33,7 @@ final class Controllers
         $router->get('/customers', $this->customers(...));
         $router->get('/messages', $this->messages(...));
         $router->get('/templates', $this->templatesScreen(...));
+        $router->get('/automations', $this->automations(...));
         $router->get('/safety', $this->safety(...));
 
         return $router;
@@ -75,6 +76,7 @@ final class Controllers
             'events' => $this->app->orders->events($order->orderId),
             'assessment' => $this->app->orders->latestRiskAssessment($order->orderId),
             'outbox' => $this->app->messages->outboxForOrder($order->orderId),
+            'runs' => $this->app->automations->runsForOrder($order->orderId),
         ]));
     }
 
@@ -98,6 +100,14 @@ final class Controllers
     {
         return Response::html(Template::page('templates', 'SMS templates', [
             'templates' => $this->app->templates->all(),
+        ]));
+    }
+
+    private function automations(): array
+    {
+        return Response::html(Template::page('automations', 'Automations', [
+            'automations' => $this->app->automations->all(),
+            'runs' => $this->app->automations->recentRuns(50),
         ]));
     }
 
