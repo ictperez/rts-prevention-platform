@@ -136,7 +136,8 @@ The second is `cloud/` — the gateway's cloud bootstrap: device enrolment,
 P-256 proof-of-possession authentication, and heartbeat. **Four endpoints and
 nothing else**: no RTS logic, no Pancake, no messaging, no console. It consumes
 `gateway-core` as a composite build, so device and cloud share one contract.
-See [`docs/adr/ADR-001-cloud-bootstrap.md`](docs/adr/ADR-001-cloud-bootstrap.md).
+See [`docs/adr/ADR-001-cloud-bootstrap.md`](docs/adr/ADR-001-cloud-bootstrap.md)
+and [`docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md`](docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md).
 
 ```
 cloud/

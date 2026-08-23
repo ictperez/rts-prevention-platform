@@ -167,6 +167,14 @@ acceptable for one handset and must be revisited before it is not.
 probably a real database), or a second device is added (needs the store to be
 shared).
 
+**Already hit:** the Cloud Run audit found that a per-instance store makes
+enrolment impossible on Cloud Run as it stands - the operator CLI cannot reach
+the serving instance, and an ephemeral filesystem forgets enrolled devices on
+every cold start. See
+[`CLOUD_BOOTSTRAP_DEPLOYMENT.md`](../CLOUD_BOOTSTRAP_DEPLOYMENT.md) §4 for the
+two options. It does not change this ADR's decisions; it dates the point at
+which §4's deferral has to end.
+
 ## What this ADR does not decide
 
 The platform's own stack — the RTS engine, risk model, Pancake and J&T

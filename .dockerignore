@@ -1,0 +1,23 @@
+.git
+.gitignore
+docs/
+*.md
+!Dockerfile
+
+# Build output and caches - the image builds these itself.
+**/build/
+**/.gradle/
+**/.kotlin/
+
+# Operator state. Device records and enrolment-code hashes must never be baked
+# into an image.
+cloud/data/
+**/*.jsonl
+
+# Never, under any circumstances.
+.env
+.env.*
+!.env.example
+**/local.properties
+**/*.keystore
+**/*.jks

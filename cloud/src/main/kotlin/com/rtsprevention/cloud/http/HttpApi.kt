@@ -19,9 +19,18 @@ import kotlinx.serialization.json.*
  *
  * `com.sun.net.httpserver` ships with the JDK, so the service that
  * authenticates devices carries no web framework and no transitive dependency
- * tree. It serves **plain HTTP on localhost**; TLS is terminated by the
- * platform in front of it (see the ADR). Nothing here should ever be exposed
- * to the internet directly.
+ * tree.
+ *
+ * It serves **plain HTTP**. TLS is terminated by the platform in front of it
+ * (ADR-001 §3), which is why there is no certificate handling here: a container
+ * that terminated its own TLS behind Cloud Run's would be terminating it twice,
+ * with the outer one being the certificate the device actually validates.
+ *
+ * **Bind address matters.** A container platform routes to the container's
+ * external interface, so a process bound to `127.0.0.1` is unreachable and the
+ * deployment fails its health check. Locally the opposite is true: binding
+ * `0.0.0.0` puts a device-enrolment API on the LAN. [resolveBindAddress]
+ * chooses per environment rather than making either default wrong.
  */
 class HttpApi(
     private val api: GatewayApi,
@@ -30,8 +39,8 @@ class HttpApi(
     private val maxBodyBytes: Int = 64 * 1024
 ) {
 
-    fun start(port: Int): HttpServer {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", port), 0)
+    fun start(port: Int, bindAddress: String = "127.0.0.1"): HttpServer {
+        val server = HttpServer.create(InetSocketAddress(bindAddress, port), 0)
         server.executor = Executors.newFixedThreadPool(4)
 
         route(server, "/v1/devices/enrol") { body, headers -> api.enrol(body, headers) }
@@ -144,5 +153,30 @@ class HttpApi(
         exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
+    }
+
+    companion object {
+        /**
+         * Which interface to listen on.
+         *
+         * Neither default is safe everywhere, so neither is hard-coded:
+         *
+         *  - an explicit `BIND_ADDRESS` always wins;
+         *  - inside a managed container the process must listen on all
+         *    interfaces or the platform cannot reach it. Cloud Run always sets
+         *    `K_SERVICE`, so its presence is the signal;
+         *  - otherwise `127.0.0.1`, so running this on a laptop does not put a
+         *    device-enrolment API on the local network.
+         *
+         * Pure, so the rule is testable without opening a socket.
+         */
+        fun resolveBindAddress(
+            explicit: String? = System.getenv("BIND_ADDRESS"),
+            containerMarker: String? = System.getenv("K_SERVICE")
+        ): String = when {
+            !explicit.isNullOrBlank() -> explicit
+            !containerMarker.isNullOrBlank() -> "0.0.0.0"
+            else -> "127.0.0.1"
+        }
     }
 }

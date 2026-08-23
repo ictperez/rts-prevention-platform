@@ -35,12 +35,27 @@ fun main(args: Array<String>) {
 }
 
 private fun serve(store: JournaledStore, clock: Clock, config: ServerConfig) {
+    // PORT is assigned by the platform on Cloud Run and must be honoured
+    // exactly; 8080 is only the local default.
     val port = env("PORT", "8080").toInt()
+    val bindAddress = HttpApi.resolveBindAddress()
     val api = GatewayApi(store, clock, config)
-    HttpApi(api, store, clock).start(port)
-    println("[cloud] listening on http://127.0.0.1:$port")
+    val server = HttpApi(api, store, clock).start(port, bindAddress)
+
+    // Cloud Run sends SIGTERM before reclaiming an instance. Draining in-flight
+    // requests costs one line and avoids a device seeing a truncated response
+    // it would have to retry.
+    Runtime.getRuntime().addShutdownHook(Thread {
+        println("[cloud] shutting down")
+        server.stop(3)
+    })
+
+    println("[cloud] listening on http://$bindAddress:$port")
     println("[cloud] endpoints: /v1/devices/enrol /v1/gateway/auth/challenge /v1/gateway/auth/token /v1/gateway/heartbeat")
-    println("[cloud] TLS is terminated in front of this process - never expose it directly")
+    println("[cloud] TLS terminates in front of this process - it serves plain HTTP and must not be exposed directly")
+    if (bindAddress == "0.0.0.0") {
+        println("[cloud] bound to all interfaces (container mode)")
+    }
     Thread.currentThread().join()
 }
 

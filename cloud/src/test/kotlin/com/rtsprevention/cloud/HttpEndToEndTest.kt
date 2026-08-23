@@ -40,7 +40,7 @@ class HttpEndToEndTest {
     fun start() {
         // Port 0: the OS picks a free one, so the suite cannot collide with
         // anything already listening.
-        server = HttpApi(GatewayApi(store, clock), store, clock).start(0)
+        server = HttpApi(GatewayApi(store, clock), store, clock).start(0, "127.0.0.1")
         base = "http://127.0.0.1:${server.address.port}"
     }
 
@@ -181,6 +181,20 @@ class HttpEndToEndTest {
 
         assertEquals(401, result.status)
         assertEquals("INVALID_TOKEN", result.body.errorCode())
+    }
+
+    @Test
+    fun `the bind address is chosen per environment`() {
+        // Explicit setting always wins.
+        assertEquals("10.0.0.5", HttpApi.resolveBindAddress(explicit = "10.0.0.5", containerMarker = "svc"))
+        // Inside a managed container, all interfaces - otherwise the platform
+        // cannot reach the process and the deployment fails its health check.
+        assertEquals("0.0.0.0", HttpApi.resolveBindAddress(explicit = null, containerMarker = "rts-cloud"))
+        assertEquals("0.0.0.0", HttpApi.resolveBindAddress(explicit = "  ", containerMarker = "rts-cloud"))
+        // On a laptop, loopback: a device-enrolment API has no business on the
+        // local network by default.
+        assertEquals("127.0.0.1", HttpApi.resolveBindAddress(explicit = null, containerMarker = null))
+        assertEquals("127.0.0.1", HttpApi.resolveBindAddress(explicit = null, containerMarker = ""))
     }
 
     @Test
