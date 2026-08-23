@@ -13,8 +13,6 @@ use Rts\Domain\Order\Order;
 use Rts\Domain\Order\RiskLevel;
 use Rts\Domain\Order\Transition;
 use Rts\Domain\Order\TransitionSource;
-use Rts\Domain\Risk\ReasonCode;
-use Rts\Domain\Risk\Signal;
 
 /**
  * Operator and developer commands.
@@ -38,6 +36,11 @@ switch ($command) {
         echo "seeded demo orders - open http://localhost:8000\n";
         break;
 
+    case 'assess':
+        $result = $app->risk->assessAll($now);
+        printf("assessed %d orders, %d need attention\n", $result['assessed'], $result['atRisk']);
+        break;
+
     case 'drain':
         $counts = $app->sms->drain();
         printf("delivery events: %d, inbound: %d\n", $counts['delivery'], $counts['inbound']);
@@ -56,6 +59,7 @@ switch ($command) {
 
           migrate   create the schema
           seed      load synthetic demo orders
+          assess    re-derive signals for every order and rescore it
           drain     pull delivery events and inbound messages from the transport
           gates     show the safety flags and the active transport
 
@@ -67,10 +71,13 @@ function seed(App $app, int $now): void
     $day = 86_400_000;
 
     $people = [
-        ['cus_1001', 'Maria Santos', '+63000000101'],
-        ['cus_1002', 'Jose Reyes', '+63000000102'],
-        ['cus_1003', 'Ana Cruz', '+63000000103'],
-        ['cus_1004', 'Pedro Ramos', '+63000000104'],
+        // Format-valid so derivation is exercised, but in an unallocated
+        // 900 prefix: these cannot route to a real handset.
+        ['cus_1001', 'Maria Santos', '+639000000101'],
+        ['cus_1002', 'Jose Reyes', '+639000000102'],
+        ['cus_1003', 'Ana Cruz', '+639000000103'],
+        // Deliberately malformed, to show INVALID_PHONE deriving from data.
+        ['cus_1004', 'Pedro Ramos', '0917'],
     ];
     foreach ($people as [$id, $name, $phone]) {
         $app->customers->save(new Customer($id, $name, $phone));
@@ -83,31 +90,26 @@ function seed(App $app, int $now): void
             'id' => 'ord_5001', 'customer' => 'cus_1001', 'state' => LifecycleState::ORDER_CREATED,
             'cod' => '1250.00', 'barangay' => 'Poblacion', 'city' => 'Makati', 'province' => 'Metro Manila',
             'items' => [['sku' => 'SKU-1', 'name' => 'Wireless earbuds', 'qty' => 1, 'unitPrice' => '1250.00']],
-            'signals' => [new Signal(ReasonCode::NOT_CONFIRMED, $now - $day)],
         ],
         [
             'id' => 'ord_5002', 'customer' => 'cus_1002', 'state' => LifecycleState::ORDER_CREATED,
             'cod' => '3400.00', 'barangay' => 'San Antonio', 'city' => 'Pasig', 'province' => 'Metro Manila',
             'items' => [['sku' => 'SKU-2', 'name' => 'Air fryer', 'qty' => 1, 'unitPrice' => '3400.00']],
-            'signals' => [
-                new Signal(ReasonCode::INCOMPLETE_ADDRESS, $now - 2 * $day),
-                new Signal(ReasonCode::NOT_CONFIRMED, $now - 2 * $day),
-            ],
+            // No barangay: the incomplete-address signal derives from this.
+            'barangay' => '',
         ],
         [
             'id' => 'ord_5003', 'customer' => 'cus_1003', 'state' => LifecycleState::DELIVERY_FAILED,
             'cod' => '890.00', 'barangay' => 'Bagong Silang', 'city' => 'Caloocan', 'province' => 'Metro Manila',
             'items' => [['sku' => 'SKU-3', 'name' => 'Bluetooth speaker', 'qty' => 2, 'unitPrice' => '445.00']],
-            'signals' => [
-                new Signal(ReasonCode::DELIVERY_FAILED_ONCE, $now - 3600_000),
-                new Signal(ReasonCode::CUSTOMER_UNAVAILABLE, $now - 7200_000),
-            ],
+            // Two recorded attempts: the repeat-failure signal derives from the
+            // order's own timeline.
+            'failedAttempts' => 2,
         ],
         [
             'id' => 'ord_5004', 'customer' => 'cus_1004', 'state' => LifecycleState::IN_TRANSIT,
             'cod' => '2100.00', 'barangay' => 'Talon Uno', 'city' => 'Las Pinas', 'province' => 'Metro Manila',
             'items' => [['sku' => 'SKU-4', 'name' => 'Rice cooker', 'qty' => 1, 'unitPrice' => '2100.00']],
-            'signals' => [new Signal(ReasonCode::CANCELLATION_REQUESTED, $now - 1800_000)],
         ],
     ];
 
@@ -120,7 +122,7 @@ function seed(App $app, int $now): void
             codAmount: $f['cod'],
             currency: 'PHP',
             addressLine: 'Unit 1, 123 Sample Street',
-            barangay: $f['barangay'],
+            barangay: $f['barangay'] ?? 'Poblacion',
             cityMunicipality: $f['city'],
             province: $f['province'],
             createdAtMillis: $now - 3 * $day,
@@ -137,7 +139,21 @@ function seed(App $app, int $now): void
             $now - 2 * $day,
         ));
 
-        $app->orderService->rescore($order, $f['signals'], $now);
+        // Recorded delivery attempts, as a courier feed would report them.
+        for ($attempt = 0; $attempt < ($f['failedAttempts'] ?? 0); $attempt++) {
+            $order->lifecycleState = LifecycleState::DELIVERY_ATTEMPT;
+            $app->orders->save($order);
+            $app->orderService->applyTransition($order, new Transition(
+                LifecycleState::DELIVERY_FAILED,
+                TransitionSource::JNT,
+                sprintf('seed_%s_fail_%d', $f['id'], $attempt),
+                'courier',
+                $now - (3600_000 * ($attempt + 1)),
+            ));
+        }
+
+        // Nothing is hand-fed: the order scores itself from what is stored.
+        $app->risk->assess($order, $now);
 
         // One awareness message per order. With SMS_ALLOW_SEND closed these
         // land in the outbox and are never transmitted - which is the point.

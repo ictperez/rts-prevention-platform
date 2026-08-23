@@ -57,9 +57,15 @@ final readonly class RiskWeights
                 ReasonCode::DELIVERY_FAILED_ONCE->value => 45.0,
 
                 // Critical - near-certain RTS if nothing changes.
+                //
+                // These sit ABOVE the CRITICAL threshold rather than exactly on
+                // it. A weight equal to its threshold cannot survive decay: two
+                // hours of ageing drops it below, and a signal the
+                // specification calls Critical would present as High for all
+                // but the instant it was observed.
                 ReasonCode::CANCELLATION_REQUESTED->value => 100.0,
                 ReasonCode::DID_NOT_ORDER->value => 100.0,
-                ReasonCode::DELIVERY_FAILED_REPEAT->value => 80.0,
+                ReasonCode::DELIVERY_FAILED_REPEAT->value => 100.0,
                 // Critical only once dispatched; the scorer applies that rule.
                 ReasonCode::ADDRESS_CORRECTION_PENDING->value => 40.0,
             ],

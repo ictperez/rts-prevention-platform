@@ -32,7 +32,7 @@ final class WebRoutesTest extends TestCase
         $db->migrate();
         $this->app = new App($db, Gates::allClosed(), new FakeSmsTransport(1_700_000_000_000));
 
-        $this->app->customers->save(new Customer('cus_1', 'Maria Santos', '+63000000101'));
+        $this->app->customers->save(new Customer('cus_1', 'Maria Santos', '+639000000101'));
         $this->app->orders->save(new Order(
             orderId: 'ord_1',
             customerId: 'cus_1',
@@ -96,11 +96,38 @@ final class WebRoutesTest extends TestCase
     }
 
     #[Test]
+    public function the_order_page_names_what_is_actually_missing(): void
+    {
+        // "The address is missing details" tells an operator to go looking.
+        // "missing: barangay, province" tells them what to ask the customer.
+        $this->app->orders->save(new Order(
+            orderId: 'ord_gap',
+            customerId: 'cus_1',
+            lifecycleState: LifecycleState::ORDER_CREATED,
+            riskLevel: RiskLevel::NONE,
+            codAmount: '900.00',
+            currency: 'PHP',
+            addressLine: 'Unit 2',
+            barangay: '',
+            cityMunicipality: 'Makati',
+            province: '',
+            createdAtMillis: 1_700_000_000_000,
+        ));
+        $this->app->risk->assess($this->app->orders->find('ord_gap'), 1_700_000_000_000);
+
+        $body = $this->get('/orders/ord_gap')['body'];
+
+        self::assertStringContainsString('Derived from this order', $body);
+        self::assertStringContainsString('barangay', $body);
+        self::assertStringContainsString('province', $body);
+    }
+
+    #[Test]
     public function customer_numbers_are_masked_on_screen(): void
     {
         $body = $this->get('/customers')['body'];
 
-        self::assertStringNotContainsString('+63000000101', $body, 'a full number must never be displayed');
+        self::assertStringNotContainsString('+639000000101', $body, 'a full number must never be displayed');
         self::assertStringContainsString('0101', $body);
     }
 

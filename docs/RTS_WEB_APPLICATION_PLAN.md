@@ -186,6 +186,38 @@ Option D is genuinely cheap and modern, and if you ever want zero servers it is 
 
 The honest cost: **the four gateway endpoints get written twice**, roughly 400 lines of PHP. The alternative is a JVM host, which is the VPS you ruled out. If that trade ever looks wrong, C is the fallback and nothing here forecloses it.
 
+## 8b. Signal derivation — what slice 2 derives
+
+Six of the fourteen signals in §10.3 can be established from data the platform
+already holds. The rest are **not approximated** — a reason an operator cannot
+trust is worse than no reason.
+
+| Signal | Derived from | Scope |
+| --- | --- | --- |
+| `NOT_CONFIRMED` | lifecycle state before `ORDER_CONFIRMED` / `ORDER_REVIEWED` | Pre-dispatch only |
+| `INCOMPLETE_ADDRESS` | required address components on the order, named individually | Pre-dispatch only |
+| `INVALID_PHONE` | the stored number failing E.164 PH validation, **or** a delivery receipt reporting failure | Any |
+| `SMS_DELIVERED` | a delivery receipt confirming the handset received a message | Any — clears `INVALID_PHONE` |
+| `DELIVERY_FAILED_ONCE` | one applied `DELIVERY_FAILED` transition on the order's timeline | Delivery |
+| `DELIVERY_FAILED_REPEAT` | two or more | Delivery |
+
+**Not derived, and why:** the inbound-intent signals (`CANCELLATION_REQUESTED`,
+`DID_NOT_ORDER`, `CUSTOMER_UNAVAILABLE`, `COMMS_INDICATE_DIFFICULTY`,
+`CUSTOMER_CONFIRMED_DETAILS`) need classification — slice 5. The
+`*_CORRECTION_PENDING` family and `CORRECTION_APPLIED` need the change-request
+flow — slice 6. `ACTIVE_REVIEW_UNANSWERED` needs review tokens and replies
+linked to orders. `NO_RESPONSE_TO_CRITICAL` and `RESCHEDULE_CONFIRMED` need
+conversation state.
+
+Two rules the derivation keeps, both easy to get wrong:
+
+- **Absence of a delivery receipt is not a failure.** Whether the carrier
+  returns receipts at all is unverified (register V1). Reading silence as
+  failure would manufacture `INVALID_PHONE` for every reachable customer.
+- **A rejected or duplicate courier event is not an attempt.** Only applied
+  transitions count, or a redelivered webhook would escalate an order to
+  CRITICAL on its own.
+
 ## 9. Development plan
 
 Each slice ends with something runnable and tested.
@@ -193,7 +225,7 @@ Each slice ends with something runnable and tested.
 | # | Slice | Ends with |
 | --- | --- | --- |
 | **1** | **Foundation** ✅ | Domain, risk model, repositories, fake transport, five screens, 62 tests |
-| 2 | Order intake + signal derivation | Signals derived from order data (incomplete address, invalid phone) rather than hand-fed |
+| **2** | **Signal derivation** ✅ | Six signals derived from stored data; callers name an order, not a list of signals. 100 tests |
 | 3 | Templates + awareness message | Editable templates, rendered deterministically, failing closed on a missing variable |
 | 4 | Automation engine | Conditions as data, idempotent runs, full decision trace, dry-run |
 | 5 | Inbound classification + interventions | Keyword layer, intent → action policy, intervention queue, conversation view |

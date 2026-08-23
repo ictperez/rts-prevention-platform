@@ -73,6 +73,10 @@ final class RiskScorer
                 'code' => $signal->code->value,
                 'points' => $points,
                 'explain' => $signal->code->explain(),
+                // The specifics, when the signal knows them: "missing:
+                // barangay, province" is actionable where "the address is
+                // missing details" only tells an operator to go looking.
+                'detail' => $signal->detail,
             ];
         }
 

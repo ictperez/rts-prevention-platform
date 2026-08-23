@@ -82,6 +82,31 @@ final class PdoMessageRepository implements MessageRepository
         return $stmt->fetchAll();
     }
 
+    public function deliveryOutcomesForOrder(string $orderId): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT status, MAX(updated_at) AS at FROM sms_outbox WHERE order_id = ? GROUP BY status',
+        );
+        $stmt->execute([$orderId]);
+
+        $result = ['confirmed' => false, 'failed' => false, 'confirmedAtMillis' => null, 'failedAtMillis' => null];
+        foreach ($stmt->fetchAll() as $row) {
+            $status = MessageStatus::tryFrom((string) $row['status']);
+            if ($status === MessageStatus::DELIVERED) {
+                $result['confirmed'] = true;
+                $result['confirmedAtMillis'] = (int) $row['at'];
+            }
+            // DELIVERY_UNKNOWN is deliberately absent from this branch: it is a
+            // normal terminal state, not evidence of an unreachable handset.
+            if ($status === MessageStatus::DELIVERY_FAILED) {
+                $result['failed'] = true;
+                $result['failedAtMillis'] = (int) $row['at'];
+            }
+        }
+
+        return $result;
+    }
+
     public function recentInbound(int $limit = 50): array
     {
         $stmt = $this->db->pdo->prepare(

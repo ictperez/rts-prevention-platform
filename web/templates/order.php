@@ -8,12 +8,20 @@
 
 <div class="card">
   <h2>Why this order is scored as it is</h2>
+  <p class="muted" style="margin-top:-6px">Derived from this order's own data — address, contact
+     number, delivery receipts and its timeline. Nothing here was entered by hand.</p>
   <?php if ($assessment === null || $assessment->reasons === []): ?>
     <p class="muted">No active risk signals.</p>
   <?php else: ?>
     <ul class="reasons">
       <?php foreach ($assessment->reasons as $r): ?>
-        <li><?= T::e($r['explain']) ?> <span class="muted">(<?= T::e($r['code']) ?>, +<?= T::e($r['points']) ?>)</span></li>
+        <li>
+          <?= T::e($r['explain']) ?>
+          <?php if (($r['detail'] ?? '') !== ''): ?>
+            — <?= T::e($r['detail']) ?>
+          <?php endif; ?>
+          <span class="muted">(<?= T::e($r['code']) ?>, +<?= T::e($r['points']) ?>)</span>
+        </li>
       <?php endforeach; ?>
     </ul>
     <p class="muted">Model <code><?= T::e($assessment->modelVersion) ?></code> — placeholder weights, not calibrated.</p>

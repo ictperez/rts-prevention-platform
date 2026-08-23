@@ -38,6 +38,17 @@ interface OrderRepository
     public function appliedEventIds(string $orderId): array;
 
     /**
+     * Failed delivery attempts, counted from the order's own timeline.
+     *
+     * Counted rather than stored: a counter can drift from the events that
+     * produced it, and the timeline is what an operator will be shown when they
+     * ask why an order is scored the way it is.
+     *
+     * @return array{count:int,lastAtMillis:int|null}
+     */
+    public function deliveryFailureHistory(string $orderId): array;
+
+    /**
      * Scores are appended, never updated in place (§10.5.3), so the score an
      * operator acted on months ago remains reconstructable.
      */

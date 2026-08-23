@@ -26,6 +26,17 @@ interface MessageRepository
     /** @return list<array<string,mixed>> */
     public function outboxForOrder(string $orderId): array;
 
+    /**
+     * What delivery receipts say about reaching this order's customer.
+     *
+     * Absence of a receipt is neither outcome. Whether the carrier returns
+     * receipts at all is unverified (register V1), so "no receipt" must never
+     * be reported as a failure.
+     *
+     * @return array{confirmed:bool,failed:bool,confirmedAtMillis:int|null,failedAtMillis:int|null}
+     */
+    public function deliveryOutcomesForOrder(string $orderId): array;
+
     /** @return list<array<string,mixed>> */
     public function recentInbound(int $limit = 50): array;
 

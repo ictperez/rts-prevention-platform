@@ -16,7 +16,7 @@ use Rts\Domain\Order\RiskLevel;
 final readonly class RiskAssessment
 {
     /**
-     * @param list<array{code:string,points:float,explain:string}> $reasons
+     * @param list<array{code:string,points:float,explain:string,detail?:string}> $reasons
      * @param list<string> $clearedCodes signals cancelled by a resolving signal
      */
     public function __construct(

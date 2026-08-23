@@ -1,6 +1,7 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
 <h1>Dashboard</h1>
-<p class="sub">Orders likely to come back, and why — the only question this platform exists to answer.</p>
+<p class="sub">Orders likely to come back, and why — the only question this platform exists to answer.
+   Risk is derived from each order's own data and recalculated on every relevant event.</p>
 
 <div class="banner closed">
   <strong>SMS sending is <?= empty($gates['SMS_ALLOW_SEND']) ? 'CLOSED' : 'OPEN' ?>.</strong>

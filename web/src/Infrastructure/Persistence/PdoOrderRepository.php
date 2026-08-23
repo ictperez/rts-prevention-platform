@@ -142,6 +142,24 @@ final class PdoOrderRepository implements OrderRepository
         return array_values(array_filter(array_column($stmt->fetchAll(), 'source_event_id')));
     }
 
+    public function deliveryFailureHistory(string $orderId): array
+    {
+        // Only APPLIED transitions count. A rejected or duplicate courier event
+        // records that something arrived, not that an attempt happened.
+        $stmt = $this->db->pdo->prepare(
+            "SELECT COUNT(*) AS n, MAX(occurred_at) AS last_at
+             FROM order_events
+             WHERE order_id = ? AND type = 'APPLIED' AND detail LIKE '%DELIVERY_FAILED%'",
+        );
+        $stmt->execute([$orderId]);
+        $row = $stmt->fetch();
+
+        return [
+            'count' => (int) ($row['n'] ?? 0),
+            'lastAtMillis' => $row['last_at'] === null ? null : (int) $row['last_at'],
+        ];
+    }
+
     public function appendRiskScore(string $orderId, RiskAssessment $assessment): void
     {
         $this->db->pdo->prepare(

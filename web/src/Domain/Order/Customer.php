@@ -25,9 +25,12 @@ final readonly class Customer
     /** Masked for display and logs. A full number never appears in either. */
     public function maskedPhone(): string
     {
-        $digits = preg_replace('/\D/', '', $this->phoneE164) ?? '';
-        $tail = substr($digits, -4);
+        return PhoneNumber::mask($this->phoneE164);
+    }
 
-        return '+63' . str_repeat('•', 6) . $tail;
+    /** Well-formed as a PH mobile number - not the same as reachable. */
+    public function hasWellFormedPhone(): bool
+    {
+        return PhoneNumber::isValid($this->phoneE164);
     }
 }

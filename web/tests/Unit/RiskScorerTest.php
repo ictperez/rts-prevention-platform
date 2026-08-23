@@ -234,6 +234,37 @@ final class RiskScorerTest extends TestCase
     }
 
     #[Test]
+    public function every_signal_the_specification_calls_critical_actually_reaches_critical(): void
+    {
+        // Found by a real test: DELIVERY_FAILED_REPEAT was weighted at exactly
+        // the CRITICAL threshold, so two hours of decay presented it as HIGH. A
+        // weight equal to its threshold is a level that can never be reached.
+        $criticalSignals = [
+            ReasonCode::CANCELLATION_REQUESTED,
+            ReasonCode::DID_NOT_ORDER,
+            ReasonCode::DELIVERY_FAILED_REPEAT,
+        ];
+
+        foreach ($criticalSignals as $code) {
+            $fresh = $this->scorer->score(
+                [new Signal($code, self::NOW)],
+                LifecycleState::DELIVERY_FAILED,
+                self::NOW,
+            );
+            self::assertSame(RiskLevel::CRITICAL, $fresh->level, $code->value . ' when fresh');
+
+            // And still critical after a few hours, which is how long a real
+            // order sits between events.
+            $aged = $this->scorer->score(
+                [new Signal($code, self::NOW - 6 * 3600_000)],
+                LifecycleState::DELIVERY_FAILED,
+                self::NOW,
+            );
+            self::assertSame(RiskLevel::CRITICAL, $aged->level, $code->value . ' six hours later');
+        }
+    }
+
+    #[Test]
     public function no_signal_describes_where_the_customer_lives(): void
     {
         // §10.3 fairness constraint: signals describe this order and this

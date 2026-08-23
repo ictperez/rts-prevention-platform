@@ -10,6 +10,7 @@ use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
 use Rts\Domain\Repository\OrderRepository;
 use Rts\Domain\Risk\RiskScorer;
+use Rts\Domain\Risk\SignalDeriver;
 use Rts\Domain\Risk\RiskWeights;
 use Rts\Infrastructure\Http\Router;
 use Rts\Infrastructure\Persistence\Database;
@@ -38,6 +39,7 @@ final class App
     public readonly RiskScorer $scorer;
     public readonly LifecycleEngine $lifecycle;
     public readonly OrderService $orderService;
+    public readonly RiskAssessmentService $risk;
 
     public function __construct(
         public readonly Database $db,
@@ -52,6 +54,13 @@ final class App
         $this->scorer = new RiskScorer($weights ?? RiskWeights::placeholder());
         $this->lifecycle = new LifecycleEngine();
         $this->orderService = new OrderService($this->orders, $this->lifecycle, $this->scorer);
+        $this->risk = new RiskAssessmentService(
+            $this->orders,
+            $this->customers,
+            $this->messages,
+            $this->orderService,
+            new SignalDeriver(),
+        );
     }
 
     /** The local development wiring: SQLite on disk, fake transport, gates closed. */

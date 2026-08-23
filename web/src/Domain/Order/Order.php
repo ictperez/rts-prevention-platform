@@ -70,4 +70,39 @@ final class Order
     {
         return $this->lifecycleState->isDispatched();
     }
+
+    /**
+     * Address components that are required and missing.
+     *
+     * The component list is the one the customer form uses (CLAUDE.md §17.2):
+     * house/unit and street - held together in `addressLine` - then barangay,
+     * city or municipality, and province. **Postcode is not required here**,
+     * because the platform does not store one; requiring a field that cannot
+     * be present would flag every order in the book.
+     *
+     * @return list<string> operator-readable names, in the order a form asks
+     */
+    public function missingAddressParts(): array
+    {
+        $required = [
+            'house/unit and street' => $this->addressLine,
+            'barangay' => $this->barangay,
+            'city or municipality' => $this->cityMunicipality,
+            'province' => $this->province,
+        ];
+
+        $missing = [];
+        foreach ($required as $label => $value) {
+            if (trim($value) === '') {
+                $missing[] = $label;
+            }
+        }
+
+        return $missing;
+    }
+
+    public function hasCompleteAddress(): bool
+    {
+        return $this->missingAddressParts() === [];
+    }
 }
