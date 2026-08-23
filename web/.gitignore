@@ -1,0 +1,15 @@
+# Dependencies - restored with `composer install`, never committed.
+/vendor/
+
+# Local database and runtime state. Contains order and message rows; even
+# seeded demo data does not belong in git.
+/var/
+*.sqlite
+*.sqlite-journal
+
+# PHPUnit's per-run cache
+/.phpunit.result.cache
+
+# Local overrides
+/.env
+composer.lock.bak

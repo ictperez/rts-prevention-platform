@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Infrastructure\Persistence;
+
+use Rts\Domain\Messaging\InboundMessage;
+use Rts\Domain\Messaging\MessageStatus;
+use Rts\Domain\Messaging\OutboundMessage;
+use Rts\Domain\Repository\MessageRepository;
+
+final class PdoMessageRepository implements MessageRepository
+{
+    public function __construct(private readonly Database $db)
+    {
+    }
+
+    public function recordOutbound(
+        OutboundMessage $message,
+        ?string $orderId,
+        ?string $customerId,
+        MessageStatus $status,
+    ): void {
+        // ON CONFLICT DO NOTHING: recording the same message id twice must not
+        // create a second outbox row, for the same reason it must not create a
+        // second SMS.
+        $this->db->pdo->prepare(
+            'INSERT INTO sms_outbox (message_id, order_id, customer_id, to_e164, body, status, segments,
+                created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(message_id) DO NOTHING',
+        )->execute([
+            $message->messageId,
+            $orderId,
+            $customerId,
+            $message->toE164,
+            $message->body,
+            $status->value,
+            $message->segmentCount(),
+            $message->createdAtMillis,
+            $message->createdAtMillis,
+        ]);
+    }
+
+    public function updateStatus(string $messageId, MessageStatus $status, string $detail = ''): void
+    {
+        $this->db->pdo->prepare(
+            'UPDATE sms_outbox SET status = ?, detail = ?, updated_at = ? WHERE message_id = ?',
+        )->execute([$status->value, $detail, (int) (microtime(true) * 1000), $messageId]);
+
+        $this->appendLog($messageId, $status->value, $detail);
+    }
+
+    public function recordInbound(InboundMessage $message): void
+    {
+        $this->db->pdo->prepare(
+            'INSERT INTO inbound_messages (device_message_id, from_e164, body, received_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(device_message_id) DO NOTHING',
+        )->execute([
+            $message->deviceMessageId,
+            $message->fromE164,
+            $message->body,
+            $message->receivedAtMillis,
+        ]);
+    }
+
+    public function appendLog(string $messageId, string $type, string $detail): void
+    {
+        $this->db->pdo->prepare(
+            'INSERT INTO sms_message_log (message_id, type, detail, at) VALUES (?, ?, ?, ?)',
+        )->execute([$messageId, $type, $detail, (int) (microtime(true) * 1000)]);
+    }
+
+    public function outboxForOrder(string $orderId): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT * FROM sms_outbox WHERE order_id = ? ORDER BY created_at DESC',
+        );
+        $stmt->execute([$orderId]);
+
+        return $stmt->fetchAll();
+    }
+
+    public function recentInbound(int $limit = 50): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT * FROM inbound_messages ORDER BY received_at DESC LIMIT ?',
+        );
+        $stmt->execute([$limit]);
+
+        return $stmt->fetchAll();
+    }
+
+    public function countsByStatus(): array
+    {
+        $rows = $this->db->pdo->query(
+            'SELECT status AS k, COUNT(*) AS n FROM sms_outbox GROUP BY status',
+        )->fetchAll();
+
+        return array_combine(array_column($rows, 'k'), array_map('intval', array_column($rows, 'n')));
+    }
+}

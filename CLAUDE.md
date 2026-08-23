@@ -1545,8 +1545,8 @@ is worse than none.
 
 | # | Decision | Status | Blocks |
 | --- | --- | --- | --- |
-| D1 | Technology stack (runtime, framework, test tooling) | **PARTIALLY RESOLVED — Kotlin/JVM for the gateway cloud bootstrap** (ADR-001). The RTS platform's own stack remains **OPEN** | RTS platform implementation |
-| D2 | Hosting/deployment target and data residency | **OPEN** | §13 cross-border question |
+| D1 | Technology stack (runtime, framework, test tooling) | **RESOLVED — PHP 8.3+ with no framework, PDO, MySQL in production and SQLite locally, PHPUnit** for the RTS web application (`docs/RTS_WEB_APPLICATION_PLAN.md` §8). The gateway cloud bootstrap stays Kotlin/JVM as the executable contract (ADR-001) | — |
+| D2 | Hosting/deployment target and data residency | **PROVISIONALLY Hostinger shared hosting on the owner's velotix.eu domain** — chosen with the stack, but **nothing purchased or provisioned**, and data residency for §13 is still **OPEN** | §13 cross-border question |
 | ~~D3~~ | ~~SMS provider(s) and channel type~~ | **RESOLVED — owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
 | D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway bootstrap**: a TLS-terminating container platform, Cloud Run recommended (ADR-001 §2) — the device trusts the system CA store only, so a publicly trusted certificate is mandatory | §17 |

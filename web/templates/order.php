@@ -1,0 +1,71 @@
+<?php use Rts\Infrastructure\Http\Template as T; ?>
+<h1>Order <?= T::e($order->orderId) ?></h1>
+<p class="sub">
+  <span class="pill r-<?= T::e($order->riskLevel->value) ?>"><?= T::e($order->riskLevel->value) ?></span>
+  &nbsp;score <?= T::e(number_format($order->riskScore, 1)) ?>
+  &nbsp;·&nbsp; <span class="state"><?= T::e($order->lifecycleState->value) ?></span>
+</p>
+
+<div class="card">
+  <h2>Why this order is scored as it is</h2>
+  <?php if ($assessment === null || $assessment->reasons === []): ?>
+    <p class="muted">No active risk signals.</p>
+  <?php else: ?>
+    <ul class="reasons">
+      <?php foreach ($assessment->reasons as $r): ?>
+        <li><?= T::e($r['explain']) ?> <span class="muted">(<?= T::e($r['code']) ?>, +<?= T::e($r['points']) ?>)</span></li>
+      <?php endforeach; ?>
+    </ul>
+    <p class="muted">Model <code><?= T::e($assessment->modelVersion) ?></code> — placeholder weights, not calibrated.</p>
+  <?php endif; ?>
+</div>
+
+<div class="card">
+  <h2>Order</h2>
+  <table>
+    <tr><td class="muted">Customer</td><td><?= T::e($customer?->name ?? $order->customerId) ?>
+        <?php if ($customer !== null): ?><span class="muted"><?= T::e($customer->maskedPhone()) ?></span><?php endif; ?></td></tr>
+    <tr><td class="muted">Payable on delivery</td><td><?= T::e($order->totalPayable()) ?></td></tr>
+    <tr><td class="muted">Items</td><td><?= T::e($order->itemSummary()) ?></td></tr>
+    <tr><td class="muted">Address</td><td><?= T::e($order->addressLine) ?>, <?= T::e($order->shortAddress()) ?></td></tr>
+    <tr><td class="muted">Waybill</td><td><?= T::e($order->waybillNo ?? 'not dispatched') ?></td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Timeline</h2>
+  <?php if ($events === []): ?>
+    <p class="muted">No events recorded.</p>
+  <?php else: ?>
+    <table>
+      <tr><th>When</th><th>Outcome</th><th>Detail</th><th>Source</th></tr>
+      <?php foreach ($events as $e): ?>
+        <tr>
+          <td class="muted"><?= T::e(date('Y-m-d H:i', (int) ($e->occurredAtMillis / 1000))) ?></td>
+          <td class="state"><?= T::e($e->type) ?></td>
+          <td><?= T::e($e->detail) ?></td>
+          <td class="muted"><?= T::e($e->source) ?></td>
+        </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+</div>
+
+<div class="card">
+  <h2>Messages for this order</h2>
+  <?php if ($outbox === []): ?>
+    <p class="muted">Nothing queued for this order.</p>
+  <?php else: ?>
+    <table>
+      <tr><th>Status</th><th>To</th><th>Body</th><th>Segments</th></tr>
+      <?php foreach ($outbox as $m): ?>
+        <tr>
+          <td class="state"><?= T::e($m['status']) ?></td>
+          <td class="muted"><?= T::e($m['to_e164']) ?></td>
+          <td><?= T::e($m['body']) ?></td>
+          <td><?= T::e($m['segments']) ?></td>
+        </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+</div>

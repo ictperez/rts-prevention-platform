@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Domain\Risk;
+
+use Rts\Domain\Order\LifecycleState;
+
+/**
+ * The transparent additive model (CLAUDE.md §10.2).
+ *
+ *     score = sum( weight x decay(age) )
+ *
+ * Pure by contract: the same order, signals and config always produce the same
+ * assessment. No I/O, no ambient clock, no randomness - `now` is a parameter
+ * precisely so that a score can be recomputed identically a month later while
+ * investigating why an order was flagged.
+ *
+ * **AI may contribute a signal. It may never produce the score.** An intent
+ * classified from an inbound message enters here as a ReasonCode like any other
+ * observation, weighted by the same configuration and shown to the operator
+ * with the same explanation.
+ */
+final class RiskScorer
+{
+    public function __construct(private readonly RiskWeights $config)
+    {
+    }
+
+    /**
+     * @param list<Signal> $signals
+     */
+    public function score(array $signals, LifecycleState $state, int $nowMillis): RiskAssessment
+    {
+        // A resolving signal removes the thing it resolves outright, rather
+        // than offsetting it with negative points (§10.5.6). Offsetting would
+        // leave the operator reading "address correction pending" on an order
+        // whose correction was applied an hour ago.
+        $cleared = [];
+        foreach ($signals as $signal) {
+            foreach ($signal->code->clears() as $code) {
+                $cleared[$code->value] = true;
+            }
+        }
+
+        $reasons = [];
+        $score = 0.0;
+
+        foreach ($signals as $signal) {
+            if ($signal->code->isRiskReducing()) {
+                continue;
+            }
+            if (isset($cleared[$signal->code->value])) {
+                continue;
+            }
+
+            $weight = $this->config->weightFor($signal->code);
+
+            // One signal changes severity with context rather than with time:
+            // a pending address correction is survivable before dispatch and
+            // near-certain RTS once the parcel is moving to the old address.
+            if ($signal->code === ReasonCode::ADDRESS_CORRECTION_PENDING && $state->isDispatched()) {
+                $weight = max($weight, $this->config->thresholds['CRITICAL'] ?? $weight);
+            }
+
+            $points = round($weight * $this->decay($signal->observedAtMillis, $nowMillis), 2);
+            if ($points <= 0.0) {
+                continue;
+            }
+
+            $score += $points;
+            $reasons[] = [
+                'code' => $signal->code->value,
+                'points' => $points,
+                'explain' => $signal->code->explain(),
+            ];
+        }
+
+        usort($reasons, static fn (array $a, array $b): int => $b['points'] <=> $a['points']);
+
+        return new RiskAssessment(
+            score: round($score, 2),
+            level: $this->config->levelFor($score),
+            reasons: $reasons,
+            clearedCodes: array_keys($cleared),
+            modelVersion: $this->config->modelVersion,
+            computedAtMillis: $nowMillis,
+        );
+    }
+
+    /**
+     * Exponential decay by half-life.
+     *
+     * A signal observed now counts fully; one observed a half-life ago counts
+     * half. Future timestamps - clock skew on a device, a mis-parsed courier
+     * event - are clamped to full weight rather than amplified.
+     */
+    private function decay(int $observedAtMillis, int $nowMillis): float
+    {
+        $ageMillis = max(0, $nowMillis - $observedAtMillis);
+        $halfLifeMillis = $this->config->halfLifeDays * 86_400_000;
+
+        if ($halfLifeMillis <= 0) {
+            return 1.0;
+        }
+
+        return 2 ** (-$ageMillis / $halfLifeMillis);
+    }
+}

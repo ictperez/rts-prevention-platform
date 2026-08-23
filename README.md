@@ -139,6 +139,23 @@ nothing else**: no RTS logic, no Pancake, no messaging, no console. It consumes
 See [`docs/adr/ADR-001-cloud-bootstrap.md`](docs/adr/ADR-001-cloud-bootstrap.md)
 and [`docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md`](docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md).
 
+The third is `web/` — **the RTS Prevention Platform itself**: the dashboard,
+orders, customers, the risk model and the SMS workflows. It talks to an
+`SmsTransport` port, never to a phone, so the whole application is developed and
+tested against an in-memory fake. Runs on PHP with no framework.
+
+```
+web/
+├── src/Domain/          Pure logic: lifecycle rules, risk model, messaging types
+├── src/Application/     Wiring, the single send pipeline, controllers
+├── src/Infrastructure/  PDO repositories, the fake SMS transport, HTTP
+├── templates/           Plain PHP templates, every value escaped
+└── public/              The only web-reachable directory
+```
+
+See [`docs/RTS_WEB_APPLICATION_PLAN.md`](docs/RTS_WEB_APPLICATION_PLAN.md) for
+the audit, the domain model and the slice plan.
+
 ```
 cloud/
 ├── domain/   The four endpoints, transport-free and clock-injected

@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Tests\Integration;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Rts\Application\App;
+use Rts\Application\Gates;
+use Rts\Domain\Order\Customer;
+use Rts\Domain\Order\LifecycleState;
+use Rts\Domain\Order\Order;
+use Rts\Domain\Order\RiskLevel;
+use Rts\Infrastructure\Persistence\Database;
+use Rts\Infrastructure\Sms\FakeSmsTransport;
+
+/**
+ * Every screen renders, through the real router and the real templates.
+ *
+ * No browser and no server: the router returns a status and a body, which is
+ * enough to catch the failures that actually happen - a template referencing a
+ * variable a controller stopped passing, an unescaped value, a broken route.
+ */
+final class WebRoutesTest extends TestCase
+{
+    private App $app;
+
+    protected function setUp(): void
+    {
+        $db = Database::inMemory();
+        $db->migrate();
+        $this->app = new App($db, Gates::allClosed(), new FakeSmsTransport(1_700_000_000_000));
+
+        $this->app->customers->save(new Customer('cus_1', 'Maria Santos', '+63000000101'));
+        $this->app->orders->save(new Order(
+            orderId: 'ord_1',
+            customerId: 'cus_1',
+            lifecycleState: LifecycleState::IN_TRANSIT,
+            riskLevel: RiskLevel::HIGH,
+            codAmount: '1250.00',
+            currency: 'PHP',
+            addressLine: 'Unit 1, 123 Sample Street',
+            barangay: 'Poblacion',
+            cityMunicipality: 'Makati',
+            province: 'Metro Manila',
+            createdAtMillis: 1_700_000_000_000,
+            items: [['sku' => 'SKU-1', 'name' => 'Wireless earbuds', 'qty' => 1, 'unitPrice' => '1250.00']],
+            riskScore: 55.0,
+        ));
+    }
+
+    private function get(string $path): array
+    {
+        return $this->app->router()->dispatch('GET', $path);
+    }
+
+    #[Test]
+    public function every_mvp_screen_renders(): void
+    {
+        foreach (['/', '/orders', '/orders/ord_1', '/customers', '/messages', '/safety'] as $path) {
+            $response = $this->get($path);
+            self::assertSame(200, $response['status'], "$path did not render");
+            self::assertStringContainsString('<!doctype html>', $response['body'], $path);
+        }
+    }
+
+    #[Test]
+    public function the_dashboard_leads_with_orders_that_need_attention(): void
+    {
+        $body = $this->get('/')['body'];
+
+        self::assertStringContainsString('Needs attention', $body);
+        self::assertStringContainsString('ord_1', $body);
+        self::assertStringContainsString('HIGH', $body);
+    }
+
+    #[Test]
+    public function the_dashboard_states_that_sending_is_closed(): void
+    {
+        // An operator must never be in doubt about whether this system is
+        // capable of messaging a customer right now.
+        $body = $this->get('/')['body'];
+
+        self::assertStringContainsString('SMS sending is CLOSED', $body);
+        self::assertStringContainsString('FAKE', $body);
+    }
+
+    #[Test]
+    public function the_order_page_explains_the_risk_rather_than_only_scoring_it(): void
+    {
+        $body = $this->get('/orders/ord_1')['body'];
+
+        self::assertStringContainsString('Why this order is scored as it is', $body);
+        self::assertStringContainsString('IN_TRANSIT', $body);
+    }
+
+    #[Test]
+    public function customer_numbers_are_masked_on_screen(): void
+    {
+        $body = $this->get('/customers')['body'];
+
+        self::assertStringNotContainsString('+63000000101', $body, 'a full number must never be displayed');
+        self::assertStringContainsString('0101', $body);
+    }
+
+    #[Test]
+    public function an_unknown_order_is_a_404_not_a_crash(): void
+    {
+        $response = $this->get('/orders/ord_does_not_exist');
+
+        self::assertSame(404, $response['status']);
+        self::assertStringContainsString('Not found', $response['body']);
+    }
+
+    #[Test]
+    public function an_unknown_path_is_a_404(): void
+    {
+        self::assertSame(404, $this->get('/nope')['status']);
+    }
+
+    #[Test]
+    public function order_data_is_escaped_because_it_is_external_input(): void
+    {
+        $this->app->customers->save(new Customer('cus_x', '<script>alert(1)</script>', '+63000000109'));
+
+        $body = $this->get('/customers')['body'];
+
+        self::assertStringNotContainsString('<script>alert(1)</script>', $body);
+        self::assertStringContainsString('&lt;script&gt;', $body);
+    }
+}

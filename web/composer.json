@@ -1,0 +1,23 @@
+{
+    "name": "rts/prevention-platform",
+    "description": "RTS Prevention Platform - web application",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": { "Rts\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Rts\\Tests\\": "tests/" }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
