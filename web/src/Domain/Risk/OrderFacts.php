@@ -30,6 +30,12 @@ final readonly class OrderFacts
      * @param int $failedDeliveryAttempts counted from the order's own timeline
      * @param int $createdAtMillis when the order was placed
      * @param int $nowMillis evaluation time - a parameter, never the ambient clock
+     * @param list<array{code:ReasonCode,atMillis:int,detail:string}> $inboundSignals
+     *        signals the customer's own replies produced, already classified.
+     *        They arrive pre-formed rather than as raw text because
+     *        classification is a separate pure step (catalogue §10) - a rule in
+     *        here that read message bodies would be a second, unaudited
+     *        classifier.
      */
     public function __construct(
         public LifecycleState $lifecycleState,
@@ -43,6 +49,7 @@ final readonly class OrderFacts
         public int $nowMillis,
         public ?int $lastDeliveryFailureAtMillis = null,
         public ?int $deliveryConfirmedAtMillis = null,
+        public array $inboundSignals = [],
     ) {
     }
 }

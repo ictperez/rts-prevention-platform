@@ -15,19 +15,23 @@ use Rts\Domain\Order\LifecycleState;
  *
  * ### What this derives, and why only this
  *
- * Six of the fourteen signals in §10.3 can be established from data the
- * platform already holds. The rest cannot, yet, and are **not** approximated:
+ * Six signals come from the order's own stored data, and seven more now arrive
+ * from classified customer replies (catalogue §11). The rest still cannot be
+ * established, and are **not** approximated:
  *
  * | Signal | Needs | Slice |
  * | --- | --- | --- |
- * | `CANCELLATION_REQUESTED`, `DID_NOT_ORDER`, `CUSTOMER_UNAVAILABLE`, `COMMS_INDICATE_DIFFICULTY`, `CUSTOMER_CONFIRMED_DETAILS` | inbound classification | 5 |
- * | `*_CORRECTION_PENDING`, `CORRECTION_APPLIED` | the change-request flow | 6 |
- * | `ACTIVE_REVIEW_UNANSWERED` | the review-token flow, and replies linked to orders | 5-6 |
- * | `NO_RESPONSE_TO_CRITICAL`, `RESCHEDULE_CONFIRMED` | conversation state | 5 |
+ * | `COMMS_INDICATE_DIFFICULTY` | a definition of what "expressing difficulty" *is* - catalogue §11 names the mapping but no dictionary decides it | not specified |
+ * | `RESCHEDULE_CONFIRMED` | an **agreed** reschedule, which is a courier outcome, not a customer reply | needs courier capability (U5, U7) |
+ * | `NO_RESPONSE_TO_CRITICAL` | a definition of which messages are critical, and a window | not specified |
+ * | `CORRECTION_APPLIED` | the change-request approval flow | 6 |
+ * | `ACTIVE_REVIEW_UNANSWERED` | the review-token flow | 6 |
  *
  * Guessing at any of them would put a reason in front of an operator that the
  * data does not support, and an operator who learns the reasons are unreliable
- * stops reading them.
+ * stops reading them. `COMMS_INDICATE_DIFFICULTY` is the sharpest case: it
+ * would be easy to invent a keyword list for it, and inventing one would be
+ * inventing a business rule nobody approved.
  */
 final class SignalDeriver
 {
@@ -121,6 +125,22 @@ final class SignalDeriver
                 $facts->lastDeliveryFailureAtMillis ?? $facts->nowMillis,
                 'one failed attempt',
             );
+        }
+
+        // --- signals from the customer's own replies (catalogue §11) --------
+        //
+        // Already classified, and passed in as reason codes. This method does
+        // not read message text and must never learn to: classification is a
+        // separate pure step whose every decision is recorded, and a second
+        // classifier hidden in the risk model would produce reasons nobody
+        // could trace back to a message.
+        //
+        // OPT_OUT is absent from the catalogue's mapping and absent here.
+        // Withdrawing consent to messaging says nothing about willingness to
+        // accept the parcel; scoring it would penalise a customer for
+        // exercising a right, and would be both unfair and wrong.
+        foreach ($facts->inboundSignals as $inbound) {
+            $signals[] = new Signal($inbound['code'], $inbound['atMillis'], $inbound['detail']);
         }
 
         return $signals;

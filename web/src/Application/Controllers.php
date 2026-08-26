@@ -34,6 +34,9 @@ final class Controllers
         $router->get('/messages', $this->messages(...));
         $router->get('/templates', $this->templatesScreen(...));
         $router->get('/automations', $this->automations(...));
+        $router->get('/interventions', $this->interventions(...));
+        $router->get('/conversations', $this->conversations(...));
+        $router->get('/conversations/{conversationId}', $this->conversation(...));
         $router->get('/safety', $this->safety(...));
 
         return $router;
@@ -77,6 +80,8 @@ final class Controllers
             'assessment' => $this->app->orders->latestRiskAssessment($order->orderId),
             'outbox' => $this->app->messages->outboxForOrder($order->orderId),
             'runs' => $this->app->automations->runsForOrder($order->orderId),
+            'interventions' => $this->app->interventions->forOrder($order->orderId),
+            'conversation' => $this->app->conversations->findFor($order->customerId, $order->orderId),
         ]));
     }
 
@@ -108,6 +113,64 @@ final class Controllers
         return Response::html(Template::page('automations', 'Automations', [
             'automations' => $this->app->automations->all(),
             'runs' => $this->app->automations->recentRuns(50),
+        ]));
+    }
+
+    /**
+     * The operator's work list.
+     *
+     * An intervention nobody works is not an intervention, so this screen leads
+     * with what is overdue and why the case exists - the customer's own words,
+     * not the platform's summary of them.
+     */
+    private function interventions(): array
+    {
+        return Response::html(Template::page('interventions', 'Intervention queue', [
+            'queue' => $this->app->interventionService->queue(100),
+            'counts' => $this->app->interventions->countsByStatus(),
+            'customers' => $this->customerIndex(),
+            'now' => (int) (microtime(true) * 1000),
+        ]));
+    }
+
+    private function conversations(): array
+    {
+        return Response::html(Template::page('conversations', 'Conversations', [
+            'conversations' => $this->app->conversations->recent(100),
+            'customers' => $this->customerIndex(),
+            'quarantined' => $this->app->inboundMessages->quarantined(20),
+        ]));
+    }
+
+    /**
+     * One thread, with the order beside it.
+     *
+     * §9.5: staff see the conversation next to the order timeline, risk score
+     * and reasons. Context is what makes an operator's reply effective - a
+     * message read without the order's state behind it is a guess.
+     */
+    private function conversation(array $params): array
+    {
+        $conversation = $this->app->conversations->find($params['conversationId'] ?? '');
+        if ($conversation === null) {
+            return Response::html(Template::page('not_found', 'Conversation not found', [
+                'path' => '/conversations/' . ($params['conversationId'] ?? ''),
+            ]), 404);
+        }
+
+        $order = $conversation->orderId === null ? null : $this->app->orders->find($conversation->orderId);
+
+        return Response::html(Template::page('conversation', 'Conversation', [
+            'conversation' => $conversation,
+            'messages' => $this->app->conversations->messages($conversation->conversationId),
+            'customer' => $this->app->customers->find($conversation->customerId),
+            'order' => $order,
+            'assessment' => $order === null
+                ? null
+                : $this->app->orders->latestRiskAssessment($order->orderId),
+            'interventions' => $order === null
+                ? []
+                : $this->app->interventions->forOrder($order->orderId),
         ]));
     }
 

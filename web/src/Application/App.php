@@ -9,7 +9,12 @@ use Rts\Application\Automation\AutomationEngine;
 use Rts\Application\Automation\DryRunActionExecutor;
 use Rts\Application\Automation\LiveActionExecutor;
 use Rts\Domain\Messaging\SmsTransport;
+use Rts\Domain\Inbound\ActionPolicy;
+use Rts\Domain\Inbound\Classifier;
 use Rts\Domain\Repository\AutomationRepository;
+use Rts\Domain\Repository\ConversationRepository;
+use Rts\Domain\Repository\InboundMessageRepository;
+use Rts\Domain\Repository\InterventionRepository;
 use Rts\Domain\Repository\TaskRepository;
 use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Repository\CustomerRepository;
@@ -24,6 +29,9 @@ use Rts\Infrastructure\Persistence\Database;
 use Rts\Infrastructure\Persistence\PdoCustomerRepository;
 use Rts\Infrastructure\Persistence\PdoMessageRepository;
 use Rts\Infrastructure\Persistence\PdoAutomationRepository;
+use Rts\Infrastructure\Persistence\PdoConversationRepository;
+use Rts\Infrastructure\Persistence\PdoInboundMessageRepository;
+use Rts\Infrastructure\Persistence\PdoInterventionRepository;
 use Rts\Infrastructure\Persistence\PdoOrderRepository;
 use Rts\Infrastructure\Persistence\PdoTaskRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
@@ -56,6 +64,12 @@ final class App
     public readonly AutomationRepository $automations;
     public readonly TaskRepository $tasks;
     public readonly AutomationEngine $engine;
+    public readonly InterventionRepository $interventions;
+    public readonly ConversationRepository $conversations;
+    public readonly InboundMessageRepository $inboundMessages;
+    public readonly InterventionService $interventionService;
+    public readonly SuppressionService $suppression;
+    public readonly InboundPipeline $inbound;
 
     public function __construct(
         public readonly Database $db,
@@ -66,7 +80,9 @@ final class App
         $this->orders = new PdoOrderRepository($db);
         $this->customers = new PdoCustomerRepository($db);
         $this->messages = new PdoMessageRepository($db);
-        $this->sms = new SmsDispatcher($transport, $this->messages, $gates);
+        // The dispatcher is given the customer repository so suppression is
+        // checked in the send path itself (§13.3.3), not by each caller.
+        $this->sms = new SmsDispatcher($transport, $this->messages, $gates, $this->customers);
         $this->scorer = new RiskScorer($weights ?? RiskWeights::placeholder());
         $this->lifecycle = new LifecycleEngine();
         $this->templates = new PdoTemplateRepository($db);
@@ -87,12 +103,31 @@ final class App
             $this->scorer,
             $this->engine,
         );
+        $this->interventions = new PdoInterventionRepository($db);
+        $this->conversations = new PdoConversationRepository($db);
+        $this->inboundMessages = new PdoInboundMessageRepository($db);
         $this->risk = new RiskAssessmentService(
             $this->orders,
             $this->customers,
             $this->messages,
             $this->orderService,
             new SignalDeriver(),
+            $this->conversations,
+        );
+        $this->interventionService = new InterventionService($this->interventions, $this->orders);
+        $this->suppression = new SuppressionService($this->customers, $this->messages);
+        $this->inbound = new InboundPipeline(
+            $this->inboundMessages,
+            $this->customers,
+            $this->orders,
+            $this->conversations,
+            $this->messages,
+            $this->tasks,
+            $this->risk,
+            $this->interventionService,
+            $this->suppression,
+            new Classifier(),
+            new ActionPolicy(),
         );
     }
 

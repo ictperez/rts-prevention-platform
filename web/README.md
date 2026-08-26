@@ -33,6 +33,9 @@ php vendor/bin/phpunit
 | `php bin/console automations` | Shows the stored automations, their conditions and actions |
 | `php bin/console runs` | Shows the most recent automation runs |
 | `php bin/console dry-run <order_id> [TRIGGER]` | Evaluates automations against a real order, executing nothing (§8.7) |
+| `php bin/console inbound <+63…> "<message>"` | Classifies a reply and prints the decision, including what was refused |
+| `php bin/console interventions` | Shows the open intervention queue |
+| `php bin/console conversations` | Shows the recent conversation threads |
 | `php bin/console assess` | Re-derives signals for every order and rescores it |
 | `php bin/console drain` | Pulls delivery events and inbound messages from the transport |
 | `php bin/console gates` | Prints the safety flags and the active transport |
@@ -40,6 +43,11 @@ php vendor/bin/phpunit
 `dry-run` is how an automation is reviewed before it is enabled. It uses a
 separate executor that holds no dispatcher, no repositories and no transport, so
 it cannot send or write anything even if a branch were wrong.
+
+`inbound` is the fastest way to see the central rule at work: a message reading
+`CANCEL` produces an intervention a person must approve and prints
+`REFUSED  the order is NOT cancelled`. Classification describes what the
+customer appears to want; it never authorises anything.
 
 ## Safety
 
@@ -54,7 +62,8 @@ the safe value.
 
 ```
 src/Domain/         Pure logic - lifecycle rules, risk model, templates,
-                    automation conditions. No I/O, no clock, no framework.
+                    automation conditions, inbound classification and the
+                    action policy. No I/O, no clock, no framework.
 src/Application/    Wiring, the send pipeline, controllers.
 src/Infrastructure/ Adapters - PDO repositories, the fake transport, HTTP.
 templates/          Plain PHP templates. Every value is escaped.

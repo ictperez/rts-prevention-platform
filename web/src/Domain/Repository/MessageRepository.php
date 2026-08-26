@@ -47,6 +47,29 @@ interface MessageRepository
     /** @return list<array<string,mixed>> */
     public function recentInbound(int $limit = 50): array;
 
+    /**
+     * The most recent outbound message to this number, if any.
+     *
+     * Supplies both halves of the reply context: which order we last wrote to
+     * them about (§6.4 rank 2), and what that message invited (§7.3). Without
+     * the second, an inbound "YES" is unresolvable.
+     *
+     * @return array{orderId:?string,templateId:?string,expectedReplyContext:?string,sentAtMillis:int}|null
+     */
+    public function lastOutboundTo(string $toE164): ?array;
+
+    /**
+     * Cancels every still-queued message for this customer.
+     *
+     * Required by §9.4: an opt-out stops pending sends, not only future ones.
+     * Returns how many were stopped, because "we suppressed them" and "we
+     * suppressed them and caught three messages on the way out" are different
+     * facts and the audit record should carry the second.
+     *
+     * @return int how many were cancelled
+     */
+    public function cancelQueuedFor(string $customerId, MessageStatus $status, string $reason): int;
+
     /** @return array<string,int> status => count */
     public function countsByStatus(): array;
 }

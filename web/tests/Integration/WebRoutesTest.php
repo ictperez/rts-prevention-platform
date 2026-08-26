@@ -59,7 +59,10 @@ final class WebRoutesTest extends TestCase
     #[Test]
     public function every_mvp_screen_renders(): void
     {
-        foreach (['/', '/orders', '/orders/ord_1', '/customers', '/messages', '/templates', '/safety'] as $path) {
+        foreach ([
+            '/', '/orders', '/orders/ord_1', '/customers', '/messages',
+            '/templates', '/automations', '/interventions', '/conversations', '/safety',
+        ] as $path) {
             $response = $this->get($path);
             self::assertSame(200, $response['status'], "$path did not render");
             self::assertStringContainsString('<!doctype html>', $response['body'], $path);
@@ -167,6 +170,67 @@ final class WebRoutesTest extends TestCase
         $this->app->customers->save(new Customer('cus_x', '<script>alert(1)</script>', '+63000000109'));
 
         $body = $this->get('/customers')['body'];
+
+        self::assertStringNotContainsString('<script>alert(1)</script>', $body);
+        self::assertStringContainsString('&lt;script&gt;', $body);
+    }
+
+    #[Test]
+    public function the_conversation_screen_shows_the_classification_and_what_was_refused(): void
+    {
+        // The operator's question is "why did this customer get this, and why
+        // didn't we do what they asked" - both halves have to be on the page.
+        $this->app->inbound->process(
+            new \Rts\Domain\Messaging\InboundMessage(
+                'dmsg_1',
+                '+639000000101',
+                'cancel po',
+                1_700_000_100_000,
+            ),
+            1_700_000_100_000,
+        );
+
+        $conversation = $this->app->conversations->recent()[0];
+        $body = $this->get('/conversations/' . $conversation->conversationId)['body'];
+
+        self::assertStringContainsString('CANCELLATION_REQUEST', $body);
+        self::assertStringContainsString('CANCEL', $body);
+        self::assertStringContainsString('Refused', $body);
+        self::assertStringContainsString('NOT cancelled', $body);
+    }
+
+    #[Test]
+    public function the_intervention_queue_says_what_it_cannot_do(): void
+    {
+        $body = $this->get('/interventions')['body'];
+
+        // A fragment short enough to survive the template's line wrapping.
+        self::assertStringContainsString('It never, by itself, permits', $body);
+        self::assertStringContainsString('gated, human-approved and audited', $body);
+    }
+
+    #[Test]
+    public function an_unknown_conversation_is_a_404_not_a_crash(): void
+    {
+        self::assertSame(404, $this->get('/conversations/conv_nope')['status']);
+    }
+
+    #[Test]
+    public function a_customer_message_is_escaped_on_the_conversation_screen(): void
+    {
+        // Inbound SMS is external input and a customer can write anything.
+        $this->app->inbound->process(
+            new \Rts\Domain\Messaging\InboundMessage(
+                'dmsg_x',
+                '+639000000101',
+                'cancel <script>alert(1)</script>',
+                1_700_000_100_000,
+            ),
+            1_700_000_100_000,
+        );
+
+        $conversation = $this->app->conversations->recent()[0];
+        $body = $this->get('/conversations/' . $conversation->conversationId)['body'];
 
         self::assertStringNotContainsString('<script>alert(1)</script>', $body);
         self::assertStringContainsString('&lt;script&gt;', $body);

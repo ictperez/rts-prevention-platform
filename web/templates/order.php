@@ -114,3 +114,30 @@
     </table>
   <?php endif; ?>
 </div>
+
+<div class="card">
+  <h2>Interventions</h2>
+  <?php if ($interventions === []): ?>
+    <p class="muted">No intervention has been raised for this order.</p>
+  <?php else: ?>
+    <table>
+      <tr><th>Type</th><th>Status</th><th>Raised at</th><th>Because</th><th>Approval</th></tr>
+      <?php foreach ($interventions as $i): ?>
+        <tr>
+          <td class="state"><?= T::e($i->type->value) ?></td>
+          <td><span class="pill o-<?= $i->status->value === 'RESOLVED' ? 'SUCCESS' : 'FAILED' ?>">
+            <?= T::e($i->status->value) ?></span></td>
+          <td class="muted"><?= T::e(date('Y-m-d H:i', intdiv($i->createdAtMillis, 1000))) ?>
+            · <span class="pill r-<?= T::e($i->riskLevelAtCreation->value) ?>">
+              <?= T::e($i->riskLevelAtCreation->value) ?></span></td>
+          <td class="muted"><?= T::e($i->classificationIntent ?? implode(', ', array_map('strval', $i->triggerReasons))) ?></td>
+          <td class="muted"><?= $i->requiresHumanApproval ? 'human required' : 'automatic' ?></td>
+        </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+  <?php if ($conversation !== null): ?>
+    <p style="margin-bottom:0"><a class="row" href="/conversations/<?= T::e($conversation->conversationId) ?>">
+      Open the conversation →</a></p>
+  <?php endif; ?>
+</div>

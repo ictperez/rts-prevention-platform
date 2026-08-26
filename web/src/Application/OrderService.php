@@ -13,6 +13,7 @@ use Rts\Domain\Order\TransitionDecision;
 use Rts\Application\Automation\AutomationEngine;
 use Rts\Domain\Automation\AutomationTrigger;
 use Rts\Domain\Order\LifecycleState;
+use Rts\Domain\Order\RiskLevel;
 use Rts\Domain\Repository\OrderRepository;
 use Rts\Domain\Risk\RiskAssessment;
 use Rts\Domain\Risk\RiskScorer;
@@ -136,6 +137,7 @@ final class OrderService
      */
     public function rescore(Order $order, array $signals, int $nowMillis): RiskAssessment
     {
+        $previousLevel = $order->riskLevel;
         $assessment = $this->scorer->score($signals, $order->lifecycleState, $nowMillis);
 
         $order->riskLevel = $assessment->level;
@@ -143,6 +145,61 @@ final class OrderService
         $this->orders->save($order);
         $this->orders->appendRiskScore($order->orderId, $assessment);
 
+        $this->fireRiskThresholdCrossing($order, $previousLevel, $assessment, $nowMillis);
+
         return $assessment;
+    }
+
+    /**
+     * Fires `RTS_RISK` on an upward threshold crossing (CLAUDE.md §10.4).
+     *
+     * **Once per level per order**, not on every recalculation. Risk is
+     * recomputed on every relevant event, so an order sitting at HIGH would
+     * otherwise raise a case each time anything happened to it, and the
+     * intervention queue would fill with duplicates until an operator stopped
+     * reading it.
+     *
+     * Three properties this deliberately has:
+     *
+     *  - **The lifecycle state is not touched.** `RTS_RISK` is an overlay, not
+     *    a stage (§5.3). An order can be at risk while `ORDER_CREATED`,
+     *    `IN_TRANSIT` or `DELIVERY_FAILED`, and moving it to a "risk state"
+     *    would erase where it actually is.
+     *  - **A jump fires once.** An order going straight from NONE to CRITICAL
+     *    crosses three thresholds; it raises one case at the level it reached,
+     *    and the levels it passed through are recorded as crossed so a later
+     *    dip and re-climb does not raise them again.
+     *  - **Falling does not fire anything.** Only upward crossings raise cases.
+     */
+    private function fireRiskThresholdCrossing(
+        Order $order,
+        RiskLevel $previousLevel,
+        RiskAssessment $assessment,
+        int $nowMillis,
+    ): void {
+        $level = $assessment->level;
+
+        if (!$level->isHigherThan($previousLevel) || !$level->warrantsIntervention()) {
+            return;
+        }
+        if ($this->orders->hasFiredRiskTrigger($order->orderId, $level)) {
+            return;
+        }
+
+        foreach (RiskLevel::cases() as $crossed) {
+            if ($crossed->warrantsIntervention() && $crossed->rank() <= $level->rank()) {
+                $this->orders->recordRiskTriggerFire($order->orderId, $crossed, $assessment->score, $nowMillis);
+            }
+        }
+
+        $this->fireTrigger(
+            AutomationTrigger::RTS_RISK,
+            $order,
+            $nowMillis,
+            // The source event id makes the automation engine's idempotency key
+            // agree with this rule rather than fight it: the same crossing
+            // cannot run an automation twice.
+            sprintf('risk_%s_%s', $order->orderId, $level->value),
+        );
     }
 }

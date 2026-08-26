@@ -32,6 +32,18 @@ enum MessageStatus: string
     /** The send was interrupted and cannot be proven either way; never re-sent. */
     case SEND_INDETERMINATE = 'SEND_INDETERMINATE';
 
+    /**
+     * Stopped by the platform before it was ever handed to a transport.
+     *
+     * The **one** status here with no counterpart in the gateway contract, and
+     * deliberately so: this happens entirely platform-side, to a message still
+     * sitting in the outbox. §9.4 requires that an opt-out cancels pending
+     * sends as well as future ones - a queued message is one the customer has
+     * not received and has just told us not to send - and marking it SENT or
+     * quietly deleting it would both be lies about what happened.
+     */
+    case CANCELLED = 'CANCELLED';
+
     public function isTerminal(): bool
     {
         return in_array($this, [
@@ -41,6 +53,7 @@ enum MessageStatus: string
             self::EXPIRED,
             self::SEND_FAILED,
             self::SEND_INDETERMINATE,
+            self::CANCELLED,
         ], true);
     }
 

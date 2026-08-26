@@ -51,6 +51,64 @@ final class Database
         foreach (self::schema() as $statement) {
             $this->pdo->exec($statement);
         }
+
+        $this->addMissingColumns();
+    }
+
+    /**
+     * Adds columns a later slice introduced to tables that already exist.
+     *
+     * `CREATE TABLE IF NOT EXISTS` does nothing to a table that is already
+     * there, so a developer who ran an earlier slice keeps an old shape and the
+     * application fails on the first query naming a new column. This closes
+     * that gap without a migration framework.
+     *
+     * **Additive only.** It adds columns and never drops, renames or retypes
+     * one - a schema step that could destroy data has no business running
+     * automatically at startup.
+     *
+     * The probe is a `SELECT` rather than `PRAGMA table_info`, which is
+     * SQLite-only: the same code has to work against MySQL where this is
+     * hosted, and a schema step that only runs correctly in development is
+     * worse than none.
+     *
+     * @var array<string,array<string,string>> table => column => DDL type
+     */
+    private function addMissingColumns(): void
+    {
+        $expected = [
+            'inbound_messages' => [
+                'order_match_method' => 'TEXT NULL',
+                'quarantined' => 'INTEGER NOT NULL DEFAULT 0',
+                'processed_at' => 'INTEGER NULL',
+                'correlation_id' => 'TEXT NULL',
+            ],
+            'sms_outbox' => [
+                'template_id' => 'TEXT NULL',
+                'template_version' => 'INTEGER NULL',
+                'expected_reply_context' => 'TEXT NULL',
+            ],
+        ];
+
+        foreach ($expected as $table => $columns) {
+            foreach ($columns as $column => $type) {
+                if ($this->hasColumn($table, $column)) {
+                    continue;
+                }
+                $this->pdo->exec(sprintf('ALTER TABLE %s ADD COLUMN %s %s', $table, $column, $type));
+            }
+        }
+    }
+
+    private function hasColumn(string $table, string $column): bool
+    {
+        try {
+            $this->pdo->query(sprintf('SELECT %s FROM %s LIMIT 1', $column, $table));
+
+            return true;
+        } catch (\PDOException) {
+            return false;
+        }
     }
 
     /** @return list<string> */
@@ -226,13 +284,126 @@ final class Database
             'CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status, created_at)',
 
             // The raw body is stored exactly as received and never rewritten.
+            // The match columns record how the sender and order were
+            // identified - including that they were not, which is why
+            // quarantined is a column and not an absent row.
             'CREATE TABLE IF NOT EXISTS inbound_messages (
                 device_message_id TEXT PRIMARY KEY,
                 from_e164 TEXT NOT NULL,
                 body TEXT NOT NULL,
                 customer_id TEXT NULL,
                 order_id TEXT NULL,
+                order_match_method TEXT NULL,
+                quarantined INTEGER NOT NULL DEFAULT 0,
+                processed_at INTEGER NULL,
+                correlation_id TEXT NULL,
                 received_at INTEGER NOT NULL
+            )',
+
+            'CREATE TABLE IF NOT EXISTS conversations (
+                conversation_id TEXT PRIMARY KEY,
+                customer_id TEXT NOT NULL,
+                order_id TEXT NULL,
+                state TEXT NOT NULL,
+                assignee TEXT NULL,
+                last_inbound_at INTEGER NULL,
+                last_outbound_at INTEGER NULL,
+                awaiting_reply_context TEXT NULL,
+                awaiting_since INTEGER NULL,
+                intervention_id TEXT NULL,
+                summary TEXT NOT NULL DEFAULT \'\',
+                inbound_channel_id TEXT NULL,
+                outbound_channel_id TEXT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_conversations_customer
+             ON conversations (customer_id, order_id)',
+
+            // Append-only. The classification columns are frozen at the moment
+            // of classification: the order will have moved on by the time
+            // anyone asks why a message was read the way it was, and a record
+            // that re-reads current state answers a different question.
+            'CREATE TABLE IF NOT EXISTS conversation_messages (
+                conv_message_id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                source_ref TEXT NOT NULL,
+                body TEXT NOT NULL,
+                normalized_body TEXT NULL,
+                intents TEXT NULL,
+                primary_intent TEXT NULL,
+                confidence REAL NULL,
+                classification_method TEXT NULL,
+                matched_keywords TEXT NULL,
+                matched_patterns TEXT NULL,
+                extracted_entities TEXT NULL,
+                conversation_context TEXT NULL,
+                expected_reply_context TEXT NULL,
+                order_state_at_classification TEXT NULL,
+                risk_level_at_classification TEXT NULL,
+                classifier_version TEXT NULL,
+                classification_reasoning TEXT NULL,
+                escalated_to_human INTEGER NOT NULL DEFAULT 0,
+                risk_reason_code TEXT NULL,
+                action_taken TEXT NOT NULL DEFAULT \'NONE\',
+                action_refusals TEXT NULL,
+                intervention_id TEXT NULL,
+                resulting_risk_level TEXT NULL,
+                resulting_risk_score REAL NULL,
+                template_id TEXT NULL,
+                created_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_conv_messages_thread
+             ON conversation_messages (conversation_id, created_at)',
+
+            'CREATE INDEX IF NOT EXISTS idx_conv_messages_signal
+             ON conversation_messages (risk_reason_code, created_at)',
+
+            'CREATE TABLE IF NOT EXISTS rts_interventions (
+                intervention_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                customer_id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                trigger_reasons TEXT NOT NULL,
+                risk_level_at_creation TEXT NOT NULL,
+                risk_score_at_creation REAL NOT NULL,
+                order_state_at_creation TEXT NOT NULL,
+                status TEXT NOT NULL,
+                assignee TEXT NULL,
+                due_at INTEGER NULL,
+                actions_taken TEXT NOT NULL,
+                outcome TEXT NOT NULL DEFAULT \'\',
+                resolved_at INTEGER NULL,
+                resolved_by TEXT NULL,
+                order_terminal_state TEXT NULL,
+                notes TEXT NOT NULL DEFAULT \'\',
+                correlation_id TEXT NULL,
+                idempotency_key TEXT NULL,
+                source_ref TEXT NULL,
+                classification_intent TEXT NULL,
+                requires_human_approval INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_interventions_queue
+             ON rts_interventions (status, created_at)',
+
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_interventions_key
+             ON rts_interventions (idempotency_key)',
+
+            // One row per (order, level) that has ever been crossed upward.
+            // This table **is** the "once per level per order" rule (§10.4):
+            // without it, a recalculating order would fire RTS_RISK on every
+            // pass and the intervention queue would become noise.
+            'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
+                order_id TEXT NOT NULL,
+                level TEXT NOT NULL,
+                score REAL NOT NULL,
+                fired_at INTEGER NOT NULL,
+                PRIMARY KEY (order_id, level)
             )',
         ];
     }

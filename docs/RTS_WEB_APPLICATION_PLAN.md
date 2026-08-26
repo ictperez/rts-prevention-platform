@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
-| **Last updated** | 2026-08-23 |
+| **Document version** | 1.2 |
+| **Last updated** | 2026-08-24 |
 | **Scope** | The web application that *is* the product. The Android gateway is transport underneath it |
-| **Status** | Audit complete; slices 1-4 implemented in `web/` |
+| **Status** | Audit complete; slices 1-5 implemented in `web/` |
 
 ---
 
@@ -13,10 +13,11 @@
 
 ```
    ┌──────────────────────────────────────────────────────┐
-   │  RTS WEB APPLICATION          web/   SLICES 1-4 EXIST│
+   │  RTS WEB APPLICATION          web/   SLICES 1-5 EXIST│
    │  Dashboard · Orders · Customers · Messages · Templates│
-   │  Automations · Safety                                │
+   │  Automations · Interventions · Conversations · Safety│
    │  Lifecycle engine · Risk model · Automation engine   │
+   │  Classifier · Action policy · Interventions          │
    │  Templates · Repositories                            │
    │                       │                              │
    │                 SmsTransport (port)                  │
@@ -42,7 +43,7 @@
 | --- | --- |
 | `android-gateway/` | Built, installed, running. 113 core tests. Cannot enrol - nothing to enrol against |
 | `cloud/` | Four endpoints, 32 tests, **not deployed**. Per-instance storage makes Cloud Run unusable for enrolment |
-| `web/` | Slices 1-4: domain, risk model, templates, automation engine, repositories, fake transport, seven screens, 190 tests |
+| `web/` | Slices 1-5: domain, risk model, templates, automation engine, inbound classification, interventions, conversations, ten screens, 446 tests |
 | Pancake / J&T | Not started. Every capability still **UNKNOWN** (CLAUDE.md §22.2) |
 
 **The relationship in one sentence:** the web application decides *what to say and when*; the gateway decides *nothing* and only carries it.
@@ -81,7 +82,7 @@ Entities the specification names, with no invented fields. Slice 1 implements th
 | `InboundMessage` | §4.13 | ✅ raw body preserved |
 | `SMSTemplate` | §4.10, §7.3 | Slice 3 ✅ |
 | `Automation` / `AutomationRun` | §4.17-18 | Slice 4 ✅ |
-| `RTSIntervention` | §4.21, §11.1 | Slice 5 |
+| `RTSIntervention` | §4.21, §11.1 | Slice 5 ✅ |
 | `OrderChangeRequest` / `OrderChangeAudit` | §4.8-9 | Slice 6 |
 | `GatewayDevice` | §4.16 | Exists in `cloud/` |
 
@@ -97,8 +98,8 @@ Money is a decimal string with its currency. Timestamps are integer milliseconds
 | **Customers** | Masked numbers, suppression state | ✅ |
 | **Messages** | Outbox by status, inbound verbatim | ✅ |
 | **Safety** | The six gates, and which transport is live | ✅ |
-| Intervention queue | The operator's actual work list | Slice 5 |
-| Conversation view | Reply beside order context (§9.5) | Slice 5 |
+| Intervention queue | The operator's actual work list | Slice 5 ✅ |
+| Conversation view | Reply beside order context (§9.5) | Slice 5 ✅ (read-only) |
 | Templates admin | Edit without a deploy (§7.1) | Slice 3 ✅ (read-only) |
 | Automations | Rules, and the run log that explains a message | Slice 4 ✅ (read-only) |
 
@@ -327,6 +328,170 @@ integration that passes a webhook delivery id instead would not be. Closing
 that properly needs the ingest layer (slice 8), where the vendor's own order
 identity is available.
 
+## 8e. Inbound classification and interventions — what slice 5 built
+
+`INBOUND_SMS_INTENT_CATALOG.md` and `INBOUND_SMS.md` specify this slice almost
+completely. What follows is what was implemented, and — more importantly — what
+was deliberately left out.
+
+### The one rule everything else serves
+
+> **Classification is not authorization.**
+
+The catalogue states it; slice 5 makes it structural rather than a promise:
+
+- **The classifier is pure.** It holds a dictionary and a normalizer and nothing
+  else — a reflection test asserts exactly those two properties. It has no
+  repository, no dispatcher, no order. Producing a classification *cannot*
+  change anything.
+- **The action policy is pure and holds nothing at all.**
+- **`PolicyAction` cannot express a mutation.** Its six members are
+  `SUPPRESS_MESSAGING`, `CREATE_INTERVENTION`, `CREATE_TASK`,
+  `REPLY_WITH_STATUS`, `ROUTE_TO_STAFF`, `NONE`. There is no `CANCEL_ORDER`, no
+  `UPDATE_ADDRESS`, no `WRITE_TO_PANCAKE` — not because the policy declines to
+  emit them, but because **they cannot be said**. A policy that could return
+  "cancel the order" and merely chose not to would be one bug away from
+  cancelling an order because a customer texted the word CANCEL.
+
+The safety suite runs these assertions with the gates **open**. If they passed
+only with `SMS_ALLOW_SEND` closed, they would be testing the gate rather than
+the authorization rule underneath it.
+
+### Matching layers
+
+Layer 0 (`OPT_OUT`, `DID_NOT_ORDER`) → Layer 1 exact keyword → Layer 2 pattern →
+Layer 3 contextual resolution. **There is no Layer 4.** No AI classifier exists
+in this build, and §4.1.1 requires that Layers 0–3 never need one: one of those
+two intents is a compliance obligation that cannot wait for a model, and the
+other is the highest-value RTS signal in the system.
+
+The dictionaries are **configuration** (§12) — 277 rules across 16 intents,
+versioned as `dict-2026-08-23.1`, injectable and replaceable without touching
+the classifier. Every rule was transcribed from §5. **Nothing was added**: an
+invented keyword is an invented business rule, and it would fire on real
+customer traffic before anyone noticed.
+
+### The collision register is the test suite
+
+§6's fifteen rows are each a real misclassification that plausible code would
+produce, and each has a cost. All of them pass, including the two that matter
+most:
+
+| Input | Naive | Correct | Why it matters |
+| --- | --- | --- | --- |
+| `WALA AKONG ORDER` | not home | **`DID_NOT_ORDER`** | Read as "not home", it ships a parcel that was always coming back |
+| `STOP THE DELIVERY` | opt-out | **`CANCELLATION_REQUEST`** | Read as an opt-out, it loses the cancellation *and* suppresses a customer who never asked to be suppressed |
+
+Two catalogue rules had to be read carefully to get these right:
+
+- **"Conflicting intents −0.20" is not "multiple intents".** §4.1.3 says
+  multiple intents are *normal*. Charging the modifier for mere multiplicity
+  demoted `PAKI TAWAG, MALI ADDRESS` below the understanding threshold and lost
+  the correction. Only a conflict resolved by *dropping* an intent costs
+  confidence.
+- **"High-stakes intents ignore the bands."** §8 says so explicitly, and it
+  matters: demoting a low-confidence `ADDRESS_CORRECTION` to
+  `NEEDS_HUMAN_REVIEW` would erase the risk signal saying a parcel is heading
+  for an address the customer already told us was wrong. They route to a human
+  *and* keep their identity.
+
+### Interventions
+
+The eight §11.2 types, five §4.21 statuses, and a queue ordered by risk at
+creation then age — because an intervention nobody works is not an
+intervention, and that ordering is what decides which get worked.
+
+Two properties worth stating:
+
+- **A case is filed at the risk the message caused, not the risk before it.**
+  The pipeline updates risk *before* opening the case. A reply that pushes an
+  order to HIGH and then queues as LOW is a case an operator reaches hours late.
+- **Opening a case changes nothing about the order.** `HOLD_DISPATCH` is a
+  request for a person to stop a parcel — recorded and queued. The stopping is a
+  gated, approved, audited write that does not exist yet and will not be
+  reachable from the pipeline when it does.
+
+### Inbound risk signals — seven derived, five still not
+
+| Reason code | Derived from |
+| --- | --- |
+| `DID_NOT_ORDER` | the `DID_NOT_ORDER` intent |
+| `CANCELLATION_REQUESTED` | `CANCELLATION_REQUEST` |
+| `CUSTOMER_UNAVAILABLE` | `CUSTOMER_UNAVAILABLE` |
+| `CUSTOMER_CONFIRMED_DETAILS` | `ORDER_INFORMATION_CORRECT` — clears `NOT_CONFIRMED` |
+| `ADDRESS_CORRECTION_PENDING` | `ADDRESS_CORRECTION` |
+| `CONTACT_CORRECTION_PENDING` | `PHONE_CORRECTION` |
+| `RECIPIENT_CORRECTION_PENDING` | `RECIPIENT_CORRECTION` |
+
+**Beyond the five slice 2 named.** The three `*_CORRECTION_PENDING` codes were
+added because catalogue §11 states the intent→code mapping verbatim and §7.4's
+`HOLD_DISPATCH` playbook depends on them. An `ADDRESS_CORRECTION` that raised no
+risk at all would leave the action policy incoherent. They are *pending* until
+applied, and the applying is slice 6 — so they persist, which is correct.
+
+**Still not derived, and why:**
+
+| Signal | Missing |
+| --- | --- |
+| `COMMS_INDICATE_DIFFICULTY` | §11 names the mapping ("`GENERAL_QUESTION` expressing difficulty") but **no dictionary defines what "expressing difficulty" is**. Inventing a keyword list would be inventing a business rule. |
+| `RESCHEDULE_CONFIRMED` | §11 attaches it to an *agreed* reschedule — a courier outcome, not a customer reply. What J&T supports is UNKNOWN (U5, U7). |
+| `NO_RESPONSE_TO_CRITICAL` | Nothing defines which messages are critical, or the window. |
+| `CORRECTION_APPLIED` | Needs the change-request approval flow (slice 6). |
+| `ACTIVE_REVIEW_UNANSWERED` | Needs review tokens (slice 6). |
+
+`OPT_OUT` contributes **nothing**, deliberately. Withdrawing consent to
+messaging says nothing about willingness to accept a parcel; scoring it would
+penalise a customer for exercising a right.
+
+### `RTS_RISK` threshold crossing
+
+Fired on an **upward** crossing into `MEDIUM` or above, **once per level per
+order**, recorded in `risk_trigger_fires`. Three properties, each tested:
+
+- The lifecycle state is never touched — risk is an overlay, not a stage (§5.3).
+  There is no lifecycle state called `RTS_RISK` and no transition is recorded.
+- A jump straight to `CRITICAL` fires **once**, and marks the levels it passed
+  through as crossed.
+- Falling below and climbing back does **not** re-fire. "Once per level per
+  order" is per order, not per episode; re-firing would put the same case in the
+  queue twice for one problem that never really went away.
+
+### Two changes outside the inbound path
+
+Both were gaps slice 5 exposed rather than features it wanted:
+
+1. **Suppression is now enforced in `SmsDispatcher`**, keyed on the destination
+   number (§9.4 says "to that number"), checked *before* the gate. An opt-out
+   that only stopped future callers from choosing to send would not be
+   suppression. `MessageStatus::CANCELLED` was added for messages stopped
+   platform-side — the one status with no gateway counterpart, because this
+   happens entirely before a transport is involved.
+2. **`Database::migrate()` now adds missing columns** to tables that already
+   exist. `CREATE TABLE IF NOT EXISTS` does nothing to an existing table, so
+   every schema change since slice 3 would have broken a developer's local
+   database on the first query naming a new column. Additive only — it never
+   drops, renames or retypes.
+
+### Deliberately not built
+
+- **No AI classification.** Layer 4 is a later phase and §4.1.1 requires the
+  deterministic layers never to depend on one.
+- **No auto-reply.** `REPLY_WITH_STATUS` is *permitted* by the policy and
+  performed by nothing: no `ORDER_STATUS` template exists, and §13 Q3 leaves open
+  whether auto-reply should be on at launch. The refusal is recorded rather than
+  a message invented.
+- **No `OrderChangeRequest` records.** Corrections are carried on the
+  intervention as proposals; the change-request flow is slice 6.
+- **No operator write actions in the UI.** Both new screens are read-only.
+  Claiming and resolving work through the service and are tested; putting a
+  button on them without authentication (§19.2) would be shipping half of an
+  action, which is worse than shipping none of it.
+- **`READY_TO_RECEIVE` and `DELIVERY_PROBLEM` remain absent.** §2.3 defers them
+  and Q1 asks whether to reinstate them. Their absence has a visible cost: a
+  `YES` answering an `AVAILABILITY_QUERY` has no intent to be filed under and so
+  routes to a person. That is the honest outcome, and it is recorded here rather
+  than papered over with an invented category.
+
 ## 9. Development plan
 
 Each slice ends with something runnable and tested.
@@ -337,7 +502,7 @@ Each slice ends with something runnable and tested.
 | **2** | **Signal derivation** ✅ | Six signals derived from stored data; callers name an order, not a list of signals. 100 tests |
 | **3** | **Templates + awareness message** ✅ | Editable `SMSTemplates` records with the §7.3 shape, deterministic rendering that fails closed, GSM-7/UCS-2 segment counting, `ORDER_CONFIRMATION` firing at `ORDER_CREATED`. 141 tests |
 | **4** | **Automation engine** ✅ | 13 triggers, conditions as inert data, 6 actions, mandatory idempotency with recorded `SKIPPED_DUPLICATE`, per-run decision trace, structural dry-run. 190 tests |
-| 5 | Inbound classification + interventions | Keyword layer, intent → action policy, intervention queue, conversation view |
+| **5** | **Inbound classification + interventions** ✅ | 16 intents, Layer 0 overrides, contextual resolution, action policy that cannot express a mutation, intervention queue, conversation view, 7 inbound risk signals, RTS_RISK threshold crossing. 446 tests |
 | 6 | WebCake form + change requests | Token service, correction requests, audit |
 | 7 | Gateway API in PHP | The four endpoints, validated against the Kotlin contract tests |
 | 8 | Pancake / J&T | Only after their UNKNOWNs are closed |

@@ -60,6 +60,8 @@
     <a href="/customers">Customers</a>
     <a href="/messages">Messages</a>
     <a href="/templates">Templates</a>
+    <a href="/interventions">Interventions</a>
+    <a href="/conversations">Conversations</a>
     <a href="/automations">Automations</a>
     <a href="/safety">Safety</a>
   </div>

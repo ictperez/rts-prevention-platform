@@ -236,4 +236,43 @@ final class PdoOrderRepository implements OrderRepository
             riskScore: (float) $row['rts_risk_score'],
         );
     }
+
+    public function forCustomer(string $customerId, int $limit = 50): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?',
+        );
+        $stmt->execute([$customerId, $limit]);
+
+        return array_map($this->hydrate(...), $stmt->fetchAll());
+    }
+
+    public function hasFiredRiskTrigger(string $orderId, RiskLevel $level): bool
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT 1 FROM risk_trigger_fires WHERE order_id = ? AND level = ? LIMIT 1',
+        );
+        $stmt->execute([$orderId, $level->value]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function recordRiskTriggerFire(string $orderId, RiskLevel $level, float $score, int $atMillis): void
+    {
+        $this->db->pdo->prepare(
+            'INSERT INTO risk_trigger_fires (order_id, level, score, fired_at) VALUES (?,?,?,?)
+             ON CONFLICT(order_id, level) DO NOTHING',
+        )->execute([$orderId, $level->value, $score, $atMillis]);
+    }
+
+    public function firedRiskTriggers(string $orderId): array
+    {
+        $stmt = $this->db->pdo->prepare('SELECT level FROM risk_trigger_fires WHERE order_id = ?');
+        $stmt->execute([$orderId]);
+
+        return array_values(array_filter(array_map(
+            static fn (array $row): ?RiskLevel => RiskLevel::tryFrom((string) $row['level']),
+            $stmt->fetchAll(),
+        )));
+    }
 }

@@ -61,4 +61,32 @@ interface OrderRepository
 
     /** @return array<string,int> risk level => count */
     public function countsByRiskLevel(): array;
+
+    /**
+     * Whether `RTS_RISK` has already fired for this order at this level.
+     *
+     * The "once per level per order" rule (CLAUDE.md §10.4) lives here rather
+     * than in a comparison against the previous level, because the previous
+     * level is not enough: an order that falls from HIGH to LOW and climbs back
+     * has crossed upward again, and firing a second time would put a duplicate
+     * case in a queue that is only useful while an operator trusts it.
+     */
+    /**
+     * This customer's orders, newest first.
+     *
+     * Used to identify which order an inbound reply is about (INBOUND_SMS.md
+     * §6.4). Returns all of them, not the "active" ones, because deciding what
+     * counts as active is the caller's judgement and not the store's.
+     *
+     * @return list<Order>
+     */
+    public function forCustomer(string $customerId, int $limit = 50): array;
+
+    public function hasFiredRiskTrigger(string $orderId, RiskLevel $level): bool;
+
+    /** Records that this level has been crossed upward. Idempotent. */
+    public function recordRiskTriggerFire(string $orderId, RiskLevel $level, float $score, int $atMillis): void;
+
+    /** @return list<RiskLevel> levels already fired for this order */
+    public function firedRiskTriggers(string $orderId): array;
 }

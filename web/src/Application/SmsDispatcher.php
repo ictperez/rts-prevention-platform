@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Rts\Application;
 
 use Rts\Domain\Messaging\MessageStatus;
+use Rts\Domain\Order\PhoneNumber;
 use Rts\Domain\Messaging\OutboundMessage;
 use Rts\Domain\Messaging\SendOutcome;
 use Rts\Domain\Messaging\SendResult;
 use Rts\Domain\Messaging\SmsTransport;
+use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
 
 /**
@@ -24,10 +26,20 @@ use Rts\Domain\Repository\MessageRepository;
  *
  *  1. **Persist first.** The message is recorded before anything is attempted,
  *     so a crash mid-send leaves evidence rather than a silent gap.
- *  2. **Then check the gate.** With SMS_ALLOW_SEND closed the message stays in
+ *  2. **Then check suppression.** A customer who has opted out is not messaged,
+ *     and the check happens here - once, centrally, for every message
+ *     including retries (§13.3.3). Suppression checked per caller is
+ *     suppression that will be missing from one of them.
+ *  3. **Then check the gate.** With SMS_ALLOW_SEND closed the message stays in
  *     the outbox as QUEUED and is logged. Nothing is lost and nothing is sent -
  *     which is exactly what development should look like.
- *  3. **Then hand to the transport**, which may still refuse it.
+ *  4. **Then hand to the transport**, which may still refuse it.
+ *
+ * Suppression is checked **before** the gate on purpose. Both stop the send, but
+ * they are different facts: "we would not message this person" outlives any
+ * configuration, while "sending is switched off" is a deployment state. If the
+ * gate were checked first, opening it would silently turn suppressed messages
+ * into sent ones.
  */
 final class SmsDispatcher
 {
@@ -35,6 +47,7 @@ final class SmsDispatcher
         private readonly SmsTransport $transport,
         private readonly MessageRepository $messages,
         private readonly Gates $gates,
+        private readonly ?CustomerRepository $customers = null,
     ) {
     }
 
@@ -48,6 +61,21 @@ final class SmsDispatcher
         array $provenance = [],
     ): SendResult {
         $this->messages->recordOutbound($message, $orderId, $customerId, MessageStatus::QUEUED, $provenance);
+
+        if ($this->isSuppressed($message->toE164, $customerId)) {
+            $this->messages->updateStatus(
+                $message->messageId,
+                MessageStatus::CANCELLED,
+                'recipient has opted out of messaging',
+            );
+            $this->messages->appendLog($message->messageId, 'SUPPRESSED', 'recipient has opted out');
+
+            return new SendResult(
+                SendOutcome::BLOCKED_BY_GATE,
+                $message->messageId,
+                'recipient has opted out of messaging',
+            );
+        }
 
         $blocked = $this->gates->blocksSending();
         if ($blocked !== null) {
@@ -104,6 +132,30 @@ final class SmsDispatcher
         $this->transport->acknowledge($deliveryIds, $inboundIds);
 
         return ['delivery' => count($deliveryIds), 'inbound' => count($inboundIds)];
+    }
+
+    /**
+     * Whether this recipient has withdrawn consent.
+     *
+     * Keyed on the **destination number first**, not the customer id. §9.4 says
+     * an opt-out stops messages "to that number", and it is the number the
+     * customer typed STOP from. A caller that passed no customer id - or the
+     * wrong one - would otherwise route straight past a suppression the
+     * platform has already recorded, which is the exact failure this check
+     * exists to prevent.
+     */
+    private function isSuppressed(string $toE164, ?string $customerId): bool
+    {
+        if ($this->customers === null) {
+            return false;
+        }
+
+        $normalized = PhoneNumber::normalize($toE164) ?? $toE164;
+        if ($this->customers->findByPhone($normalized)?->suppressed === true) {
+            return true;
+        }
+
+        return $customerId !== null && ($this->customers->find($customerId)?->suppressed === true);
     }
 
     public function transportName(): string

@@ -6,6 +6,8 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Rts\Application\App;
+use Rts\Application\InboundOutcome;
+use Rts\Domain\Messaging\InboundMessage;
 use Rts\Domain\Automation\AutomationTrigger;
 use Rts\Domain\Automation\DefaultAutomations;
 use Rts\Domain\Order\Customer;
@@ -92,6 +94,38 @@ switch ($command) {
         dryRun($app, $argv[2] ?? '', $argv[3] ?? AutomationTrigger::ORDER_CREATED->value, $now);
         break;
 
+    case 'inbound':
+        // Feeds a message into the pipeline exactly as the transport would.
+        // The text is a developer's, not a customer's - there is no real
+        // inbound traffic anywhere near this repository.
+        simulateInbound($app, $argv[2] ?? '', $argv[3] ?? '', $now);
+        break;
+
+    case 'interventions':
+        foreach ($app->interventionService->queue(50) as $i) {
+            printf(
+                "%-10s %-24s %-10s %-10s %s\n",
+                $i->status->value,
+                $i->type->value,
+                $i->orderId,
+                $i->riskLevelAtCreation->value,
+                $i->classificationIntent ?? implode(',', array_map('strval', $i->triggerReasons)),
+            );
+        }
+        break;
+
+    case 'conversations':
+        foreach ($app->conversations->recent(30) as $c) {
+            printf(
+                "%-14s %-22s %-12s %s\n",
+                $c->state->value,
+                $c->conversationId,
+                $c->orderId ?? '-',
+                $c->lastInboundAtMillis === null ? '-' : date('Y-m-d H:i', intdiv($c->lastInboundAtMillis, 1000)),
+            );
+        }
+        break;
+
     case 'assess':
         $result = $app->risk->assessAll($now);
         printf("assessed %d orders, %d need attention\n", $result['assessed'], $result['atRisk']);
@@ -113,15 +147,18 @@ switch ($command) {
         echo <<<TXT
         usage: php bin/console <command>
 
-          migrate     create the schema
-          seed        load synthetic demo orders
-          templates   show the stored SMS templates and their variables
-          automations show the stored automations, their conditions and actions
-          runs        show the most recent automation runs
-          dry-run     dry-run <order_id> [TRIGGER] - evaluate without executing
-          assess      re-derive signals for every order and rescore it
-          drain       pull delivery events and inbound messages from the transport
-          gates       show the safety flags and the active transport
+          migrate       create the schema
+          seed          load synthetic demo orders
+          templates     show the stored SMS templates and their variables
+          automations   show the stored automations, their conditions and actions
+          runs          show the most recent automation runs
+          dry-run       dry-run <order_id> [TRIGGER] - evaluate without executing
+          inbound       inbound <+63...> "<message>" - classify a reply and show the decision
+          interventions show the open intervention queue
+          conversations show the recent conversation threads
+          assess        re-derive signals for every order and rescore it
+          drain         pull delivery events and inbound messages from the transport
+          gates         show the safety flags and the active transport
 
         TXT;
 }
@@ -186,6 +223,54 @@ function dryRun(App $app, string $orderId, string $triggerName, int $now): void
             array_values($counts),
         )),
     );
+}
+
+/**
+ * Runs one message through the inbound pipeline and prints the whole decision.
+ *
+ * The point of printing the refusals is that they are the interesting half: a
+ * CANCEL that does not cancel is the behaviour worth being able to see.
+ */
+function simulateInbound(App $app, string $from, string $body, int $now): void
+{
+    if ($from === '' || $body === '') {
+        echo "usage: php bin/console inbound <+63...> \"<message>\"\n";
+        return;
+    }
+
+    $result = $app->inbound->process(
+        new InboundMessage('cli_' . bin2hex(random_bytes(6)), $from, $body, $now),
+        $now,
+    );
+
+    printf("outcome        %s\n", $result->outcome->value);
+    if (!$result->wasProcessed()) {
+        printf("               %s\n", $result->outcome === InboundOutcome::QUARANTINED
+            ? 'sender not matched to a customer - stored and routed to staff, never discarded'
+            : 'already seen - stored once, processed once');
+        return;
+    }
+
+    $c = $result->classification;
+    printf("customer       %s\n", $result->customer?->name);
+    printf("order          %s (%s)\n", $result->order?->orderId ?? '-', $result->orderMatch->describe());
+    printf("raw            %s\n", $c->rawBody);
+    printf("normalized     %s\n", $c->normalizedBody);
+    printf("intents        %s\n", implode(', ', $c->intentValues()));
+    printf("primary        %s @ %.2f via %s\n", $c->primaryIntent->value, $c->confidence, $c->method->value);
+    printf("matched        %s\n", implode(' | ', [...$c->matchedKeywords, ...$c->matchedPatterns]) ?: '-');
+    printf("classifier     %s\n", $c->classifierVersion);
+    printf("reasoning      %s\n", $c->reasoning);
+    printf("performed      %s\n", implode(', ', $result->actionsPerformed) ?: 'NONE');
+    foreach ($result->refusals as $r) {
+        printf("REFUSED        %s\n", $r);
+    }
+    if ($result->interventionId !== null) {
+        printf("intervention   %s\n", $result->interventionId);
+    }
+    if ($result->resultingRiskLevel !== null) {
+        printf("risk now       %s (%.1f)\n", $result->resultingRiskLevel, $result->resultingRiskScore);
+    }
 }
 
 function seed(App $app, int $now): void

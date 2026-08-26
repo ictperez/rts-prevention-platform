@@ -121,6 +121,45 @@ final class PdoMessageRepository implements MessageRepository
         return $stmt->fetchAll();
     }
 
+    public function lastOutboundTo(string $toE164): ?array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT order_id, template_id, expected_reply_context, created_at
+             FROM sms_outbox WHERE to_e164 = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+        );
+        $stmt->execute([$toE164]);
+        $row = $stmt->fetch();
+
+        if ($row === false) {
+            return null;
+        }
+
+        return [
+            'orderId' => $row['order_id'] !== null ? (string) $row['order_id'] : null,
+            'templateId' => $row['template_id'] !== null ? (string) $row['template_id'] : null,
+            'expectedReplyContext' => $row['expected_reply_context'] !== null
+                ? (string) $row['expected_reply_context']
+                : null,
+            'sentAtMillis' => (int) $row['created_at'],
+        ];
+    }
+
+    public function cancelQueuedFor(string $customerId, MessageStatus $status, string $reason): int
+    {
+        $stmt = $this->db->pdo->prepare(
+            "SELECT message_id FROM sms_outbox WHERE customer_id = ? AND status = 'QUEUED'",
+        );
+        $stmt->execute([$customerId]);
+        $ids = array_map(static fn (array $r): string => (string) $r['message_id'], $stmt->fetchAll());
+
+        foreach ($ids as $id) {
+            $this->updateStatus($id, $status, $reason);
+            $this->appendLog($id, 'CANCELLED', $reason);
+        }
+
+        return count($ids);
+    }
+
     public function countsByStatus(): array
     {
         $rows = $this->db->pdo->query(
