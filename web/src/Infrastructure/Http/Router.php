@@ -28,24 +28,44 @@ final class Router
     }
 
     /**
+     * Registers a route for **every** method.
+     *
+     * The gateway endpoints need this: contract §3 says a GET on a command
+     * endpoint is 405 with an error envelope the device can parse, and a route
+     * registered POST-only would fall through to the HTML 404 page instead.
+     */
+    public function any(string $pattern, callable $handler): void
+    {
+        $this->routes[] = ['method' => '*', 'pattern' => $pattern, 'handler' => $handler];
+    }
+
+    /**
      * @param array<string,mixed> $body the request body, passed to the handler
      *        as a second argument. Injected rather than read from `$_POST`
      *        inside a controller so the whole customer form - validation,
      *        rejection, the lot - is testable without a web server.
      * @param array<string,mixed> $server request metadata, third argument
+     * @param string $rawBody the unparsed request body, fourth argument. The
+     *        gateway API needs the bytes rather than PHP's form decoding: it
+     *        speaks JSON, and `application/json` never populates `$_POST`.
      * @return array{status:int,body:string,headers:array<string,string>}
      */
-    public function dispatch(string $method, string $path, array $body = [], array $server = []): array
-    {
+    public function dispatch(
+        string $method,
+        string $path,
+        array $body = [],
+        array $server = [],
+        string $rawBody = '',
+    ): array {
         foreach ($this->routes as $route) {
-            if ($route['method'] !== $method) {
+            if ($route['method'] !== '*' && $route['method'] !== $method) {
                 continue;
             }
 
             $regex = '#^' . preg_replace('#\{(\w+)\}#', '(?P<$1>[^/]+)', $route['pattern']) . '$#';
             if (preg_match($regex, $path, $matches) === 1) {
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
-                $result = ($route['handler'])($params, $body, $server);
+                $result = ($route['handler'])($params, $body, $server, $rawBody);
 
                 return is_array($result) ? $result : Response::html((string) $result);
             }

@@ -58,10 +58,22 @@ final class Controllers
         $router->get('/conversations/{conversationId}', $this->conversation(...));
         $router->get('/changes', $this->changes(...));
 
-        // The customer-facing form. The **only** two public routes, and the
-        // only ones that take a secret in the path.
+        // The customer-facing form. The **only** two public HTML routes, and
+        // the only ones that take a secret in the path.
         $router->get('/review/{token}', $this->reviewForm(...));
         $router->post('/review/{token}', $this->reviewSubmit(...));
+
+        // The Android SMS gateway API. Registered for every method so a GET on
+        // a command endpoint answers 405 with an envelope the device can parse
+        // (contract §3), rather than falling through to the HTML 404 page.
+        foreach ([
+            \Rts\Application\Gateway\GatewayApi::PATH_ENROL,
+            \Rts\Application\Gateway\GatewayApi::PATH_CHALLENGE,
+            \Rts\Application\Gateway\GatewayApi::PATH_TOKEN,
+            \Rts\Application\Gateway\GatewayApi::PATH_HEARTBEAT,
+        ] as $gatewayPath) {
+            $router->any($gatewayPath, $this->gateway($gatewayPath));
+        }
         $router->get('/safety', $this->safety(...));
 
         return $router;
@@ -324,6 +336,26 @@ final class Controllers
     private function now(): int
     {
         return $this->app->clock->now();
+    }
+
+    /**
+     * One gateway endpoint, bound to its path.
+     *
+     * Returns a closure rather than a method reference because the path is
+     * what selects the handler inside {@see GatewayHttp}, and passing it here
+     * keeps the routing table and the dispatch table from being two lists that
+     * can disagree.
+     */
+    private function gateway(string $path): callable
+    {
+        return function (array $params, array $body, array $server, string $rawBody) use ($path): array {
+            return $this->app->gatewayHttp->handle(
+                (string) ($server['REQUEST_METHOD'] ?? 'GET'),
+                $path,
+                $rawBody,
+                $server,
+            );
+        };
     }
 
     private function safety(): array

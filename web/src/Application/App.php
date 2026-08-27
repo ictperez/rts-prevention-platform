@@ -14,7 +14,11 @@ use Rts\Domain\Inbound\Classifier;
 use Rts\Domain\Repository\AutomationRepository;
 use Rts\Domain\Repository\ConversationRepository;
 use Rts\Domain\Repository\InboundMessageRepository;
+use Rts\Application\Gateway\GatewayApi;
+use Rts\Application\Gateway\GatewayHttp;
+use Rts\Domain\Gateway\GatewayConfig;
 use Rts\Domain\Repository\ChangeAuditRepository;
+use Rts\Domain\Repository\GatewayRepository;
 use Rts\Domain\Repository\ChangeRequestRepository;
 use Rts\Domain\Repository\InterventionRepository;
 use Rts\Domain\Repository\ReviewSubmissionRepository;
@@ -36,6 +40,7 @@ use Rts\Infrastructure\Persistence\PdoAutomationRepository;
 use Rts\Infrastructure\Persistence\PdoConversationRepository;
 use Rts\Infrastructure\Persistence\PdoInboundMessageRepository;
 use Rts\Infrastructure\Persistence\PdoChangeAuditRepository;
+use Rts\Infrastructure\Persistence\PdoGatewayRepository;
 use Rts\Infrastructure\Persistence\PdoChangeRequestRepository;
 use Rts\Infrastructure\Persistence\PdoInterventionRepository;
 use Rts\Infrastructure\Persistence\PdoReviewSubmissionRepository;
@@ -86,6 +91,9 @@ final class App
     public readonly CustomerReviewService $review;
     public readonly ChangeRequestService $changes;
     public readonly Clock $clock;
+    public readonly GatewayRepository $gateway;
+    public readonly GatewayApi $gatewayApi;
+    public readonly GatewayHttp $gatewayHttp;
 
     public function __construct(
         public readonly Database $db,
@@ -93,6 +101,7 @@ final class App
         public readonly SmsTransport $transport,
         ?RiskWeights $weights = null,
         ?Clock $clock = null,
+        ?GatewayConfig $gatewayConfig = null,
     ) {
         // The system clock unless a caller supplies one - a test supplies the
         // instant it is about, so the HTTP layer stays as reproducible as the
@@ -160,6 +169,16 @@ final class App
             $this->orderService,
             $this->risk,
         );
+        // The Android SMS gateway's backend. Same database, same repository
+        // layer, same migrations - this application *is* the backend the
+        // device talks to, not a second product beside it.
+        $this->gateway = new PdoGatewayRepository($db);
+        $this->gatewayApi = new GatewayApi(
+            $this->gateway,
+            $this->clock,
+            $gatewayConfig ?? new GatewayConfig(),
+        );
+        $this->gatewayHttp = new GatewayHttp($this->gatewayApi, $this->gateway, $this->clock);
         $this->changes = new ChangeRequestService(
             $this->changeRequests,
             $this->changeAudit,

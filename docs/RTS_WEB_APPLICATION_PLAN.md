@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.3 |
+| **Document version** | 1.4 |
 | **Last updated** | 2026-08-27 |
 | **Scope** | The web application that *is* the product. The Android gateway is transport underneath it |
-| **Status** | Audit complete; slices 1-6 implemented in `web/` |
+| **Status** | Audit complete; slices 1-7 implemented in `web/`. The web application is now the gateway backend |
 
 ---
 
@@ -13,19 +13,20 @@
 
 ```
    ┌──────────────────────────────────────────────────────┐
-   │  RTS WEB APPLICATION          web/   SLICES 1-6 EXIST│
+   │  RTS WEB APPLICATION          web/   SLICES 1-7 EXIST│
    │  Dashboard · Orders · Customers · Messages · Templates│
    │  Automations · Interventions · Conversations · Changes│
    │  Safety     ·  /review/{token} (public, own layout)  │
    │  Lifecycle engine · Risk model · Automation engine   │
    │  Classifier · Action policy · Review tokens          │
    │  Change requests · Immutable audit · Repositories    │
+   │  /v1 gateway API: enrol · challenge · token · heartbeat│
    │                       │                              │
    │                 SmsTransport (port)                  │
    └───────────────────────┬──────────────────────────────┘
                  ┌─────────┴──────────┐
                  ▼                    ▼
-        FakeSmsTransport      Gateway API  ── NOT BUILT in web/
+        FakeSmsTransport      Gateway API  ── BUILT in web/
         in-memory, EXISTS     enrol/auth/heartbeat
                                        │
                               ┌────────┴─────────┐
@@ -43,7 +44,7 @@
 | Component | State |
 | --- | --- |
 | `android-gateway/` | Built, installed, running. 113 core tests. Cannot enrol - nothing to enrol against |
-| `cloud/` | Four endpoints, 32 tests, **not deployed**. Per-instance storage makes Cloud Run unusable for enrolment |
+| `cloud/` | The **executable specification**, kept and not deployed. The PHP was ported from it and reproduces its behaviour test for test |
 | `web/` | Slices 1-6: domain, risk model, templates, automation engine, inbound classification, interventions, conversations, review tokens, the customer form, change requests and audit. Eleven operator screens plus one public page, 586 tests |
 | Pancake / J&T | Not started. Every capability still **UNKNOWN** (CLAUDE.md §22.2) |
 
@@ -689,7 +690,7 @@ Each slice ends with something runnable and tested.
 | **4** | **Automation engine** ✅ | 13 triggers, conditions as inert data, 6 actions, mandatory idempotency with recorded `SKIPPED_DUPLICATE`, per-run decision trace, structural dry-run. 190 tests |
 | **5** | **Inbound classification + interventions** ✅ | 16 intents, Layer 0 overrides, contextual resolution, action policy that cannot express a mutation, intervention queue, conversation view, 7 inbound risk signals, RTS_RISK threshold crossing. 446 tests |
 | **6** | **WebCake form + change requests** ✅ | Opaque hashed single-use tokens, a standalone mobile-first form, change requests as proposals, an immutable before/after audit, and the last two deferred risk signals. 586 tests |
-| 7 | Gateway API in PHP | The four endpoints, validated against the Kotlin contract tests |
+| **7** | **Gateway API in PHP** ✅ | The four endpoints in `web/`, contract-parity tests against the Kotlin bootstrap, and JDK-generated interop vectors for the signature encodings. 689 tests |
 | 8 | Pancake / J&T | Only after their UNKNOWNs are closed |
 | 9 | Hosting | Only when there is something worth hosting |
 

@@ -17,11 +17,14 @@ use Rts\Application\App;
 $app = App::forLocalDevelopment(dirname(__DIR__) . '/var/rts.sqlite');
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+// The raw body as well as $_POST: the gateway endpoints speak
+// application/json, which never populates $_POST.
 $response = $app->router()->dispatch(
     $_SERVER['REQUEST_METHOD'] ?? 'GET',
     $path,
     $_POST,
     $_SERVER,
+    (string) file_get_contents('php://input'),
 );
 
 http_response_code($response['status']);

@@ -7,6 +7,8 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Rts\Application\App;
 use Rts\Application\InboundOutcome;
+use Rts\Domain\Gateway\DeviceCrypto;
+use Rts\Domain\Gateway\EnrolmentCode;
 use Rts\Domain\Messaging\InboundMessage;
 use Rts\Domain\Automation\AutomationTrigger;
 use Rts\Domain\Automation\DefaultAutomations;
@@ -134,6 +136,44 @@ switch ($command) {
         }
         break;
 
+    case 'gateway:issue-code':
+        // Prints the code once, to a terminal. Only its hash is stored, so
+        // there is nothing to print a second time.
+        issueEnrolmentCode($app, $argv, $now);
+        break;
+
+    case 'gateway:devices':
+        foreach ($app->gateway->devices() as $d) {
+            printf(
+                "%-24s %-10s %-16s %-20s %s\n",
+                $d->deviceId,
+                $d->deviceStatus->value,
+                $d->businessId,
+                $d->label,
+                $d->lastHeartbeatAtMillis === null
+                    ? 'never seen'
+                    : 'last seen ' . date('Y-m-d H:i', intdiv($d->lastHeartbeatAtMillis, 1000)),
+            );
+            if ($d->lastCarrierName !== null || $d->lastCarrierNumeric !== null) {
+                printf("  carrier: %s (%s)\n", $d->lastCarrierName ?? '?', $d->lastCarrierNumeric ?? '?');
+            }
+        }
+        break;
+
+    case 'gateway:activate':
+        // An operator activates. Never automatic: enrolling a device is not
+        // the same act as trusting it to carry traffic.
+        activateDevice($app, $argv[2] ?? '', $argv[3] ?? 'operator', $now);
+        break;
+
+    case 'gateway:suspend':
+        gatewayStatusChange($app, $argv[2] ?? '', 'suspend', $argv[3] ?? 'suspended by operator');
+        break;
+
+    case 'gateway:revoke':
+        gatewayStatusChange($app, $argv[2] ?? '', 'revoke', $argv[3] ?? 'revoked by operator');
+        break;
+
     case 'interventions':
         foreach ($app->interventionService->queue(50) as $i) {
             printf(
@@ -191,6 +231,13 @@ switch ($command) {
           changes       show the pending change-request queue
           audit         show the immutable change audit
           interventions show the open intervention queue
+
+        Android SMS gateway:
+          gateway:issue-code --business B --label L --msisdn +63... [--ttl-minutes 30]
+          gateway:devices    list enrolled devices
+          gateway:activate <device_id> [operator]
+          gateway:suspend  <device_id> [reason]
+          gateway:revoke   <device_id> [reason]
           conversations show the recent conversation threads
           assess        re-derive signals for every order and rescore it
           drain         pull delivery events and inbound messages from the transport
@@ -275,6 +322,94 @@ function dryRun(App $app, string $orderId, string $triggerName, int $now): void
  * limitation - a token the platform could re-display would be a token the
  * platform had kept.
  */
+/**
+ * Issues a single-use enrolment code.
+ *
+ * The code is printed **once** and stored only as a SHA-256 hash. There is no
+ * command to show it again, because there is nothing to show: a store that
+ * could re-display a code would be a store that had kept one.
+ *
+ * @param list<string> $argv
+ */
+function issueEnrolmentCode(App $app, array $argv, int $now): void
+{
+    $arg = static function (string $name) use ($argv): ?string {
+        $index = array_search($name, $argv, true);
+
+        return $index === false ? null : ($argv[$index + 1] ?? null);
+    };
+
+    $businessId = $arg('--business');
+    $label = $arg('--label');
+    $msisdn = $arg('--msisdn');
+
+    if ($businessId === null || $label === null || $msisdn === null) {
+        echo "usage: php bin/console gateway:issue-code --business B --label L --msisdn +63... [--ttl-minutes 30]\n";
+        echo "\n--msisdn is the SIM's registered number in E.164. It is the authoritative\n";
+        echo "sender identity, recorded by you and confirmed by a test SMS - Android\n";
+        echo "cannot reliably read its own number (V10).\n";
+
+        return;
+    }
+
+    $ttlMinutes = (int) ($arg('--ttl-minutes') ?? '30');
+    $code = DeviceCrypto::randomToken(15);
+
+    $app->gateway->saveEnrolmentCode(new EnrolmentCode(
+        codeHash: DeviceCrypto::sha256Hex($code),
+        businessId: $businessId,
+        label: $label,
+        registeredMsisdn: $msisdn,
+        issuedAtMillis: $now,
+        expiresAtMillis: $now + ($ttlMinutes * 60_000),
+    ));
+
+    printf("enrolment code: %s\n", $code);
+    printf("valid for:      %d minutes, single use\n", $ttlMinutes);
+    printf("business:       %s    label: %s    sender: %s\n", $businessId, $label, $msisdn);
+    printf("\nType it into the gateway app. It is shown once and stored only as a hash.\n");
+}
+
+function activateDevice(App $app, string $deviceId, string $operator, int $now): void
+{
+    $device = $app->gateway->findDevice($deviceId);
+    if ($device === null) {
+        printf("no such device: %s\n", $deviceId);
+
+        return;
+    }
+
+    $device->activate($operator, $now);
+    $app->gateway->saveDevice($device);
+
+    printf("%s is now ACTIVE (by %s)\n", $device->deviceId, $operator);
+    printf("Only ACTIVE devices may send. Everything else stops the device.\n");
+}
+
+function gatewayStatusChange(App $app, string $deviceId, string $action, string $reason): void
+{
+    $device = $app->gateway->findDevice($deviceId);
+    if ($device === null) {
+        printf("no such device: %s\n", $deviceId);
+
+        return;
+    }
+
+    if ($action === 'suspend') {
+        $device->suspend($reason);
+    } else {
+        $device->revoke($reason);
+    }
+
+    $app->gateway->saveDevice($device);
+    // Tokens die with the status change: a suspended device must not keep
+    // operating on a token it already holds.
+    $revoked = $app->gateway->revokeTokensFor($device->deviceId);
+
+    printf("%s is now %s (%s)\n", $device->deviceId, $device->deviceStatus->value, $reason);
+    printf("%d access token(s) revoked\n", $revoked);
+}
+
 function reviewLink(App $app, string $orderId, int $now): void
 {
     if ($orderId === '') {

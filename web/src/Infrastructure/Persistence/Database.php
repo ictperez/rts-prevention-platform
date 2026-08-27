@@ -488,6 +488,77 @@ final class Database
             'CREATE UNIQUE INDEX IF NOT EXISTS idx_change_audit_key
              ON order_change_audit (idempotency_key)',
 
+            // --- the Android SMS gateway (DATA_MODEL.md §4.16a) -------------
+            //
+            // Device and transport state only. No order id, no customer id, no
+            // name, no address, no order value - the same boundary the device
+            // enforces with PayloadGuard, held from this end too.
+            'CREATE TABLE IF NOT EXISTS gateway_devices (
+                device_id TEXT PRIMARY KEY,
+                business_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                public_key_spki TEXT NOT NULL,
+                device_status TEXT NOT NULL,
+                device_fingerprint TEXT NOT NULL,
+                android_version TEXT NOT NULL,
+                app_version TEXT NOT NULL,
+                sim_identity_hash TEXT NOT NULL DEFAULT \'\',
+                registered_msisdn TEXT NOT NULL,
+                reported_msisdn TEXT NULL,
+                last_heartbeat_at INTEGER NULL,
+                sim_operator_name TEXT NULL,
+                sim_operator_numeric TEXT NULL,
+                config_version INTEGER NOT NULL DEFAULT 1,
+                activated_by TEXT NULL,
+                activated_at INTEGER NULL,
+                suspended_reason TEXT NOT NULL DEFAULT \'\',
+                created_at INTEGER NOT NULL
+            )',
+
+            // Only the hash. There is no column a raw enrolment code could be
+            // written to, and no code path that would have one to write.
+            'CREATE TABLE IF NOT EXISTS gateway_enrolment_codes (
+                code_hash TEXT PRIMARY KEY,
+                business_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                registered_msisdn TEXT NOT NULL,
+                issued_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                used_at INTEGER NULL,
+                used_by_device_id TEXT NULL
+            )',
+
+            'CREATE TABLE IF NOT EXISTS gateway_auth_nonces (
+                nonce TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                issued_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_gateway_nonces_device
+             ON gateway_auth_nonces (device_id, issued_at)',
+
+            'CREATE TABLE IF NOT EXISTS gateway_access_tokens (
+                token TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                issued_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_gateway_tokens_device
+             ON gateway_access_tokens (device_id)',
+
+            // Contract §11.5: replaying a key returns the original outcome
+            // rather than repeating the effect.
+            'CREATE TABLE IF NOT EXISTS gateway_idempotency (
+                idempotency_key TEXT PRIMARY KEY,
+                path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                body TEXT NOT NULL,
+                stored_at INTEGER NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,

@@ -38,6 +38,11 @@ php vendor/bin/phpunit
 | `php bin/console changes` | Shows the pending change-request queue |
 | `php bin/console audit` | Shows the immutable change audit |
 | `php bin/console interventions` | Shows the open intervention queue |
+| `php bin/console gateway:issue-code --business B --label L --msisdn +63…` | Issues a single-use enrolment code — printed **once** |
+| `php bin/console gateway:devices` | Lists enrolled devices |
+| `php bin/console gateway:activate <device_id> [operator]` | Activates a device. Only ACTIVE devices may send |
+| `php bin/console gateway:suspend <device_id> [reason]` | Suspends, and revokes its tokens |
+| `php bin/console gateway:revoke <device_id> [reason]` | Revokes, and revokes its tokens |
 | `php bin/console conversations` | Shows the recent conversation threads |
 | `php bin/console assess` | Re-derives signals for every order and rescores it |
 | `php bin/console drain` | Pulls delivery events and inbound messages from the transport |
@@ -57,6 +62,28 @@ token is stored, so there is nothing to print a second time. Open it to see the
 customer form; submit a correction and it appears in `changes` as a proposal,
 not as a change. It becomes a change only after a person approves it and it is
 applied, and `audit` shows the before and after.
+
+## The Android SMS gateway
+
+This application **is** the backend the gateway talks to — not a separate cloud
+product. Four endpoints under `/v1/`:
+
+```
+POST /v1/devices/enrol            an enrolment code for a device record
+POST /v1/gateway/auth/challenge   a single-use nonce
+POST /v1/gateway/auth/token       a P-256 proof for a short-lived token
+POST /v1/gateway/heartbeat        device health; returns config and commands
+```
+
+Authentication is proof-of-possession of a key the handset generated inside its
+Keystore and cannot export. There is no permanent bearer credential anywhere in
+the design.
+
+**The device requires HTTPS with a publicly trusted certificate and pins it**,
+so a handset cannot talk to `php -S localhost:8000`. That is deliberate and is
+not worked around here; see
+[`../docs/GATEWAY_BACKEND_PHP.md`](../docs/GATEWAY_BACKEND_PHP.md) §6 for the
+options.
 
 ## Safety
 
@@ -81,6 +108,9 @@ src/Domain/         Pure logic - lifecycle rules, risk model, templates,
 templates/review_*  The customer-facing form. Its own standalone layout, no
                     scripts, nothing loaded from a third party.
 src/Application/    Wiring, the send pipeline, controllers.
+src/Domain/Gateway/  The gateway contract - device status, error codes,
+                    P-256 verification. Ported from the Kotlin bootstrap,
+                    which remains the executable specification.
 src/Infrastructure/ Adapters - PDO repositories, the fake transport, HTTP.
 templates/          Plain PHP templates. Every value is escaped.
 public/             The only web-reachable directory.
