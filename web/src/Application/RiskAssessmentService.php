@@ -8,7 +8,13 @@ use Rts\Domain\Order\Order;
 use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
 use Rts\Domain\Repository\ConversationRepository;
+use Rts\Domain\Repository\ChangeRequestRepository;
 use Rts\Domain\Repository\OrderRepository;
+use Rts\Domain\Repository\ReviewSubmissionRepository;
+use Rts\Domain\Repository\ReviewTokenRepository;
+use Rts\Domain\Change\ChangeField;
+use Rts\Domain\Change\ChangeStatus;
+use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Risk\ReasonCode;
 use Rts\Domain\Risk\OrderFacts;
 use Rts\Domain\Risk\RiskAssessment;
@@ -27,6 +33,13 @@ use Rts\Domain\Risk\SignalDeriver;
  */
 final class RiskAssessmentService
 {
+    /**
+     * How long the platform waits before treating an unanswered *active* review
+     * request as a signal (§6.6). One working day: long enough that a customer
+     * who reads the SMS in the evening is not penalised for sleeping.
+     */
+    public const DEFAULT_REVIEW_WINDOW_MILLIS = 24 * 60 * 60 * 1000;
+
     public function __construct(
         private readonly OrderRepository $orders,
         private readonly CustomerRepository $customers,
@@ -34,6 +47,10 @@ final class RiskAssessmentService
         private readonly OrderService $orderService,
         private readonly SignalDeriver $deriver = new SignalDeriver(),
         private readonly ?ConversationRepository $conversations = null,
+        private readonly ?ChangeRequestRepository $changes = null,
+        private readonly ?ReviewTokenRepository $reviewTokens = null,
+        private readonly ?ReviewSubmissionRepository $submissions = null,
+        private readonly int $reviewWindowMillis = self::DEFAULT_REVIEW_WINDOW_MILLIS,
     ) {
     }
 
@@ -124,11 +141,159 @@ final class RiskAssessmentService
         return $signals;
     }
 
+    /**
+     * Corrections the customer has asked for that nobody has applied.
+     *
+     * `PENDING` and `APPROVED` both count: approving a change says a person
+     * agreed with it, not that the parcel is now going to the right place. The
+     * risk only lifts when the value is actually on the order.
+     *
+     * @return list<array{code:ReasonCode,atMillis:int,detail:string}>
+     */
+    private function pendingCorrections(string $orderId): array
+    {
+        if ($this->changes === null) {
+            return [];
+        }
+
+        $pending = [];
+        foreach ($this->changes->forOrder($orderId) as $request) {
+            if ($request->status !== ChangeStatus::PENDING && $request->status !== ChangeStatus::APPROVED) {
+                continue;
+            }
+
+            $code = match ($request->field) {
+                ChangeField::ADDRESS_LINE,
+                ChangeField::BARANGAY,
+                ChangeField::CITY_MUNICIPALITY,
+                ChangeField::PROVINCE => ReasonCode::ADDRESS_CORRECTION_PENDING,
+                ChangeField::CONTACT_NUMBER => ReasonCode::CONTACT_CORRECTION_PENDING,
+                ChangeField::RECIPIENT_NAME => ReasonCode::RECIPIENT_CORRECTION_PENDING,
+                ChangeField::CANCELLATION => ReasonCode::CANCELLATION_REQUESTED,
+                // An items change is a real ask with no reason code of its own
+                // in §10.3. Inventing one would be inventing a signal; the
+                // request still sits in the approval queue where it belongs.
+                ChangeField::ITEMS => null,
+            };
+
+            if ($code === null) {
+                continue;
+            }
+
+            $pending[] = [
+                'code' => $code,
+                'atMillis' => $request->createdAtMillis,
+                'detail' => sprintf('%s: waiting to be applied', $request->field->label()),
+            ];
+        }
+
+        return $pending;
+    }
+
+    /**
+     * When a correction was actually applied to this order - not merely asked
+     * for (CLAUDE.md §10.3).
+     *
+     * `APPLIED` and nothing else. A `PENDING` or even `APPROVED` request means
+     * the fix has not landed, and the order is still heading to the old
+     * address; saying otherwise would clear the pending signal while the
+     * problem it describes is still true.
+     */
+    private function correctionAppliedAt(string $orderId): ?int
+    {
+        if ($this->changes === null) {
+            return null;
+        }
+
+        // §10.3 says CORRECTION_APPLIED clears "the matching"
+        // `*_CORRECTION_PENDING`. The scorer clears by reason code, which is
+        // blunter than that: an applied barangay change would otherwise also
+        // clear the phone correction still sitting in the queue, and the score
+        // would say the order was fixed while it was not.
+        //
+        // So while **any** correction for this order is still outstanding, the
+        // resolving signal is withheld. That errs toward showing risk rather
+        // than hiding it, which is the direction the cost asymmetry demands: an
+        // unnecessary flag costs an operator a glance, a hidden one costs a
+        // parcel.
+        if ($this->pendingCorrections($orderId) !== []) {
+            return null;
+        }
+
+        $latest = null;
+        foreach ($this->changes->forOrder($orderId) as $request) {
+            if ($request->status !== ChangeStatus::APPLIED) {
+                continue;
+            }
+            $at = $request->decidedAtMillis ?? $request->updatedAtMillis;
+            $latest = $latest === null ? $at : max($latest, $at);
+        }
+
+        return $latest;
+    }
+
+    /**
+     * Whether the platform actively asked for action and got none (§6.6).
+     *
+     * Four conditions, all required, and the first is the one that keeps the
+     * model coherent:
+     *
+     *  1. The order is in `ORDER_REVIEW_REQUIRED`. **Silence on any other order
+     *     is not a signal** - the awareness SMS tells the customer no action is
+     *     needed, and penalising them for believing it would be incoherent,
+     *     unfair, and would swamp the flagged population with satisfied
+     *     customers who did exactly as they were told.
+     *  2. A review token was actually issued, so a question really was asked.
+     *  3. The window since it was issued has elapsed.
+     *  4. No submission arrived.
+     *
+     * A customer reply by SMS also counts as an answer, and it clears this
+     * signal through `CUSTOMER_CONFIRMED_DETAILS` / `ORDER_REVIEWED` rather
+     * than here (§10.3's clears() table).
+     */
+    private function reviewWentUnanswered(Order $order, int $nowMillis): bool
+    {
+        if ($order->lifecycleState !== LifecycleState::ORDER_REVIEW_REQUIRED) {
+            return false;
+        }
+        if ($this->reviewTokens === null || $this->submissions === null) {
+            return false;
+        }
+
+        $askedAt = $this->reviewAskedAt($order->orderId);
+        if ($askedAt === null) {
+            return false;
+        }
+        if (($nowMillis - $askedAt) < $this->reviewWindowMillis) {
+            return false;
+        }
+
+        return !$this->submissions->hasSubmissionForOrder($order->orderId);
+    }
+
+    /** When the platform first asked - the earliest token issued for this order. */
+    private function reviewAskedAt(string $orderId): ?int
+    {
+        if ($this->reviewTokens === null) {
+            return null;
+        }
+
+        $earliest = null;
+        foreach ($this->reviewTokens->forOrder($orderId) as $token) {
+            $earliest = $earliest === null
+                ? $token->issuedAtMillis
+                : min($earliest, $token->issuedAtMillis);
+        }
+
+        return $earliest;
+    }
+
     private function gather(Order $order, int $nowMillis): OrderFacts
     {
         $customer = $this->customers->find($order->customerId);
         $failures = $this->orders->deliveryFailureHistory($order->orderId);
         $receipts = $this->messages->deliveryOutcomesForOrder($order->orderId);
+        $applied = $this->correctionAppliedAt($order->orderId);
 
         return new OrderFacts(
             lifecycleState: $order->lifecycleState,
@@ -146,6 +311,11 @@ final class RiskAssessmentService
             lastDeliveryFailureAtMillis: $failures['lastAtMillis'],
             deliveryConfirmedAtMillis: $receipts['confirmedAtMillis'],
             inboundSignals: $this->inboundSignals($order->orderId),
+            pendingCorrections: $this->pendingCorrections($order->orderId),
+            hasAppliedCorrection: $applied !== null,
+            correctionAppliedAtMillis: $applied,
+            activeReviewUnanswered: $this->reviewWentUnanswered($order, $nowMillis),
+            reviewAskedAtMillis: $this->reviewAskedAt($order->orderId),
         );
     }
 }

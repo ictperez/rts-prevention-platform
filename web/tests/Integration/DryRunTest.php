@@ -228,7 +228,7 @@ final class DryRunTest extends TestCase
             enabled: true,
             trigger: AutomationTrigger::ORDER_CREATED,
             conditions: [],
-            actions: [new Action(ActionType::CREATE_REVIEW_LINK, [])],
+            actions: [new Action(ActionType::CREATE_AI_TASK, [])],
             delay: 'PT0S',
             priority: 10,
             maxRetries: 0,
@@ -249,7 +249,46 @@ final class DryRunTest extends TestCase
         );
 
         self::assertFalse($runs[0]->actionResults[0]->ok);
-        self::assertStringContainsString('slice 6', $runs[0]->actionResults[0]->detail);
+        self::assertStringContainsString('phase 7', $runs[0]->actionResults[0]->detail);
+    }
+
+    #[Test]
+    public function a_dry_run_mints_no_review_token(): void
+    {
+        // CREATE_REVIEW_LINK became executable in slice 6, which makes it the
+        // sharpest dry-run case in the engine: a real run writes a token row,
+        // and a dry run must write nothing. The dry-run executor has no token
+        // service to mint with, so it cannot.
+        $this->app->automations->save(new Automation(
+            automationId: 'auto_link',
+            name: 'Issue a review link',
+            description: 'Test fixture.',
+            enabled: true,
+            trigger: AutomationTrigger::ORDER_CREATED,
+            conditions: [],
+            actions: [new Action(ActionType::CREATE_REVIEW_LINK, [])],
+            delay: 'PT0S',
+            priority: 10,
+            maxRetries: 0,
+            retryBackoff: 'PT0S',
+            rateLimit: [],
+            idempotencyKeyTemplate: Automation::DEFAULT_IDEMPOTENCY_TEMPLATE,
+            version: 1,
+            createdAtMillis: self::NOW,
+            updatedAtMillis: self::NOW,
+            updatedBy: 'test',
+        ));
+
+        $runs = $this->app->dryRunEngine()->fire(
+            AutomationTrigger::ORDER_CREATED,
+            $this->app->orders->find('ord_1'),
+            self::NOW,
+            'evt_link',
+        );
+
+        self::assertTrue($runs[0]->actionResults[0]->ok);
+        self::assertStringContainsString('WOULD CREATE_REVIEW_LINK', $runs[0]->actionResults[0]->detail);
+        self::assertSame([], $this->app->reviewTokens->forOrder('ord_1'));
     }
 
     #[Test]

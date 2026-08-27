@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.2 |
-| **Last updated** | 2026-08-24 |
+| **Document version** | 1.3 |
+| **Last updated** | 2026-08-27 |
 | **Scope** | The web application that *is* the product. The Android gateway is transport underneath it |
-| **Status** | Audit complete; slices 1-5 implemented in `web/` |
+| **Status** | Audit complete; slices 1-6 implemented in `web/` |
 
 ---
 
@@ -13,12 +13,13 @@
 
 ```
    ┌──────────────────────────────────────────────────────┐
-   │  RTS WEB APPLICATION          web/   SLICES 1-5 EXIST│
+   │  RTS WEB APPLICATION          web/   SLICES 1-6 EXIST│
    │  Dashboard · Orders · Customers · Messages · Templates│
-   │  Automations · Interventions · Conversations · Safety│
+   │  Automations · Interventions · Conversations · Changes│
+   │  Safety     ·  /review/{token} (public, own layout)  │
    │  Lifecycle engine · Risk model · Automation engine   │
-   │  Classifier · Action policy · Interventions          │
-   │  Templates · Repositories                            │
+   │  Classifier · Action policy · Review tokens          │
+   │  Change requests · Immutable audit · Repositories    │
    │                       │                              │
    │                 SmsTransport (port)                  │
    └───────────────────────┬──────────────────────────────┘
@@ -43,7 +44,7 @@
 | --- | --- |
 | `android-gateway/` | Built, installed, running. 113 core tests. Cannot enrol - nothing to enrol against |
 | `cloud/` | Four endpoints, 32 tests, **not deployed**. Per-instance storage makes Cloud Run unusable for enrolment |
-| `web/` | Slices 1-5: domain, risk model, templates, automation engine, inbound classification, interventions, conversations, ten screens, 446 tests |
+| `web/` | Slices 1-6: domain, risk model, templates, automation engine, inbound classification, interventions, conversations, review tokens, the customer form, change requests and audit. Eleven operator screens plus one public page, 586 tests |
 | Pancake / J&T | Not started. Every capability still **UNKNOWN** (CLAUDE.md §22.2) |
 
 **The relationship in one sentence:** the web application decides *what to say and when*; the gateway decides *nothing* and only carries it.
@@ -63,7 +64,7 @@ Taken from what the specification requires, not from what would be nice:
 | Interventions: a tracked action on a specific at-risk order | §11 | **Yes** - this is the product |
 | Editable SMS templates | §7.1 | **Yes** |
 | Automation engine with conditions as data | §8 | **Yes** |
-| WebCake correction form + tokens | §17 | Later slice |
+| WebCake correction form + tokens | §17 | Slice 6 ✅ |
 | Pancake / J&T integration | §14, §15 | Blocked on UNKNOWNs |
 | AI virtual assistant | §18 | Phase 7, explicitly last |
 | Operator console for the gateway | — | Not required by any spec |
@@ -83,7 +84,7 @@ Entities the specification names, with no invented fields. Slice 1 implements th
 | `SMSTemplate` | §4.10, §7.3 | Slice 3 ✅ |
 | `Automation` / `AutomationRun` | §4.17-18 | Slice 4 ✅ |
 | `RTSIntervention` | §4.21, §11.1 | Slice 5 ✅ |
-| `OrderChangeRequest` / `OrderChangeAudit` | §4.8-9 | Slice 6 |
+| `OrderChangeRequest` / `OrderChangeAudit` | §4.8-9 | Slice 6 ✅ |
 | `GatewayDevice` | §4.16 | Exists in `cloud/` |
 
 Money is a decimal string with its currency. Timestamps are integer milliseconds. Neither is negotiable (§16.3.5, §16.3.7).
@@ -492,6 +493,190 @@ Both were gaps slice 5 exposed rather than features it wanted:
   routes to a person. That is the honest outcome, and it is recorded here rather
   than papered over with an invented category.
 
+## 8f. Review tokens, the customer form and change requests — what slice 6 built
+
+### The chain, and the one thing it must never do
+
+    customer input  →  proposal
+    proposal        →  approval
+    approved        →  order mutation
+
+**Never customer input → order mutation.** `CustomerReviewService` writes
+submissions, change requests and a lifecycle transition, and it cannot touch an
+address, a phone number, a recipient or an item — applying lives in
+`ChangeRequestService`, behind an approval.
+
+Two structural properties hold that up rather than a rule someone must remember:
+
+- **`Order::save()` will not write an address.** Its upsert has always left
+  those columns alone, and slice 6 kept it that way. The one method that can
+  change them, `applyApprovedFieldChange`, exists solely so that the only code
+  able to move a parcel is code that has already written an audit row. A test
+  asserts an ordinary save cannot alter an address.
+- **Nothing is approved automatically.** §6.5 marks address *detail* "eligible
+  for AI safe-correction later" — later, behind `AI_ALLOW_ACTIONS` which is
+  closed, over a tool surface that does not exist, and §18.4.3 makes "safe
+  correction" a whitelist a human configures rather than a judgement anything
+  makes at runtime. `ReviewRoute::AI_SAFE` is therefore a *classification*, and
+  `requiresHuman(aiActionsAllowed: false)` returns true for both routes.
+
+### Token design
+
+32 bytes from the CSPRNG, base64url without padding — 43 characters, 256 bits,
+URL-safe without escaping. Stored as SHA-256 and **never** in raw form:
+
+- `ReviewToken` has no field a secret could live in, and `order_review_tokens`
+  has no such column. A test enumerates both.
+- `TokenMint` is the only object that ever holds one. It has no `__toString`,
+  no `toArray`, and a `__debugInfo` that redacts — the ways a secret reaches a
+  log are usually a helper that made printing convenient.
+- `CREATE_REVIEW_LINK` reports the token **id**, never the secret, because its
+  result is written to the automation run log.
+- A test dumps every row of every table after a full view-and-submit cycle and
+  asserts the raw token appears nowhere.
+
+Plain SHA-256 rather than a password hash is the right call here, not a
+shortcut: a password hash is slow to survive an offline attack on a *low-entropy*
+secret, and a 256-bit random token has no dictionary to attack. The slowness
+would buy nothing and cost a deliberate delay on the one page a customer with
+bad mobile data has to load.
+
+### Expiry, single use, revocation
+
+| Behaviour | Rule |
+| --- | --- |
+| **Expiry** | 48 hours, enforced server-side for viewing *and* submitting. Configurable on the service. |
+| **Viewing** | Does **not** consume. A customer who loses signal and reopens the link has not used up their one chance to fix an address. |
+| **Submitting** | Consumes, once, after the submission is recorded — so a replayed POST cannot create a second set of requests. |
+| **Invalid input** | Does **not** consume. A mistyped phone number must be retryable; consuming there turns a typo into a lost correction and a returned parcel. |
+| **After consuming** | Still viewable. A customer who submits and reloads should see their order, not an error suggesting something broke. |
+| **Revocation** | Revokes every live token for an order; keeps the first reason; outranks expiry in what the audit reports. |
+| **Rate limit** | 40 views per token, then refused. Enough for a flaky connection, not enough to farm. |
+| **Malformed** | A token whose expiry is not after its issue is `MALFORMED`, not `EXPIRED` — a construction bug, reported as one. |
+
+Every failure shows the customer **one sentence**, identical in all cases, and
+returns 404. "Expired" would tell a stranger the token had once been real. The
+operator-facing reason is distinct for every case and lives in the record. A
+test asserts both halves.
+
+### The form
+
+Its own layout, not the operator one — a stranger holding a leaked link must not
+be handed a navigation bar to the order book. Inline CSS only, no scripts at
+all, nothing loaded from a third party (§17.5), 16px inputs so iOS does not zoom,
+48px tap targets, real labels. Headers: `Referrer-Policy: no-referrer` (the
+token is in the URL), `noindex`, `no-store`, and a CSP of
+`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'`.
+
+**Fields:** house/unit and street, barangay, city or municipality, province,
+contact number, who will receive it, items or quantity, a free-text note, and a
+cancellation checkbox behind a `<details>`. Two buttons: confirm, or send a
+correction.
+
+**What it shows:** order number, item names and quantities, the total payable,
+recipient, **masked** phone, and the address. `CustomerOrderView` is the control
+— it holds no risk score, no lifecycle state, no intervention, no waybill, no
+SKU, no unit price. A field that is not on that class cannot be rendered
+whatever a template asks for, and a test enumerates its properties.
+
+**What it says:** the specification's three promises, kept. "We have received
+your request and are processing it" — never "your order is cancelled", never
+"your address has been updated". A customer who believes their order is
+cancelled and then receives it will refuse the parcel, which is exactly the
+return this platform exists to prevent.
+
+### Change requests and the audit
+
+One request per field, because they are approved one at a time: a barangay
+correction and a recipient change have different blast radii, and bundling them
+would force an operator to accept both or neither. `currentValue` is frozen at
+submission so an approver sees what the customer was looking at.
+
+`PENDING → APPROVED → APPLIED` is the only path to a changed order.
+`FAILED → APPLIED` is allowed so a write blocked by a closed gate is retryable
+without losing the approval already given. `APPLIED` and `REJECTED` are
+terminal.
+
+The audit is immutable in three ways at once: `readonly` throughout, a
+repository whose only write method is `append`, and a plain INSERT with a unique
+index on the idempotency key. Appending a duplicate raises rather than
+replacing — the second caller did not witness the first change. Every outcome
+gets a row, including `SKIPPED_GATE`, which is how the trail shows what *would*
+have happened when `PANCAKE_ALLOW_WRITES` is opened later. Nothing here writes
+to Pancake, and every success row says so in its `error` field.
+
+A cancellation is never applied as a field edit: it stops an order in Pancake,
+so it is recorded `SKIPPED_GATE` and worked as a `HOLD_DISPATCH` intervention.
+An items change is approved but not written — it changes price, stock and the
+COD amount (§6.5), none of which exist to update here; the audit row records the
+approval and a person packs to it.
+
+### The last two deferred risk signals
+
+**`CORRECTION_APPLIED`** — only when a request reaches `APPLIED`. `PENDING` and
+even `APPROVED` mean the fix has not landed and the parcel is still going to the
+old address. Two refinements were needed:
+
+- A *pending* correction now raises `*_CORRECTION_PENDING` from the change
+  request itself, not only from an inbound SMS intent. A form correction that
+  raised no risk at all would have contradicted §10.3.
+- `CORRECTION_APPLIED` is withheld while **any** correction for the order is
+  still outstanding. §10.3 says it clears "the matching" pending signal; the
+  scorer clears by reason code, which is blunter, so an applied barangay change
+  would otherwise have cleared a phone correction still in the queue. Erring
+  toward showing risk is the direction the cost asymmetry demands.
+
+**`ACTIVE_REVIEW_UNANSWERED`** — four conditions, all required: the order is in
+`ORDER_REVIEW_REQUIRED`, a token was actually issued, the window (24 h) has
+elapsed, and no submission arrived. **Silence on any other order is not a
+signal and never becomes one** — the awareness SMS tells the customer no action
+is needed, and §6.6 is emphatic that penalising them for believing it would be
+incoherent and would bury genuinely at-risk orders under satisfied ones. Opening
+the form without submitting is not an answer; a confirmation clears the signal
+outright.
+
+### Three fixes outside the slice's own scope
+
+Each was a real defect this work exposed:
+
+1. **The applied change never reached the order.** `save()`'s upsert excludes
+   address columns — correct for every other caller, and it silently swallowed
+   the one write that was authorised. The audit said the barangay changed while
+   the order still held the old value: precisely the lie the audit exists to
+   prevent. Fixed with the narrow `applyApprovedFieldChange` door rather than by
+   loosening `save()`.
+2. **The dispatched-address boost sat exactly on the CRITICAL threshold.** The
+   weights file already warned that a weight equal to its threshold cannot
+   survive decay; the scorer did it anyway, so a parcel visibly heading to a
+   known-wrong address read as merely `HIGH` an hour later. Now uses
+   `RiskWeights::CRITICAL_WEIGHT`.
+3. **The same condition counted twice.** A customer who texts "mali ang address"
+   *and* corrects it on the form raised `ADDRESS_CORRECTION_PENDING` twice —
+   inflating the score and showing an operator the same reason on two rows. The
+   scorer now keeps the strongest signal per reason code.
+
+A fourth, smaller: the HTTP layer reached for the ambient clock, the one place
+in the platform that did. `Clock` makes it a dependency, so the customer form is
+as reproducible as the domain beneath it.
+
+### Deliberately not built
+
+- **No operator write actions in the UI.** `/changes` is read-only. Approving
+  and applying work through the service and are tested, but putting a button on
+  a page with no staff authentication (§19.2) would be shipping half of an
+  action.
+- **No Pancake write.** Gated, and the audit records `SKIPPED_GATE`.
+- **No AI safe-correction.** Deferred by §6.5 and gated by `AI_ALLOW_ACTIONS`.
+- **No `ORDER_REVIEW_REQUIRED` automation.** §6.6 lists the triggers that should
+  put an order into it (incomplete address, invalid phone, a value threshold,
+  risk already high). Wiring them is an automation-configuration decision, and
+  D10 — whether prior RTS history may trigger it — is still open pending a
+  fairness review.
+- **No CSRF token.** The form's only state-changing action is authenticated by a
+  single-use secret in the URL that an attacker would have to already possess,
+  and the CSP sets `form-action 'self'`. Worth revisiting when staff
+  authentication arrives and a session cookie exists to ride on.
+
 ## 9. Development plan
 
 Each slice ends with something runnable and tested.
@@ -503,7 +688,7 @@ Each slice ends with something runnable and tested.
 | **3** | **Templates + awareness message** ✅ | Editable `SMSTemplates` records with the §7.3 shape, deterministic rendering that fails closed, GSM-7/UCS-2 segment counting, `ORDER_CONFIRMATION` firing at `ORDER_CREATED`. 141 tests |
 | **4** | **Automation engine** ✅ | 13 triggers, conditions as inert data, 6 actions, mandatory idempotency with recorded `SKIPPED_DUPLICATE`, per-run decision trace, structural dry-run. 190 tests |
 | **5** | **Inbound classification + interventions** ✅ | 16 intents, Layer 0 overrides, contextual resolution, action policy that cannot express a mutation, intervention queue, conversation view, 7 inbound risk signals, RTS_RISK threshold crossing. 446 tests |
-| 6 | WebCake form + change requests | Token service, correction requests, audit |
+| **6** | **WebCake form + change requests** ✅ | Opaque hashed single-use tokens, a standalone mobile-first form, change requests as proposals, an immutable before/after audit, and the last two deferred risk signals. 586 tests |
 | 7 | Gateway API in PHP | The four endpoints, validated against the Kotlin contract tests |
 | 8 | Pancake / J&T | Only after their UNKNOWNs are closed |
 | 9 | Hosting | Only when there is something worth hosting |

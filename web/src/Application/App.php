@@ -14,7 +14,11 @@ use Rts\Domain\Inbound\Classifier;
 use Rts\Domain\Repository\AutomationRepository;
 use Rts\Domain\Repository\ConversationRepository;
 use Rts\Domain\Repository\InboundMessageRepository;
+use Rts\Domain\Repository\ChangeAuditRepository;
+use Rts\Domain\Repository\ChangeRequestRepository;
 use Rts\Domain\Repository\InterventionRepository;
+use Rts\Domain\Repository\ReviewSubmissionRepository;
+use Rts\Domain\Repository\ReviewTokenRepository;
 use Rts\Domain\Repository\TaskRepository;
 use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Repository\CustomerRepository;
@@ -31,7 +35,11 @@ use Rts\Infrastructure\Persistence\PdoMessageRepository;
 use Rts\Infrastructure\Persistence\PdoAutomationRepository;
 use Rts\Infrastructure\Persistence\PdoConversationRepository;
 use Rts\Infrastructure\Persistence\PdoInboundMessageRepository;
+use Rts\Infrastructure\Persistence\PdoChangeAuditRepository;
+use Rts\Infrastructure\Persistence\PdoChangeRequestRepository;
 use Rts\Infrastructure\Persistence\PdoInterventionRepository;
+use Rts\Infrastructure\Persistence\PdoReviewSubmissionRepository;
+use Rts\Infrastructure\Persistence\PdoReviewTokenRepository;
 use Rts\Infrastructure\Persistence\PdoOrderRepository;
 use Rts\Infrastructure\Persistence\PdoTaskRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
@@ -70,13 +78,26 @@ final class App
     public readonly InterventionService $interventionService;
     public readonly SuppressionService $suppression;
     public readonly InboundPipeline $inbound;
+    public readonly ReviewTokenRepository $reviewTokens;
+    public readonly ReviewSubmissionRepository $reviewSubmissions;
+    public readonly ChangeRequestRepository $changeRequests;
+    public readonly ChangeAuditRepository $changeAudit;
+    public readonly ReviewTokenService $reviewTokenService;
+    public readonly CustomerReviewService $review;
+    public readonly ChangeRequestService $changes;
+    public readonly Clock $clock;
 
     public function __construct(
         public readonly Database $db,
         public readonly Gates $gates,
         public readonly SmsTransport $transport,
         ?RiskWeights $weights = null,
+        ?Clock $clock = null,
     ) {
+        // The system clock unless a caller supplies one - a test supplies the
+        // instant it is about, so the HTTP layer stays as reproducible as the
+        // domain beneath it.
+        $this->clock = $clock ?? Clock::system();
         $this->orders = new PdoOrderRepository($db);
         $this->customers = new PdoCustomerRepository($db);
         $this->messages = new PdoMessageRepository($db);
@@ -92,10 +113,20 @@ final class App
         $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms);
         $this->automations = new PdoAutomationRepository($db);
         $this->tasks = new PdoTaskRepository($db);
+        // The review-token service is built here so CREATE_REVIEW_LINK can
+        // execute. It is constructed before the engine because the engine's
+        // executor needs it, and it needs only the token repository.
+        $this->reviewTokens = new PdoReviewTokenRepository($db);
+        $this->reviewTokenService = new ReviewTokenService($this->reviewTokens);
         $this->engine = new AutomationEngine(
             $this->automations,
             $this->customers,
-            new LiveActionExecutor($this->messaging, $this->tasks, $this->orders),
+            new LiveActionExecutor(
+                $this->messaging,
+                $this->tasks,
+                $this->orders,
+                $this->reviewTokenService,
+            ),
         );
         $this->orderService = new OrderService(
             $this->orders,
@@ -106,6 +137,9 @@ final class App
         $this->interventions = new PdoInterventionRepository($db);
         $this->conversations = new PdoConversationRepository($db);
         $this->inboundMessages = new PdoInboundMessageRepository($db);
+        $this->reviewSubmissions = new PdoReviewSubmissionRepository($db);
+        $this->changeRequests = new PdoChangeRequestRepository($db);
+        $this->changeAudit = new PdoChangeAuditRepository($db);
         $this->risk = new RiskAssessmentService(
             $this->orders,
             $this->customers,
@@ -113,6 +147,26 @@ final class App
             $this->orderService,
             new SignalDeriver(),
             $this->conversations,
+            $this->changeRequests,
+            $this->reviewTokens,
+            $this->reviewSubmissions,
+        );
+        $this->review = new CustomerReviewService(
+            $this->reviewTokenService,
+            $this->orders,
+            $this->customers,
+            $this->reviewSubmissions,
+            $this->changeRequests,
+            $this->orderService,
+            $this->risk,
+        );
+        $this->changes = new ChangeRequestService(
+            $this->changeRequests,
+            $this->changeAudit,
+            $this->orders,
+            $this->customers,
+            $gates,
+            $this->risk,
         );
         $this->interventionService = new InterventionService($this->interventions, $this->orders);
         $this->suppression = new SuppressionService($this->customers, $this->messages);

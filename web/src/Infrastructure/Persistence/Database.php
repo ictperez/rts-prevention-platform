@@ -398,6 +398,96 @@ final class Database
             // This table **is** the "once per level per order" rule (§10.4):
             // without it, a recalculating order would fire RTS_RISK on every
             // pass and the intervention queue would become noise.
+            // Only the hash. There is deliberately no column a raw token
+            // could be written to (§17.3), and no code path that would have
+            // one to write.
+            'CREATE TABLE IF NOT EXISTS order_review_tokens (
+                token_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                issued_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                used_at INTEGER NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                revoked_at INTEGER NULL,
+                revoked_reason TEXT NOT NULL DEFAULT \'\',
+                view_count INTEGER NOT NULL DEFAULT 0,
+                last_viewed_at INTEGER NULL,
+                correlation_id TEXT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_review_tokens_order
+             ON order_review_tokens (order_id, issued_at)',
+
+            // IP and user agent are hashed - enough for abuse detection, not a
+            // tracking record (DATA_MODEL.md §4.7).
+            'CREATE TABLE IF NOT EXISTS order_review_submissions (
+                submission_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                token_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                submitted_at INTEGER NOT NULL,
+                ip_hash TEXT NOT NULL DEFAULT \'\',
+                user_agent_hash TEXT NOT NULL DEFAULT \'\',
+                request_ids TEXT NOT NULL DEFAULT \'[]\',
+                correlation_id TEXT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_review_submissions_order
+             ON order_review_submissions (order_id, submitted_at)',
+
+            'CREATE TABLE IF NOT EXISTS order_change_requests (
+                request_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                customer_id TEXT NOT NULL,
+                field TEXT NOT NULL,
+                current_value TEXT NOT NULL,
+                requested_value TEXT NOT NULL,
+                source TEXT NOT NULL,
+                source_ref TEXT NOT NULL DEFAULT \'\',
+                status TEXT NOT NULL,
+                review_route TEXT NOT NULL,
+                priority TEXT NOT NULL,
+                decided_by TEXT NULL,
+                decided_at INTEGER NULL,
+                decision_note TEXT NOT NULL DEFAULT \'\',
+                correlation_id TEXT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_change_requests_queue
+             ON order_change_requests (status, created_at)',
+
+            'CREATE INDEX IF NOT EXISTS idx_change_requests_order
+             ON order_change_requests (order_id, created_at)',
+
+            // IMMUTABLE (DATA_MODEL.md §4.9). Nothing updates or deletes from
+            // this table, and the repository exposes no method that could.
+            'CREATE TABLE IF NOT EXISTS order_change_audit (
+                audit_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                request_id TEXT NOT NULL,
+                field TEXT NOT NULL,
+                before_value TEXT NOT NULL,
+                after_value TEXT NOT NULL,
+                actor_type TEXT NOT NULL,
+                actor_id TEXT NOT NULL,
+                approved_by TEXT NOT NULL DEFAULT \'\',
+                approval_ref TEXT NOT NULL DEFAULT \'\',
+                applied_at INTEGER NOT NULL,
+                result TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT \'\',
+                idempotency_key TEXT NULL,
+                correlation_id TEXT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_change_audit_order
+             ON order_change_audit (order_id, applied_at)',
+
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_change_audit_key
+             ON order_change_audit (idempotency_key)',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,

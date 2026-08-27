@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Rts\Application\Automation;
 
 use Rts\Application\MessagingService;
+use Rts\Application\ReviewTokenService;
 use Rts\Domain\Automation\Action;
 use Rts\Domain\Automation\ActionResult;
 use Rts\Domain\Automation\ActionType;
@@ -31,6 +32,7 @@ final class LiveActionExecutor implements ActionExecutor
         private readonly MessagingService $messaging,
         private readonly TaskRepository $tasks,
         private readonly OrderRepository $orders,
+        private readonly ?ReviewTokenService $reviewTokens = null,
     ) {
     }
 
@@ -53,6 +55,7 @@ final class LiveActionExecutor implements ActionExecutor
             ActionType::SEND_SMS => $this->sendSms($action, $order, $nowMillis),
             ActionType::CREATE_TASK => $this->createTask($action, $order, $nowMillis, $correlationId),
             ActionType::LOG_EVENT => $this->logEvent($action, $order, $nowMillis, $correlationId),
+            ActionType::CREATE_REVIEW_LINK => $this->createReviewLink($action, $order, $nowMillis, $correlationId),
             default => ActionResult::failed($action, 'unreachable'),
         };
     }
@@ -106,6 +109,34 @@ final class LiveActionExecutor implements ActionExecutor
         $this->tasks->save($task);
 
         return ActionResult::ok($action, sprintf('task %s created: %s', $task->taskId, $summary));
+    }
+
+    /**
+     * Mints a review token for the order.
+     *
+     * **The raw token is not returned in the result and is not logged**
+     * (§17.3). The action records that a link was created and which token
+     * record it belongs to; the URL itself is assembled where the message is
+     * rendered, and nowhere else. A result that carried the secret would put it
+     * straight into the automation run log.
+     */
+    private function createReviewLink(
+        Action $action,
+        Order $order,
+        int $nowMillis,
+        string $correlationId,
+    ): ActionResult {
+        if ($this->reviewTokens === null) {
+            return ActionResult::failed($action, 'the review token service is not wired');
+        }
+
+        $mint = $this->reviewTokens->mint($order->orderId, $nowMillis, $correlationId);
+
+        return ActionResult::ok($action, sprintf(
+            'review token %s issued, expires %d',
+            $mint->record->tokenId,
+            $mint->record->expiresAtMillis,
+        ));
     }
 
     private function logEvent(Action $action, Order $order, int $nowMillis, string $correlationId): ActionResult

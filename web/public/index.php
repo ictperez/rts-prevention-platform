@@ -17,7 +17,12 @@ use Rts\Application\App;
 $app = App::forLocalDevelopment(dirname(__DIR__) . '/var/rts.sqlite');
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$response = $app->router()->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $path);
+$response = $app->router()->dispatch(
+    $_SERVER['REQUEST_METHOD'] ?? 'GET',
+    $path,
+    $_POST,
+    $_SERVER,
+);
 
 http_response_code($response['status']);
 foreach ($response['headers'] as $name => $value) {

@@ -28,9 +28,14 @@ final class Router
     }
 
     /**
+     * @param array<string,mixed> $body the request body, passed to the handler
+     *        as a second argument. Injected rather than read from `$_POST`
+     *        inside a controller so the whole customer form - validation,
+     *        rejection, the lot - is testable without a web server.
+     * @param array<string,mixed> $server request metadata, third argument
      * @return array{status:int,body:string,headers:array<string,string>}
      */
-    public function dispatch(string $method, string $path): array
+    public function dispatch(string $method, string $path, array $body = [], array $server = []): array
     {
         foreach ($this->routes as $route) {
             if ($route['method'] !== $method) {
@@ -40,7 +45,7 @@ final class Router
             $regex = '#^' . preg_replace('#\{(\w+)\}#', '(?P<$1>[^/]+)', $route['pattern']) . '$#';
             if (preg_match($regex, $path, $matches) === 1) {
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
-                $result = ($route['handler'])($params);
+                $result = ($route['handler'])($params, $body, $server);
 
                 return is_array($result) ? $result : Response::html((string) $result);
             }

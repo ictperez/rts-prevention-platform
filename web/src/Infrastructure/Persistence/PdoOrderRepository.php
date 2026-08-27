@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Rts\Infrastructure\Persistence;
 
+use Rts\Domain\Change\ChangeField;
 use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Order\OrderEvent;
@@ -235,6 +236,31 @@ final class PdoOrderRepository implements OrderRepository
             waybillNo: $row['waybill_no'],
             riskScore: (float) $row['rts_risk_score'],
         );
+    }
+
+    public function applyApprovedFieldChange(string $orderId, ChangeField $field, string $value): bool
+    {
+        // A whitelist, not string interpolation of a caller's field name. The
+        // enum already bounds this, and the map makes it impossible for a new
+        // enum case to reach the SQL without someone adding it here on purpose.
+        $column = match ($field) {
+            ChangeField::ADDRESS_LINE => 'address_line',
+            ChangeField::BARANGAY => 'barangay',
+            ChangeField::CITY_MUNICIPALITY => 'city_municipality',
+            ChangeField::PROVINCE => 'province',
+            default => null,
+        };
+
+        if ($column === null) {
+            return false;
+        }
+
+        $stmt = $this->db->pdo->prepare(
+            sprintf('UPDATE orders SET %s = ?, updated_at = ? WHERE order_id = ?', $column),
+        );
+        $stmt->execute([$value, (int) (microtime(true) * 1000), $orderId]);
+
+        return $stmt->rowCount() > 0;
     }
 
     public function forCustomer(string $customerId, int $limit = 50): array

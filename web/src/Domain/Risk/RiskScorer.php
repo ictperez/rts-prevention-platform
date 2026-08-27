@@ -43,6 +43,13 @@ final class RiskScorer
             }
         }
 
+        // One reason code, one line. The same condition can be observed twice -
+        // a customer who texts "mali ang address" and then corrects it on the
+        // form has said one thing in two places - and counting it twice would
+        // both inflate the score and show an operator the same reason on two
+        // rows. The strongest surviving observation wins.
+        $signals = $this->strongestPerCode($signals, $nowMillis);
+
         $reasons = [];
         $score = 0.0;
 
@@ -60,7 +67,11 @@ final class RiskScorer
             // a pending address correction is survivable before dispatch and
             // near-certain RTS once the parcel is moving to the old address.
             if ($signal->code === ReasonCode::ADDRESS_CORRECTION_PENDING && $state->isDispatched()) {
-                $weight = max($weight, $this->config->thresholds['CRITICAL'] ?? $weight);
+                // The Critical weight, not the Critical *threshold*. A weight
+                // equal to its threshold is demoted by the first hour of decay,
+                // which would leave a parcel visibly heading to a known-wrong
+                // address reading as merely High.
+                $weight = max($weight, RiskWeights::CRITICAL_WEIGHT);
             }
 
             $points = round($weight * $this->decay($signal->observedAtMillis, $nowMillis), 2);
@@ -90,6 +101,28 @@ final class RiskScorer
             modelVersion: $this->config->modelVersion,
             computedAtMillis: $nowMillis,
         );
+    }
+
+    /**
+     * Keeps one signal per reason code - the one that has decayed least.
+     *
+     * @param list<Signal> $signals
+     * @return list<Signal>
+     */
+    private function strongestPerCode(array $signals, int $nowMillis): array
+    {
+        $best = [];
+        foreach ($signals as $signal) {
+            $key = $signal->code->value;
+            if (!isset($best[$key])
+                || $this->decay($signal->observedAtMillis, $nowMillis)
+                    > $this->decay($best[$key]->observedAtMillis, $nowMillis)
+            ) {
+                $best[$key] = $signal;
+            }
+        }
+
+        return array_values($best);
     }
 
     /**

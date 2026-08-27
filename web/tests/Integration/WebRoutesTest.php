@@ -31,7 +31,13 @@ final class WebRoutesTest extends TestCase
     {
         $db = Database::inMemory();
         $db->migrate();
-        $this->app = new App($db, Gates::allClosed(), new FakeSmsTransport(1_700_000_000_000));
+        $this->app = new App(
+            $db,
+            Gates::allClosed(),
+            new FakeSmsTransport(1_700_000_000_000),
+            null,
+            \Rts\Application\Clock::fixedAt(1_700_000_000_000),
+        );
 
         $this->app->customers->save(new Customer('cus_1', 'Maria Santos', '+639000000101'));
         $this->app->orders->save(new Order(
@@ -61,7 +67,7 @@ final class WebRoutesTest extends TestCase
     {
         foreach ([
             '/', '/orders', '/orders/ord_1', '/customers', '/messages',
-            '/templates', '/automations', '/interventions', '/conversations', '/safety',
+            '/templates', '/automations', '/interventions', '/conversations', '/changes', '/safety',
         ] as $path) {
             $response = $this->get($path);
             self::assertSame(200, $response['status'], "$path did not render");
@@ -234,5 +240,27 @@ final class WebRoutesTest extends TestCase
 
         self::assertStringNotContainsString('<script>alert(1)</script>', $body);
         self::assertStringContainsString('&lt;script&gt;', $body);
+    }
+
+    #[Test]
+    public function the_change_queue_says_a_proposal_is_not_a_change(): void
+    {
+        $body = $this->get('/changes')['body'];
+
+        self::assertStringContainsString('proposal', $body);
+        self::assertStringContainsString('nothing on an order changes until a person approves', $body);
+    }
+
+    #[Test]
+    public function the_customer_form_does_not_inherit_the_operator_navigation(): void
+    {
+        // A stranger holding a leaked link must not be handed a menu of the
+        // order book, so the customer page uses its own layout entirely.
+        $mint = $this->app->reviewTokenService->mint('ord_1', 1_700_000_000_000, 'corr');
+        $body = $this->app->router()->dispatch('GET', '/review/' . $mint->rawToken)['body'];
+
+        self::assertStringContainsString('Your order', $body);
+        self::assertStringNotContainsString('href="/orders"', $body);
+        self::assertStringNotContainsString('href="/safety"', $body);
     }
 }

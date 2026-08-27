@@ -19,6 +19,25 @@ use Rts\Infrastructure\Http\Template;
  */
 final class Controllers
 {
+    /**
+     * Headers for the customer page.
+     *
+     * `Referrer-Policy` is a security control, not a nicety: the token is in
+     * the URL and a referrer header would hand it to any host the page reaches
+     * (§17.3). The CSP allows inline styles because §17.2 requires the page to
+     * work as a pasted custom-HTML block, and forbids everything else - there
+     * are no scripts, no third-party fonts and no trackers on it (§17.5).
+     */
+    private const CUSTOMER_HEADERS = [
+        'Content-Type' => 'text/html; charset=utf-8',
+        'Referrer-Policy' => 'no-referrer',
+        'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+        'X-Content-Type-Options' => 'nosniff',
+        'Cache-Control' => 'no-store, private',
+        'Content-Security-Policy' =>
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    ];
+
     public function __construct(private readonly App $app)
     {
     }
@@ -37,6 +56,12 @@ final class Controllers
         $router->get('/interventions', $this->interventions(...));
         $router->get('/conversations', $this->conversations(...));
         $router->get('/conversations/{conversationId}', $this->conversation(...));
+        $router->get('/changes', $this->changes(...));
+
+        // The customer-facing form. The **only** two public routes, and the
+        // only ones that take a secret in the path.
+        $router->get('/review/{token}', $this->reviewForm(...));
+        $router->post('/review/{token}', $this->reviewSubmit(...));
         $router->get('/safety', $this->safety(...));
 
         return $router;
@@ -129,7 +154,7 @@ final class Controllers
             'queue' => $this->app->interventionService->queue(100),
             'counts' => $this->app->interventions->countsByStatus(),
             'customers' => $this->customerIndex(),
-            'now' => (int) (microtime(true) * 1000),
+            'now' => $this->now(),
         ]));
     }
 
@@ -172,6 +197,133 @@ final class Controllers
                 ? []
                 : $this->app->interventions->forOrder($order->orderId),
         ]));
+    }
+
+    /** The approval queue: proposals waiting for a person. */
+    private function changes(): array
+    {
+        return Response::html(Template::page('changes', 'Change requests', [
+            'queue' => $this->app->changes->queue(100),
+            'counts' => $this->app->changeRequests->countsByStatus(),
+            'audit' => $this->app->changeAudit->recent(30),
+            'customers' => $this->customerIndex(),
+        ]));
+    }
+
+    /**
+     * The customer review form.
+     *
+     * Rendered from its **own** layout, not the operator one. That is not a
+     * styling choice: the operator layout carries a navigation bar to every
+     * internal screen, and a customer page that inherited it would offer a
+     * stranger holding a leaked link a menu of the order book.
+     */
+    private function reviewForm(array $params): array
+    {
+        $rawToken = (string) ($params['token'] ?? '');
+        $outcome = $this->app->review->view($rawToken, $this->now());
+
+        if (!$outcome->accessGranted) {
+            return $this->reviewDenied($outcome);
+        }
+
+        return Response::html(
+            Template::render('review_layout', [
+                'title' => 'Your order',
+                'content' => Template::render('review_form', [
+                    'view' => $outcome->view,
+                    'validation' => null,
+                    'submitted' => [],
+                    'rawToken' => $rawToken,
+                ]),
+            ]),
+            200,
+            self::CUSTOMER_HEADERS,
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $body
+     * @param array<string,mixed> $server
+     */
+    private function reviewSubmit(array $params, array $body = [], array $server = []): array
+    {
+        $rawToken = (string) ($params['token'] ?? '');
+        $outcome = $this->app->review->submit(
+            $rawToken,
+            $body,
+            $this->now(),
+            // Hashed, never stored raw (DATA_MODEL.md §4.7): enough for abuse
+            // detection, not a tracking record.
+            $this->hashOf((string) ($server['REMOTE_ADDR'] ?? '')),
+            $this->hashOf((string) ($server['HTTP_USER_AGENT'] ?? '')),
+        );
+
+        if (!$outcome->accessGranted) {
+            return $this->reviewDenied($outcome);
+        }
+
+        if ($outcome->hasValidationErrors()) {
+            return Response::html(
+                Template::render('review_layout', [
+                    'title' => 'Your order',
+                    'content' => Template::render('review_form', [
+                        'view' => $outcome->view,
+                        'validation' => $outcome->validation,
+                        // Echoed back so a customer does not retype an address
+                        // because one field failed. Escaped at render time.
+                        'submitted' => array_map(
+                            static fn (mixed $v): string => is_string($v) ? $v : '',
+                            $body,
+                        ),
+                        'rawToken' => $rawToken,
+                    ]),
+                ]),
+                422,
+                self::CUSTOMER_HEADERS,
+            );
+        }
+
+        return Response::html(
+            Template::render('review_layout', [
+                'title' => 'Thank you',
+                'content' => Template::render('review_done', [
+                    'view' => $outcome->view,
+                    'confirmed' => $outcome->confirmed,
+                ]),
+            ]),
+            200,
+            self::CUSTOMER_HEADERS,
+        );
+    }
+
+    /**
+     * @return array{status:int,body:string,headers:array<string,string>}
+     */
+    private function reviewDenied(\Rts\Application\ReviewOutcome $outcome): array
+    {
+        // 404 for everything, whatever the real reason. A 410 for an expired
+        // token would tell a stranger it had once existed.
+        return Response::html(
+            Template::render('review_layout', [
+                'title' => 'Link not available',
+                'content' => Template::render('review_denied', [
+                    'message' => $outcome->customerMessage(),
+                ]),
+            ]),
+            404,
+            self::CUSTOMER_HEADERS,
+        );
+    }
+
+    private function hashOf(string $value): string
+    {
+        return $value === '' ? '' : hash('sha256', $value);
+    }
+
+    private function now(): int
+    {
+        return $this->app->clock->now();
     }
 
     private function safety(): array

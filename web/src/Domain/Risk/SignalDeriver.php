@@ -24,8 +24,6 @@ use Rts\Domain\Order\LifecycleState;
  * | `COMMS_INDICATE_DIFFICULTY` | a definition of what "expressing difficulty" *is* - catalogue §11 names the mapping but no dictionary decides it | not specified |
  * | `RESCHEDULE_CONFIRMED` | an **agreed** reschedule, which is a courier outcome, not a customer reply | needs courier capability (U5, U7) |
  * | `NO_RESPONSE_TO_CRITICAL` | a definition of which messages are critical, and a window | not specified |
- * | `CORRECTION_APPLIED` | the change-request approval flow | 6 |
- * | `ACTIVE_REVIEW_UNANSWERED` | the review-token flow | 6 |
  *
  * Guessing at any of them would put a reason in front of an operator that the
  * data does not support, and an operator who learns the reasons are unreliable
@@ -124,6 +122,50 @@ final class SignalDeriver
                 ReasonCode::DELIVERY_FAILED_ONCE,
                 $facts->lastDeliveryFailureAtMillis ?? $facts->nowMillis,
                 'one failed attempt',
+            );
+        }
+
+        // --- *_CORRECTION_PENDING: asked for, not yet applied ---------------
+        //
+        // §10.3 rates a pending address correction as **critical if
+        // dispatched**, and the reason is plain: the parcel is moving toward an
+        // address the customer has already told us is wrong. The signal exists
+        // only while the correction is unapplied - once it lands,
+        // CORRECTION_APPLIED clears it outright rather than offsetting it,
+        // because the customer who corrected their address has made the order
+        // *safer* and the score has to say so.
+        foreach ($facts->pendingCorrections as $pending) {
+            $signals[] = new Signal($pending['code'], $pending['atMillis'], $pending['detail']);
+        }
+
+        // --- CORRECTION_APPLIED: the fix actually landed --------------------
+        //
+        // Only when a change request reached APPLIED. A *submitted* correction
+        // is the opposite signal - the order is riskier until the fix lands,
+        // which is what the *_CORRECTION_PENDING codes say. Deriving this from
+        // the request existing would tell an operator the address was fixed
+        // while the parcel was still heading for the old one.
+        if ($facts->hasAppliedCorrection) {
+            $signals[] = new Signal(
+                ReasonCode::CORRECTION_APPLIED,
+                $facts->correctionAppliedAtMillis ?? $facts->nowMillis,
+                'an approved correction has been applied to the order',
+            );
+        }
+
+        // --- ACTIVE_REVIEW_UNANSWERED: we asked, and heard nothing ----------
+        //
+        // §6.6 is emphatic that this applies **only** where the platform
+        // actively asked for action - an ORDER_REVIEW_REQUIRED order with a
+        // token issued and a window elapsed. Not opening a routine awareness
+        // link is not a signal and never becomes one: the awareness SMS tells
+        // the customer no action is needed, and scoring them for believing it
+        // would bury genuinely at-risk orders under satisfied ones.
+        if ($facts->activeReviewUnanswered) {
+            $signals[] = new Signal(
+                ReasonCode::ACTIVE_REVIEW_UNANSWERED,
+                $facts->reviewAskedAtMillis ?? $facts->nowMillis,
+                'the platform asked the customer to act and has had no response',
             );
         }
 

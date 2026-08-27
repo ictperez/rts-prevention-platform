@@ -255,7 +255,10 @@ final class AutomationEngineTest extends TestCase
 
         self::assertSame(RunOutcome::FAILED, $runs[0]->outcome);
         self::assertFalse($runs[0]->actionResults[0]->ok);
-        self::assertStringContainsString('slice 5', $runs[0]->actionResults[0]->detail);
+        self::assertStringContainsString(
+            'no automation may open an intervention',
+            $runs[0]->actionResults[0]->detail,
+        );
     }
 
     #[Test]

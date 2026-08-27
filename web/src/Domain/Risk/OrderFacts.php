@@ -30,6 +30,13 @@ final readonly class OrderFacts
      * @param int $failedDeliveryAttempts counted from the order's own timeline
      * @param int $createdAtMillis when the order was placed
      * @param int $nowMillis evaluation time - a parameter, never the ambient clock
+     * @param bool $hasAppliedCorrection a change request reached APPLIED - the
+     *        correction is on the order, not merely asked for
+     * @param bool $activeReviewUnanswered the platform entered
+     *        ORDER_REVIEW_REQUIRED, issued a token, the window elapsed, and the
+     *        customer neither opened the form nor replied
+     * @param list<array{code:ReasonCode,atMillis:int,detail:string}> $pendingCorrections
+     *        corrections the customer has asked for and nobody has applied yet
      * @param list<array{code:ReasonCode,atMillis:int,detail:string}> $inboundSignals
      *        signals the customer's own replies produced, already classified.
      *        They arrive pre-formed rather than as raw text because
@@ -50,6 +57,11 @@ final readonly class OrderFacts
         public ?int $lastDeliveryFailureAtMillis = null,
         public ?int $deliveryConfirmedAtMillis = null,
         public array $inboundSignals = [],
+        public array $pendingCorrections = [],
+        public bool $hasAppliedCorrection = false,
+        public ?int $correctionAppliedAtMillis = null,
+        public bool $activeReviewUnanswered = false,
+        public ?int $reviewAskedAtMillis = null,
     ) {
     }
 }

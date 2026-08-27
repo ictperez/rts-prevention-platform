@@ -101,6 +101,39 @@ switch ($command) {
         simulateInbound($app, $argv[2] ?? '', $argv[3] ?? '', $now);
         break;
 
+    case 'review-link':
+        // Prints the URL once, to a terminal. The raw token exists for the
+        // length of this statement and is stored nowhere - only its hash is.
+        reviewLink($app, $argv[2] ?? '', $now);
+        break;
+
+    case 'changes':
+        foreach ($app->changes->queue(50) as $r) {
+            printf(
+                "%-8s %-10s %-16s %-12s %-24s -> %s\n",
+                $r->priority,
+                $r->status->value,
+                $r->field->value,
+                $r->orderId,
+                $r->currentValue === '' ? '(empty)' : $r->currentValue,
+                $r->requestedValue,
+            );
+        }
+        break;
+
+    case 'audit':
+        foreach ($app->changeAudit->recent(50) as $a) {
+            printf(
+                "%s  %-12s %-16s %-12s %s\n",
+                date('Y-m-d H:i', intdiv($a->appliedAtMillis, 1000)),
+                $a->result->value,
+                $a->field->value,
+                $a->orderId,
+                $a->describe(),
+            );
+        }
+        break;
+
     case 'interventions':
         foreach ($app->interventionService->queue(50) as $i) {
             printf(
@@ -154,6 +187,9 @@ switch ($command) {
           runs          show the most recent automation runs
           dry-run       dry-run <order_id> [TRIGGER] - evaluate without executing
           inbound       inbound <+63...> "<message>" - classify a reply and show the decision
+          review-link   review-link <order_id> - mint a review token and print its URL once
+          changes       show the pending change-request queue
+          audit         show the immutable change audit
           interventions show the open intervention queue
           conversations show the recent conversation threads
           assess        re-derive signals for every order and rescore it
@@ -231,6 +267,34 @@ function dryRun(App $app, string $orderId, string $triggerName, int $now): void
  * The point of printing the refusals is that they are the interesting half: a
  * CANCEL that does not cancel is the behaviour worth being able to see.
  */
+/**
+ * Mints a review token and prints its URL.
+ *
+ * The URL is shown **once**, here, and never again: only the hash is stored, so
+ * there is nothing to print a second time. That is the design working, not a
+ * limitation - a token the platform could re-display would be a token the
+ * platform had kept.
+ */
+function reviewLink(App $app, string $orderId, int $now): void
+{
+    if ($orderId === '') {
+        echo "usage: php bin/console review-link <order_id>\n";
+        return;
+    }
+
+    if ($app->orders->find($orderId) === null) {
+        printf("no such order: %s\n", $orderId);
+        return;
+    }
+
+    $mint = $app->reviewTokenService->mint($orderId, $now, 'cli_' . bin2hex(random_bytes(4)));
+
+    printf("token id   %s\n", $mint->record->tokenId);
+    printf("expires    %s\n", date('Y-m-d H:i', intdiv($mint->record->expiresAtMillis, 1000)));
+    printf("url        %s\n", $mint->url('http://localhost:8000'));
+    printf("\nThe raw token is not stored. This is the only time it is shown.\n");
+}
+
 function simulateInbound(App $app, string $from, string $body, int $now): void
 {
     if ($from === '' || $body === '') {

@@ -34,6 +34,9 @@ php vendor/bin/phpunit
 | `php bin/console runs` | Shows the most recent automation runs |
 | `php bin/console dry-run <order_id> [TRIGGER]` | Evaluates automations against a real order, executing nothing (§8.7) |
 | `php bin/console inbound <+63…> "<message>"` | Classifies a reply and prints the decision, including what was refused |
+| `php bin/console review-link <order_id>` | Mints a review token and prints its URL — **once** |
+| `php bin/console changes` | Shows the pending change-request queue |
+| `php bin/console audit` | Shows the immutable change audit |
 | `php bin/console interventions` | Shows the open intervention queue |
 | `php bin/console conversations` | Shows the recent conversation threads |
 | `php bin/console assess` | Re-derives signals for every order and rescores it |
@@ -49,6 +52,12 @@ it cannot send or write anything even if a branch were wrong.
 `REFUSED  the order is NOT cancelled`. Classification describes what the
 customer appears to want; it never authorises anything.
 
+`review-link` prints a customer URL once and never again — only the hash of the
+token is stored, so there is nothing to print a second time. Open it to see the
+customer form; submit a correction and it appears in `changes` as a proposal,
+not as a change. It becomes a change only after a person approves it and it is
+applied, and `audit` shows the before and after.
+
 ## Safety
 
 `SMS_ALLOW_SEND` is closed and the transport is the in-memory fake. Messages are
@@ -58,12 +67,19 @@ current state, as does the **Safety** screen.
 The gates fail closed: a flag that is missing, empty or misspelled is treated as
 the safe value.
 
+`PANCAKE_ALLOW_WRITES` is closed too, so an applied correction updates the
+platform's own copy of an order and nothing else. The audit row says so rather
+than implying the seller's system agrees.
+
 ## Layout
 
 ```
 src/Domain/         Pure logic - lifecycle rules, risk model, templates,
-                    automation conditions, inbound classification and the
-                    action policy. No I/O, no clock, no framework.
+                    automation conditions, inbound classification, the action
+                    policy, review tokens and change requests. No I/O, no
+                    clock, no framework.
+templates/review_*  The customer-facing form. Its own standalone layout, no
+                    scripts, nothing loaded from a third party.
 src/Application/    Wiring, the send pipeline, controllers.
 src/Infrastructure/ Adapters - PDO repositories, the fake transport, HTTP.
 templates/          Plain PHP templates. Every value is escaped.

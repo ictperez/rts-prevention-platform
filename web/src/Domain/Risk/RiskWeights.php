@@ -19,6 +19,16 @@ use Rts\Domain\Order\RiskLevel;
  */
 final readonly class RiskWeights
 {
+    /**
+     * The weight a signal carries when it is Critical.
+     *
+     * Above the CRITICAL threshold, not on it, for the reason spelled out
+     * beside the Critical weights below: a weight equal to its threshold cannot
+     * survive decay, and a signal §10.3 calls Critical would present as High
+     * for all but the instant it was observed.
+     */
+    public const CRITICAL_WEIGHT = 100.0;
+
     public const MODEL_VERSION = 'placeholder-2026-08-23';
 
     /**

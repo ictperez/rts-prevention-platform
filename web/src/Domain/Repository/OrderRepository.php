@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Rts\Domain\Repository;
 
+use Rts\Domain\Change\ChangeField;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Order\OrderEvent;
 use Rts\Domain\Order\RiskLevel;
@@ -71,6 +72,19 @@ interface OrderRepository
      * has crossed upward again, and firing a second time would put a duplicate
      * case in a queue that is only useful while an operator trusts it.
      */
+    /**
+     * Writes one approved field change onto the platform's copy.
+     *
+     * Deliberately **not** part of `save()`. That method's upsert leaves the
+     * address columns alone on purpose - it is what stops an ordinary save
+     * anywhere in the platform from quietly moving a parcel - and this is the
+     * one narrow door that may change them. It exists so that the only code
+     * able to alter an address is code that has already written an audit row.
+     *
+     * @return bool whether a row was changed
+     */
+    public function applyApprovedFieldChange(string $orderId, ChangeField $field, string $value): bool;
+
     /**
      * This customer's orders, newest first.
      *

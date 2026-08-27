@@ -22,23 +22,32 @@ enum ActionType: string
     case CREATE_TASK = 'CREATE_TASK';
     case LOG_EVENT = 'LOG_EVENT';
 
-    /** Needs the review-token service - slice 6. */
     case CREATE_REVIEW_LINK = 'CREATE_REVIEW_LINK';
-    /** Needs the intervention model - slice 5. */
+    /** Intervention cases exist, but no automation may open one - see below. */
     case CREATE_RTS_INTERVENTION = 'CREATE_RTS_INTERVENTION';
     /** Needs the AI tool surface - phase 7, and AI_ALLOW_ACTIONS. */
     case CREATE_AI_TASK = 'CREATE_AI_TASK';
 
     public function isExecutable(): bool
     {
-        return in_array($this, [self::SEND_SMS, self::CREATE_TASK, self::LOG_EVENT], true);
+        return in_array(
+            $this,
+            [self::SEND_SMS, self::CREATE_TASK, self::LOG_EVENT, self::CREATE_REVIEW_LINK],
+            true,
+        );
     }
 
     public function unavailableReason(): string
     {
         return match ($this) {
-            self::CREATE_REVIEW_LINK => 'review tokens do not exist yet (slice 6)',
-            self::CREATE_RTS_INTERVENTION => 'interventions do not exist yet (slice 5)',
+            // Interventions exist and are opened by the inbound pipeline,
+            // where a classified customer message justifies one. An automation
+            // firing on a lifecycle event has no such justification, and wiring
+            // it would let a rule fill the operator queue with cases nobody
+            // asked for - so the executor is deliberately not given the
+            // intervention service.
+            self::CREATE_RTS_INTERVENTION =>
+                'no automation may open an intervention: cases come from a classified customer message',
             self::CREATE_AI_TASK => 'the AI tool surface does not exist yet (phase 7)',
             default => '',
         };
