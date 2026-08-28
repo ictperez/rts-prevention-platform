@@ -29,6 +29,27 @@ final readonly class GatewayConfig
         public int $configVersion = 1,
         /** How long an enrolment code lives when the operator names no TTL. */
         public int $enrolmentCodeTtlSeconds = 1800,
+        /**
+         * How long a leased message stays with one device before it may be
+         * offered again.
+         *
+         * Five minutes, read off the contract's own §6.1 example (created
+         * 14:28, `lease_expires_at` 14:33) rather than picked. Long enough that
+         * a device on poor mobile data can acknowledge; short enough that a
+         * handset that died mid-lease does not hold a delivery message past the
+         * point where it is still worth sending.
+         */
+        public int $leaseSeconds = 300,
+        /**
+         * The largest batch of acks, statuses or inbound messages one request
+         * may carry.
+         *
+         * A bound, not a rate limit: the full rate limiter and circuit breaker
+         * are later work. This exists so a single request cannot make the
+         * server do unbounded work, which the 256 KB body cap alone does not
+         * prevent for small repeated objects.
+         */
+        public int $maxBatchItems = 200,
     ) {
     }
 

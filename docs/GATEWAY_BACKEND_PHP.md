@@ -22,6 +22,10 @@ The RTS web application **is** the backend the Android gateway talks to.
    │  /v1/gateway/auth/challenge                  │
    │  /v1/gateway/auth/token                      │
    │  /v1/gateway/heartbeat                       │
+   │  /v1/gateway/messages          (lease)       │
+   │  /v1/gateway/messages/ack                    │
+   │  /v1/gateway/messages/status                 │
+   │  /v1/gateway/inbound                         │
    └───────────────────────┬──────────────────────┘
                            │ HTTPS, device-initiated
                            ▼
@@ -76,7 +80,7 @@ decoder then defaults to `0L`. A numeric `expires_at` would therefore become
 "already expired" and a numeric `server_time` would become 1970 — silently, with
 no error anywhere.
 
-### 2.3 The four endpoints
+### 2.3 The four identity endpoints
 
 **`POST /v1/devices/enrol`** — no authentication.
 
@@ -112,6 +116,74 @@ Response `200`: `acknowledged`, `device_status`, `server_time`,
 entry through `GatewayCommand.parse`, which maps anything it does not recognise
 to `UNKNOWN_VALUE` and ignores it — so inventing a command would achieve
 nothing except a diagnostic no one asked for.
+
+### 2.3b The four traffic endpoints
+
+**`GET /v1/gateway/messages?max=N&wait=S`** — `Authorization: Bearer`.
+
+The one GET in the contract. `max` is clamped into `1..max_lease_batch`;
+`wait` is read and **deliberately not honoured** — long-polling would hold a PHP
+worker open for its duration, and returning immediately is what `wait=0` asks
+for anyway. The device paces itself with `next_poll_after_seconds`.
+
+Response `200`: `messages[]`, `queue_depth_remaining`, `next_poll_after_seconds`
+— the three keys `JsonCodec.decodeLease` reads, and no others. Each message
+carries `message_id`, `correlation_id`, `to`, `body`, `segments_expected`,
+`priority`, `created_at`, `expires_at`, `lease_expires_at`,
+`request_delivery_report`, `subscription_hint`.
+
+The first four have **no fallback** in `JsonCodec` — `str()` is `this[key]!!`,
+so an absent key is a crash on the handset rather than a default.
+
+**`POST /v1/gateway/messages/ack`** — `device_id`, `acks[]` of
+`{message_id, result, accepted_at}`.
+
+**`POST /v1/gateway/messages/status`** — `device_id`, `statuses[]` of
+`{message_id, correlation_id, status, occurred_at, segments_sent?,
+segments_delivered?, platform_result_code?, reason?, attempt}`.
+
+**`POST /v1/gateway/inbound`** — `device_id`, `messages[]` of
+`{device_message_id, from, to?, body, received_at_device, parts_count,
+parts_complete, sim_subscription?, correlation_id}`.
+
+All three answer in §8's batch shape:
+
+```json
+{"accepted": [...], "duplicates": [...], "rejected": [{"...": "...", "reason": "…"}]}
+```
+
+§8 defines that shape for inbound. §6.2 and §9 define **no** response body, and
+`CloudClient` reads none — `acknowledge` and `reportStatus` both parse to
+`Unit`. Reusing §8's idiom rather than inventing a third one costs the device
+nothing (it ignores the body) and lets an operator, a test and a curl session
+tell the per-item outcomes apart, which a bare `200` cannot.
+
+Inbound entries carry `device_message_id` in **every** bucket, because
+`decodeInboundAck` maps all three by that key; an entry without one is invisible
+to the device, which would then keep re-uploading a message already answered.
+
+### 2.3c Why `message_id` is not the platform's outbox id
+
+The platform mints its outbox id as `msg_<template category>_<order id>` —
+e.g. `msg_ORDER_CONFIRMATION_ord_10432`. Handing that to the device would put an
+order id **and** a template category on the wire in the first field of the first
+message, and `templatecategory` is in `PayloadGuard.FORBIDDEN_FIELDS` by name.
+
+So the queue mints a second, opaque id (`msg_` + 12 random bytes, base64url)
+which is what crosses the wire, and stores the one-to-one mapping. Identity is
+**preserved, not disclosed**: a status report still lands on the right outbox
+row, and contract §11.4 — "`message_id` is the dedup key and is carried
+unchanged everywhere" — holds for the id the device was actually given.
+
+The decisive argument is retention. `dedup_retention_hours` defaults to 168, so
+the device keeps every `message_id` for a week; it does not keep bodies. An
+order-shaped id would sit in a handset's ledger long after the message it named
+was gone.
+
+**The rendered body is a different matter and does contain the order number**,
+because §6.3 requires the customer to recognise their own order without clicking
+anything. That is the message, sent once and not retained — not a field the
+device parses, stores or correlates on.
 
 ### 2.4 Errors (§3)
 
@@ -210,6 +282,103 @@ duplicated side effect later.
 - failures are replayed too. §11.5 makes no exception for them: the device asked
   once and gets one answer.
 
+The lease is exempt, and twice over: §11.5 requires the key on every **non-GET**,
+and leasing the same message twice is already safe by design — the device's
+dedup ledger exists for exactly that, and a lease that is never acknowledged is
+*meant* to be offered again.
+
+---
+
+## 5b. Queue and lease semantics
+
+One table, `gateway_outbound_queue`, and six states:
+
+| State | Meaning |
+| --- | --- |
+| `QUEUED` | Waiting for a device to lease it |
+| `LEASED` | Held by a device; leasable again once `lease_expires_at` passes |
+| `ACKED` | The device confirmed it holds it. Never offered again |
+| `DONE` | A terminal status report arrived |
+| `EXPIRED` | Past `expires_at` before it could be sent |
+| `ABANDONED` | The device refused it as malformed |
+
+**A lease is a timestamp, not a hand-off.** A row whose `lease_expires_at` has
+passed is leasable again with no write of any kind, so recovery from a dead
+handset, a dropped network or a lost acknowledgement needs nothing to run. That
+is the whole answer to "a message must not become permanently lost because
+Android crashed": it was never given away in the first place.
+
+Lease TTL is 300 seconds, read off the contract's own §6.1 example (created
+14:28, `lease_expires_at` 14:33) rather than picked.
+
+Acknowledgement outcomes:
+
+| `result` | Queue state | Outbox |
+| --- | --- | --- |
+| `ACCEPTED` | `ACKED` | unchanged — the device holds it, it has **not** sent it |
+| `DUPLICATE_IGNORED` | `ACKED` | unchanged. A success, not an error |
+| `REJECTED_EXPIRED` | `EXPIRED` | `EXPIRED` |
+| `REJECTED_QUEUE_FULL` | `QUEUED` | unchanged — backpressure, re-offered later |
+| `REJECTED_INVALID` | `ABANDONED` | `SEND_FAILED` |
+
+Per-item refusals: `UNKNOWN_MESSAGE`, `NOT_LEASED_TO_DEVICE`, `LEASE_EXPIRED`
+(the row returns to the queue), `NOT_LEASED`, `UNKNOWN_ACK_RESULT`, `MALFORMED`.
+One bad item never discards a good one beside it.
+
+### The outbox tells the truth about what has been sent
+
+`SendOutcome::QUEUED_FOR_DEVICE` was added for this. `ACCEPTED` maps to an outbox
+status of `SENT`, which would be a plain untruth for a pull transport — and one
+the operator screen would repeat. The real `SENT` arrives as a status report
+from the handset that actually sent it.
+
+## 5c. Delivery reports and inbound
+
+**Status reports** are deduplicated on `(message_id, status)`, which is contract
+§9's rule expressed as a primary key: the same status may arrive repeatedly and
+must be applied once. A terminal state is never overwritten by an earlier one
+arriving late.
+
+`SEND_FAILED` is deliberately **not** terminal — `Enums.kt` does not list it
+either. The device retries after a failed send, so a later `SENT` is a normal
+progression; marking it terminal would silently discard the outcome of every
+successful retry.
+
+`RETRYING` is recorded and applied to nothing. It means "no terminal state yet",
+and overwriting the outbox with an in-progress marker would erase what the
+previous attempt established.
+
+> **`DELIVERY_UNKNOWN` is never failure.** Whether SMART returns delivery
+> reports at all is unverified (V1), so silence is the expected case. Only
+> `DELIVERY_FAILED` — the carrier reporting non-delivery — feeds `INVALID_PHONE`.
+
+**Inbound uploads** are deduplicated on `device_message_id`, claimed per device
+(another device's id is a collision, `rejected`, never a `duplicate`), and then
+handed straight to the existing `InboundPipeline`. Normalization, classification,
+intent, intervention and risk all stay where they were. The endpoint decides
+nothing about meaning.
+
+`rejected` is reserved for malformed payloads. An unmatchable sender and an
+unreadable body are both stored and quarantined — nothing is refused for being
+unrecognisable.
+
+Server receipt time is authoritative for ordering; `received_at_device` is kept
+beside it as reported. A message whose multipart reassembly did not complete is
+recorded as partial and raises a staff task: half a sentence can invert its
+meaning, and `wala akong order` truncated to `wala ako` reads as unavailability
+rather than a denial that the order exists.
+
+## 5d. Routing
+
+`DeviceRouter` selects on `business_id`, `ACTIVE` status, outstanding load, then
+`device_id` for determinism. **It has no input representing carrier block or
+throttle state and must never have one** (CLAUDE.md §12.4). If a number is
+throttled the platform stops and an operator contacts the carrier; a router that
+cannot see the block cannot route around it.
+
+No active device for a brand means the message stays `QUEUED` in the outbox and
+is retried. It is never sent from another brand's SIM.
+
 ---
 
 ## 6. Local development, and the HTTPS problem
@@ -247,6 +416,7 @@ enrolment is still blocked on the hosting decision and not on this code.
 ```
 php bin/console gateway:issue-code --business B --label L --msisdn +63... [--ttl-minutes 30]
 php bin/console gateway:devices
+php bin/console gateway:queue
 php bin/console gateway:activate <device_id> [operator]
 php bin/console gateway:suspend  <device_id> [reason]
 php bin/console gateway:revoke   <device_id> [reason]
@@ -273,6 +443,33 @@ whose credential outlives it is not a status change.
 | Behaviour matches the Kotlin bootstrap | `GatewayApiTest` reproduces every guarantee `cloud/src/test/.../GatewayApiTest.kt` encodes |
 | HTTP behaviour matches | `GatewayHttpTest` reproduces `HttpEndToEndTest.kt` |
 | The whole flow over real HTTP | `php -S`, a real P-256 key, curl |
+| A leased message passes the **device's own** admission rules | `tests/Support/AndroidPayloadGuard.php` — a transcription of `PayloadGuard.kt` and `Ids.kt`, run over real PHP responses |
+| No order or customer field reaches the device | The same guard, over the whole lease payload |
+| The whole traffic loop, device side included | `FakeAndroidGatewayTest` — enrol, sign, lease, ack, report, upload, then assert the RTS state |
+
+> `tests/Support/AndroidPayloadGuard.php` is a **copy**, and a copy that has
+> drifted is worse than none. If `PayloadGuard.kt` changes, that file changes
+> with it.
+
+### Deferred, deliberately
+
+| Deferred | Why |
+| --- | --- |
+| Retry engine (exponential backoff, jitter, attempt caps) | `expires_at` already bounds how long a message keeps being offered. A second bound would only give the two a chance to disagree |
+| Rate limiter and circuit breaker | Later work. The only bound here is `max_batch_items` (200), which exists because the 256 KB body cap does not stop a request full of tiny repeated objects |
+| Long-polling (`wait`) | Would hold a PHP worker open. Returning immediately is contract-legal and the device paces itself |
+| Device commands | The enum defines six and nothing in the specification says when the platform issues one. `commands` stays `[]` |
+| Staff authentication for the operator screens | Slice scope; the console is the operator interface for now |
+| `POST /v1/gateway/self-test` (§5.2) | Defined in the contract, not called by `CloudClient`, and not needed to carry traffic |
+| A background expiry sweep | Expiry settles lazily, when a device next leases. With **no** device polling at all, an expired message's outbox row stays `QUEUED` until one does. Belongs with the scheduler, which does not exist yet |
+
+One fix landed outside the endpoints, on a latent bug this slice would otherwise
+have made visible: `SmsDispatcher` mapped `DUPLICATE_IGNORED` to an outbox status
+of `SENT`. A duplicate dispatch establishes no new fact about a message - the
+first one already set the status, and delivery reports may have advanced it - so
+a redelivered instruction could reset a `DELIVERED` message to `SENT`, destroying
+the one risk-reducing fact it had produced. It now records the duplicate and
+leaves the status alone.
 
 **What has *not* been verified:** nothing has run against a real handset. The
 device-side half of the exchange is exercised by the JDK vectors and by the

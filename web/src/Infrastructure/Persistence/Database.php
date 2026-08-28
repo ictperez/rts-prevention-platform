@@ -559,6 +559,81 @@ final class Database
                 stored_at INTEGER NOT NULL
             )',
 
+            // --- gateway traffic (slice 8) ---------------------------------
+            //
+            // The queue between the send pipeline and a handset. Note the two
+            // ids: gateway_message_id is what the device sees, and it is opaque
+            // on purpose - the platform's own outbox id embeds the order id and
+            // the template category, and contract rule 1 says the device never
+            // receives order data.
+            //
+            // A lease is a timestamp, not a hand-off. A row whose
+            // lease_expires_at has passed is leasable again with no write, so
+            // recovery from a dead handset needs no job to run.
+            'CREATE TABLE IF NOT EXISTS gateway_outbound_queue (
+                gateway_message_id TEXT PRIMARY KEY,
+                outbox_message_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                correlation_id TEXT NOT NULL,
+                to_e164 TEXT NOT NULL,
+                body TEXT NOT NULL,
+                segments_expected INTEGER NOT NULL DEFAULT 1,
+                priority TEXT NOT NULL DEFAULT \'NORMAL\',
+                request_delivery_report INTEGER NOT NULL DEFAULT 1,
+                state TEXT NOT NULL,
+                lease_expires_at INTEGER NULL,
+                lease_count INTEGER NOT NULL DEFAULT 0,
+                ack_result TEXT NULL,
+                acked_at INTEGER NULL,
+                last_status TEXT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )',
+
+            // One queue row per outbox message, enforced by the database rather
+            // than by a check the caller could forget.
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_queue_outbox
+             ON gateway_outbound_queue (outbox_message_id)',
+
+            'CREATE INDEX IF NOT EXISTS idx_gateway_queue_lease
+             ON gateway_outbound_queue (device_id, state, expires_at)',
+
+            // Append-only. The primary key is the dedup rule from contract §9:
+            // the same status for the same message may arrive repeatedly and
+            // must produce exactly one business effect.
+            'CREATE TABLE IF NOT EXISTS gateway_status_reports (
+                gateway_message_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                occurred_at INTEGER NOT NULL,
+                reported_at INTEGER NOT NULL,
+                segments_sent INTEGER NULL,
+                segments_delivered INTEGER NULL,
+                platform_result_code INTEGER NULL,
+                reason TEXT NULL,
+                attempt INTEGER NOT NULL DEFAULT 1,
+                correlation_id TEXT NOT NULL DEFAULT \'\',
+                PRIMARY KEY (gateway_message_id, status)
+            )',
+
+            // Which device uploaded which inbound message, and the platform id
+            // issued for it. The body itself lives in inbound_messages, where
+            // it is immutable; this table is the transport-level receipt and
+            // the dedup key.
+            'CREATE TABLE IF NOT EXISTS gateway_inbound_receipts (
+                device_message_id TEXT PRIMARY KEY,
+                inbound_message_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                from_e164 TEXT NOT NULL,
+                received_at_device INTEGER NULL,
+                received_at_server INTEGER NOT NULL,
+                parts_count INTEGER NOT NULL DEFAULT 1,
+                parts_complete INTEGER NOT NULL DEFAULT 1,
+                sim_subscription INTEGER NULL,
+                correlation_id TEXT NOT NULL DEFAULT \'\'
+            )',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,

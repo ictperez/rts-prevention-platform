@@ -327,7 +327,7 @@ different event ids produces two different keys, and the customer gets two
 awareness messages. `recordNewOrder` defaults the id to `intake_{order_id}`,
 which is stable per order, so the platform's own path is safe — but an
 integration that passes a webhook delivery id instead would not be. Closing
-that properly needs the ingest layer (slice 8), where the vendor's own order
+that properly needs the vendor ingest layer (slice 10), where the vendor's own order
 identity is available.
 
 ## 8e. Inbound classification and interventions — what slice 5 built
@@ -691,7 +691,83 @@ Each slice ends with something runnable and tested.
 | **5** | **Inbound classification + interventions** ✅ | 16 intents, Layer 0 overrides, contextual resolution, action policy that cannot express a mutation, intervention queue, conversation view, 7 inbound risk signals, RTS_RISK threshold crossing. 446 tests |
 | **6** | **WebCake form + change requests** ✅ | Opaque hashed single-use tokens, a standalone mobile-first form, change requests as proposals, an immutable before/after audit, and the last two deferred risk signals. 586 tests |
 | **7** | **Gateway API in PHP** ✅ | The four endpoints in `web/`, contract-parity tests against the Kotlin bootstrap, and JDK-generated interop vectors for the signature encodings. 689 tests |
-| 8 | Pancake / J&T | Only after their UNKNOWNs are closed |
+| **8** | **Gateway traffic API** ✅ | Lease/ack/status/inbound, a crash-safe queue whose lease is a timestamp, the device's own payload guard run over real responses, and a fake Android device driving the whole loop locally. 821 tests |
 | 9 | Hosting | Only when there is something worth hosting |
+| 10 | Pancake / J&T | Only after their UNKNOWNs are closed |
 
-Slices 2-6 need no phone, no hosting and no vendor credentials.
+Slices 2-8 need no phone, no hosting and no vendor credentials.
+
+## 8g. The gateway traffic API - what slice 8 built
+
+Full detail: [`GATEWAY_BACKEND_PHP.md`](GATEWAY_BACKEND_PHP.md) §2.3b-§5d.
+
+Four endpoints completing the contract the Android client already implements:
+`GET /v1/gateway/messages`, `POST /v1/gateway/messages/ack`,
+`POST /v1/gateway/messages/status`, `POST /v1/gateway/inbound`.
+
+### The one rule everything else serves
+
+**The gateway transports an already-authorized job.** By the time a message is
+leasable, `SmsDispatcher` has recorded it, checked suppression and passed the
+`SMS_ALLOW_SEND` gate. The Android device never decides whether an RTS message
+should be sent, and there is no path by which it could: the queue is written by
+the send pipeline and read by the endpoints, never the other way round. With the
+gate closed nothing is enqueued at all, so a tampered device has nothing to send.
+
+The mirror image holds inbound: the endpoint carries sender, body, timestamps
+and ids, and hands them to the existing `InboundPipeline`. Normalization,
+classification, intent, intervention and risk stay exactly where slice 5 put
+them. The device is transport in both directions.
+
+### A lease is a timestamp
+
+The queue's six states are the smallest model that survives a crash. A row whose
+`lease_expires_at` has passed becomes available again with **no write and no
+job** - so a dead handset, a dropped network or a lost acknowledgement all
+resolve to "offered again", and the device's dedup ledger makes the redelivery
+safe. `expires_at` is the only other bound, and it is why no retry engine was
+built: a second bound would only give the two a chance to disagree.
+
+### Two identities for one message
+
+The platform's outbox id is `msg_<template category>_<order id>`. That cannot be
+the id the device stores in its dedup ledger for a week, so the queue mints an
+opaque one and keeps the mapping. Identity is preserved and simply not
+disclosed. The rendered body still carries the order number, because §6.3
+requires the customer to recognise their own order - the body is the message,
+not a field the device parses.
+
+### Four changes outside the endpoints
+
+- **A latent dispatcher bug.** `DUPLICATE_IGNORED` mapped to an outbox status of
+  `SENT`. A duplicate dispatch establishes no new fact - the first one already
+  set the status, and delivery reports may have advanced it - so a redelivered
+  instruction could reset a `DELIVERED` message to `SENT` and destroy the one
+  risk-reducing fact it produced. It now records the duplicate and leaves the
+  status alone.
+- **`SendOutcome::QUEUED_FOR_DEVICE`.** `ACCEPTED` maps to an outbox status of
+  `SENT`, which is a plain untruth for a pull transport. The outbox now says
+  `QUEUED` until a handset reports otherwise.
+- **`DeviceAuthenticator`.** One place for the five bearer-token checks, with
+  the one policy difference stated rather than duplicated: `SUSPENDED` is
+  refused for traffic but not for the heartbeat, because a suspended device
+  must still be able to *hear* that it is suspended.
+- **`DeviceRouter`.** The interface §12.3 asks for, with an MVP implementation
+  that selects on brand, status and load - and structurally cannot see carrier
+  block state.
+- **`AndroidPayloadGuard`** in the test support tree: a transcription of the
+  device's own `PayloadGuard.kt`, run over real PHP responses. A response that
+  looks reasonable but fails that guard would fail on a handset and nowhere
+  else.
+
+### Deliberately not built
+
+The retry engine, the rate limiter, the circuit breaker, long-polling, device
+commands (the enum defines six; nothing says when to issue one, so `commands`
+stays `[]`), `POST /v1/gateway/self-test` (defined in the contract, never called
+by `CloudClient`), and staff authentication.
+
+`SMS_ALLOW_SEND` and `PANCAKE_ALLOW_WRITES` remain closed. The fake transport
+remains the default: `SMS_TRANSPORT=GATEWAY` selects the queue, and anything
+else - absent, empty, misspelled - is the fake, because a typo must never be the
+thing that puts a real customer message in front of a real SIM.

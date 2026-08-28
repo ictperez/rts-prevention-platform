@@ -66,12 +66,7 @@ final class Controllers
         // The Android SMS gateway API. Registered for every method so a GET on
         // a command endpoint answers 405 with an envelope the device can parse
         // (contract §3), rather than falling through to the HTML 404 page.
-        foreach ([
-            \Rts\Application\Gateway\GatewayApi::PATH_ENROL,
-            \Rts\Application\Gateway\GatewayApi::PATH_CHALLENGE,
-            \Rts\Application\Gateway\GatewayApi::PATH_TOKEN,
-            \Rts\Application\Gateway\GatewayApi::PATH_HEARTBEAT,
-        ] as $gatewayPath) {
+        foreach (\Rts\Application\Gateway\GatewayHttp::paths() as $gatewayPath) {
             $router->any($gatewayPath, $this->gateway($gatewayPath));
         }
         $router->get('/safety', $this->safety(...));

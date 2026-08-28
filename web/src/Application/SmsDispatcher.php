@@ -88,14 +88,27 @@ final class SmsDispatcher
 
         $status = match ($result->outcome) {
             SendOutcome::ACCEPTED => MessageStatus::SENT,
-            // A duplicate is a success: it is the mechanism that stops a second
-            // SMS reaching the customer after a lost acknowledgement.
-            SendOutcome::DUPLICATE_IGNORED => MessageStatus::SENT,
+            // A duplicate is a success - it is the mechanism that stops a second
+            // SMS reaching the customer after a lost acknowledgement - but it
+            // establishes **no new fact about this message**. The first dispatch
+            // already set the status, and delivery reports may have advanced it
+            // since. Writing SENT here would reset a DELIVERED message to SENT,
+            // and would claim a queued one had been sent.
+            SendOutcome::DUPLICATE_IGNORED => null,
+            // Accepted for later transport, not sent. The handset reports SENT
+            // when it has actually handed the message to the network.
+            SendOutcome::QUEUED_FOR_DEVICE => MessageStatus::QUEUED,
             SendOutcome::REJECTED_EXPIRED => MessageStatus::EXPIRED,
             SendOutcome::REJECTED_INVALID => MessageStatus::SEND_FAILED,
             SendOutcome::TRANSPORT_UNAVAILABLE => MessageStatus::QUEUED,
             SendOutcome::BLOCKED_BY_GATE => MessageStatus::QUEUED,
         };
+
+        if ($status === null) {
+            $this->messages->appendLog($message->messageId, 'DUPLICATE_IGNORED', $result->detail);
+
+            return $result;
+        }
 
         $this->messages->updateStatus($message->messageId, $status, $result->detail);
 

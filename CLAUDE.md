@@ -7,10 +7,10 @@ changes.
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
-| **Last updated** | 2026-08-22 |
-| **Repository state** | Specification, architecture docs and feasibility research (`docs/`). No application code exists. |
-| **Implementation status** | **NOT STARTED — do not begin implementation until explicitly instructed.** |
+| **Document version** | 1.2 |
+| **Last updated** | 2026-08-28 |
+| **Repository state** | Specification and architecture docs (`docs/`), the Android SMS gateway (`android-gateway/`), the Kotlin cloud bootstrap kept as a contract oracle (`cloud/`), and the RTS web application and gateway backend (`web/`). |
+| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. Do not start a further slice until told to. |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
 > (v0.1, 2026-08-22). Nothing was dropped: the safety rules, gate-flag table,

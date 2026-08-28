@@ -160,6 +160,10 @@ switch ($command) {
         }
         break;
 
+    case 'gateway:queue':
+        gatewayQueue($app, $now);
+        break;
+
     case 'gateway:activate':
         // An operator activates. Never automatic: enrolling a device is not
         // the same act as trusting it to carry traffic.
@@ -235,6 +239,7 @@ switch ($command) {
         Android SMS gateway:
           gateway:issue-code --business B --label L --msisdn +63... [--ttl-minutes 30]
           gateway:devices    list enrolled devices
+          gateway:queue      show the outbound queue and each message's state
           gateway:activate <device_id> [operator]
           gateway:suspend  <device_id> [reason]
           gateway:revoke   <device_id> [reason]
@@ -368,6 +373,43 @@ function issueEnrolmentCode(App $app, array $argv, int $now): void
     printf("valid for:      %d minutes, single use\n", $ttlMinutes);
     printf("business:       %s    label: %s    sender: %s\n", $businessId, $label, $msisdn);
     printf("\nType it into the gateway app. It is shown once and stored only as a hash.\n");
+}
+
+/**
+ * The outbound queue as an operator sees it.
+ *
+ * Shows the gateway id, never the platform's outbox id alongside a recipient -
+ * this is the one screen where the two identities are deliberately visible
+ * together, because tracing a message needs both, and the phone number is
+ * masked for the same reason every other log line masks it.
+ */
+function gatewayQueue(App $app, int $now): void
+{
+    $rows = $app->gatewayQueue->recent(50);
+    if ($rows === []) {
+        echo "the gateway queue is empty\n";
+
+        return;
+    }
+
+    foreach ($rows as $m) {
+        printf(
+            "%-22s %-10s %-24s %-16s leases:%d %s\n",
+            $m->gatewayMessageId,
+            $m->state->value,
+            $m->deviceId,
+            maskPhone($m->toE164),
+            $m->leaseCount,
+            $m->lastStatus?->value ?? 'no status reported',
+        );
+        printf("  outbox %s, expires %s\n", $m->outboxMessageId, date('Y-m-d H:i', intdiv($m->expiresAtMillis, 1000)));
+    }
+}
+
+/** `+63••••••1234` (CLAUDE.md 19.6). Never the whole number, not even here. */
+function maskPhone(string $e164): string
+{
+    return strlen($e164) <= 4 ? '••••' : substr($e164, 0, 3) . '••••••' . substr($e164, -4);
 }
 
 function activateDevice(App $app, string $deviceId, string $operator, int $now): void

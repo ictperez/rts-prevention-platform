@@ -14,10 +14,14 @@ use Rts\Domain\Inbound\Classifier;
 use Rts\Domain\Repository\AutomationRepository;
 use Rts\Domain\Repository\ConversationRepository;
 use Rts\Domain\Repository\InboundMessageRepository;
+use Rts\Application\Gateway\DeviceAuthenticator;
 use Rts\Application\Gateway\GatewayApi;
 use Rts\Application\Gateway\GatewayHttp;
+use Rts\Application\Gateway\GatewayTrafficApi;
+use Rts\Application\Gateway\HealthiestDeviceRouter;
 use Rts\Domain\Gateway\GatewayConfig;
 use Rts\Domain\Repository\ChangeAuditRepository;
+use Rts\Domain\Repository\GatewayQueueRepository;
 use Rts\Domain\Repository\GatewayRepository;
 use Rts\Domain\Repository\ChangeRequestRepository;
 use Rts\Domain\Repository\InterventionRepository;
@@ -40,6 +44,7 @@ use Rts\Infrastructure\Persistence\PdoAutomationRepository;
 use Rts\Infrastructure\Persistence\PdoConversationRepository;
 use Rts\Infrastructure\Persistence\PdoInboundMessageRepository;
 use Rts\Infrastructure\Persistence\PdoChangeAuditRepository;
+use Rts\Infrastructure\Persistence\PdoGatewayQueueRepository;
 use Rts\Infrastructure\Persistence\PdoGatewayRepository;
 use Rts\Infrastructure\Persistence\PdoChangeRequestRepository;
 use Rts\Infrastructure\Persistence\PdoInterventionRepository;
@@ -49,6 +54,7 @@ use Rts\Infrastructure\Persistence\PdoOrderRepository;
 use Rts\Infrastructure\Persistence\PdoTaskRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
+use Rts\Infrastructure\Sms\GatewayQueueTransport;
 
 /**
  * Wiring.
@@ -92,7 +98,9 @@ final class App
     public readonly ChangeRequestService $changes;
     public readonly Clock $clock;
     public readonly GatewayRepository $gateway;
+    public readonly GatewayQueueRepository $gatewayQueue;
     public readonly GatewayApi $gatewayApi;
+    public readonly GatewayTrafficApi $gatewayTraffic;
     public readonly GatewayHttp $gatewayHttp;
 
     public function __construct(
@@ -173,12 +181,9 @@ final class App
         // layer, same migrations - this application *is* the backend the
         // device talks to, not a second product beside it.
         $this->gateway = new PdoGatewayRepository($db);
-        $this->gatewayApi = new GatewayApi(
-            $this->gateway,
-            $this->clock,
-            $gatewayConfig ?? new GatewayConfig(),
-        );
-        $this->gatewayHttp = new GatewayHttp($this->gatewayApi, $this->gateway, $this->clock);
+        $this->gatewayQueue = new PdoGatewayQueueRepository($db);
+        $config = $gatewayConfig ?? new GatewayConfig();
+        $this->gatewayApi = new GatewayApi($this->gateway, $this->clock, $config);
         $this->changes = new ChangeRequestService(
             $this->changeRequests,
             $this->changeAudit,
@@ -202,6 +207,64 @@ final class App
             new Classifier(),
             new ActionPolicy(),
         );
+        // The traffic endpoints are built last because they hand inbound SMS to
+        // the pipeline above: the device is transport, and everything about
+        // what a reply *means* is decided by code that already existed.
+        $this->gatewayTraffic = new GatewayTrafficApi(
+            $this->gatewayQueue,
+            $this->messages,
+            $this->inbound,
+            new DeviceAuthenticator($this->gateway, $this->clock),
+            $this->tasks,
+            $this->clock,
+            $config,
+        );
+        $this->gatewayHttp = new GatewayHttp(
+            $this->gatewayApi,
+            $this->gatewayTraffic,
+            $this->gateway,
+            $this->clock,
+        );
+    }
+
+    /**
+     * The transport this environment should use.
+     *
+     * **The fake is the default and the fallback.** `SMS_TRANSPORT=GATEWAY`
+     * selects the Android gateway queue; anything else - absent, empty,
+     * misspelled - is the fake. That asymmetry is the point: a typo must never
+     * be the thing that puts real customer messages in front of a real SIM.
+     *
+     * Selecting the gateway queue still sends nothing. It enqueues for a device
+     * that has to be enrolled, activated by an operator, and holding a valid
+     * token before it can lease anything - and `SMS_ALLOW_SEND` is checked
+     * upstream of all of it, so with the gate closed nothing is ever enqueued.
+     */
+    public static function transportFor(
+        Database $db,
+        Clock $clock,
+        ?array $env = null,
+        ?GatewayConfig $gatewayConfig = null,
+    ): SmsTransport {
+        $env ??= $_ENV + $_SERVER + getenv();
+        $config = $gatewayConfig ?? new GatewayConfig();
+
+        if (($env['SMS_TRANSPORT'] ?? null) !== 'GATEWAY') {
+            return new FakeSmsTransport($clock->now());
+        }
+
+        $devices = new PdoGatewayRepository($db);
+        $queue = new PdoGatewayQueueRepository($db);
+
+        return new GatewayQueueTransport(
+            $queue,
+            new HealthiestDeviceRouter($devices, $queue),
+            $clock,
+            // The brand this installation sends for. Routing is per business
+            // (§12.2); a missing value is not guessed at.
+            (string) ($env['GATEWAY_BUSINESS_ID'] ?? 'biz_main'),
+            $config->leaseSeconds,
+        );
     }
 
     /** The local development wiring: SQLite on disk, fake transport, gates closed. */
@@ -209,8 +272,9 @@ final class App
     {
         $db = Database::sqlite($databasePath);
         $db->migrate();
+        $clock = Clock::system();
 
-        return new self($db, Gates::fromEnvironment(), new FakeSmsTransport((int) (microtime(true) * 1000)));
+        return new self($db, Gates::fromEnvironment(), self::transportFor($db, $clock), null, $clock);
     }
 
     /**

@@ -132,24 +132,30 @@ android-gateway/
                     Keystore, one dataSync foreground service, diagnostic UI.
 ```
 
-The second is `cloud/` — the gateway's cloud bootstrap: device enrolment,
-P-256 proof-of-possession authentication, and heartbeat. **Four endpoints and
-nothing else**: no RTS logic, no Pancake, no messaging, no console. It consumes
-`gateway-core` as a composite build, so device and cloud share one contract.
+The second is `cloud/` — the gateway's cloud bootstrap in Kotlin: device
+enrolment, P-256 proof-of-possession authentication, and heartbeat.
+
+**It is no longer a deployment target.** `web/` is the backend the device talks
+to. `cloud/` is kept as the **executable reference and contract oracle**: it is
+what the PHP was ported from, and its tests encode behaviour the PHP reproduces.
+Do not deploy it separately. Whether it stays permanently as a cross-language
+reference or is retired is an open decision.
 See [`docs/adr/ADR-001-cloud-bootstrap.md`](docs/adr/ADR-001-cloud-bootstrap.md)
 and [`docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md`](docs/CLOUD_BOOTSTRAP_DEPLOYMENT.md).
 
-The third is `web/` — **the RTS Prevention Platform itself**: the dashboard,
-orders, customers, the risk model and the SMS workflows. It talks to an
-`SmsTransport` port, never to a phone, so the whole application is developed and
-tested against an in-memory fake. Runs on PHP with no framework.
+The third is `web/` — **the RTS Prevention Platform itself**, and the backend the
+Android gateway talks to: the dashboard, orders, customers, the risk model, the
+SMS workflows, and the full gateway API. It talks to an `SmsTransport` port,
+never to a phone, so the whole application is developed and tested against an
+in-memory fake. Runs on PHP with no framework.
 
 ```
 web/
 ├── src/Domain/          Pure logic: lifecycle rules, risk model, messaging types
 ├── src/Application/     Wiring, the single send pipeline, controllers
-├── src/Infrastructure/  PDO repositories, the fake SMS transport, HTTP
+├── src/Infrastructure/  PDO repositories, the fake and gateway transports, HTTP
 ├── templates/           Plain PHP templates, every value escaped
+├── tests/               821 tests: unit, integration, and contract parity
 └── public/              The only web-reachable directory
 ```
 
@@ -163,8 +169,6 @@ cloud/
 ├── crypto/   P-256 parsing, SHA256withECDSA verification, hashing
 └── store/    Repository interface + journaled implementation
 ```
-
-Application directories will be added once the stack is agreed.
 
 ---
 
