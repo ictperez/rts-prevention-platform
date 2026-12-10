@@ -4,11 +4,12 @@
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
-| **Last updated** | 2026-08-23 |
+| **Document version** | 1.2 |
+| **Last updated** | 2026-12-10 |
 | **Open items** | **21** |
 | **Closed items** | **1** (V-BUILD) |
 | **Change in 1.1** | Two-stage validation added. Every item now carries a **Carrier scope** and a statement of what a non-SMART (Globe / DITO) run may and may not close |
+| **Change in 1.2** | First device run (RUN-2026-12-10-A): V-LAUNCH first launch passed, reboot outstanding; V5 indicative observation and the Play Protect install block recorded |
 
 ---
 
@@ -204,7 +205,7 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Pass criteria** | SMS permissions grantable after a documented sequence, and that sequence is transcribed verbatim into the device checklist |
 | **Failure criteria** | Permissions cannot be granted to a sideloaded app on this build → distribution method must change (managed enterprise install, or Play private listing) |
 | **Owner** | Engineering + Operator |
-| **Status** | **NEEDS VERIFICATION** |
+| **Status** | **NEEDS VERIFICATION.** Indicative, RUN-2026-12-10-A (vivo V2246, Android 15): (1) installing by tapping the APK in the file manager was **blocked by Google Play Protect** ("App blocked to protect your device") before any permission prompt; (2) after an **adb** install, both SMS permissions were granted from the app's own prompt with **no** restricted-settings unlock. Neither closes the item: adb is not a field install method, and no screenshots were filed. The field install method is now an open question in its own right (see V6) |
 
 ## V-SIM — SIM identity across removal and replacement
 
@@ -481,7 +482,7 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Pass criteria** | No `FATAL EXCEPTION`; the diagnostic screen renders; the app survives a reboot |
 | **Failure criteria** | Any crash during process start. **Fix the cause - never by weakening a security control that happens to sit in the startup path** |
 | **Owner** | Engineering |
-| **Status** | **NEEDS VERIFICATION - two failures so far, both fixed, re-test required.** (1) `Invalid pin digest` / `bad base-64` while parsing `network_security_config.xml`, before `GatewayApplication` was constructed - placeholder certificate pins, fixed without weakening TLS (report §2.10). (2) `IllegalStateException: Cannot access database on the main thread` in `DiagnosticActivity.onResume`, with the same defect in `GatewayForegroundService` - both moved off the main thread (report §2.11). **Each fix so far has revealed the next failure one step further into startup, which is the expected shape of a first device bring-up** |
+| **Status** | **NEEDS VERIFICATION - first launch PASSED in RUN-2026-12-10-A** (vivo V2246, Android 15, build `d38d28d`): the diagnostic screen rendered and the app stayed open, including after SMS and notification permissions were granted. **Still required to close:** the reboot test (checklist C3) and filed evidence (logcat from process start, screenshot). Earlier history: **two failures, both fixed.** (1) `Invalid pin digest` / `bad base-64` while parsing `network_security_config.xml`, before `GatewayApplication` was constructed - placeholder certificate pins, fixed without weakening TLS (report §2.10). (2) `IllegalStateException: Cannot access database on the main thread` in `DiagnosticActivity.onResume`, with the same defect in `GatewayForegroundService` - both moved off the main thread (report §2.11). **Each fix so far has revealed the next failure one step further into startup, which is the expected shape of a first device bring-up** |
 
 ## V-CONTRACT — `SEND_INDETERMINATE` acceptance *(new)*
 

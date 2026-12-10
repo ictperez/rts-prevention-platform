@@ -7,7 +7,7 @@
 | **Document version** | 1.1 |
 | **Last updated** | 2026-08-23 |
 | **Change in 1.1** | Stage-1 validation on a **non-SMART** Philippine SIM (Globe or DITO) authorised by the owner. Every test now carries an environment stamp, and each test is marked with what a non-SMART run may close |
-| **Prerequisite** | **V-BUILD must be closed first.** The APK does not yet exist — see [`ANDROID_GATEWAY_VALIDATION_REPORT.md`](ANDROID_GATEWAY_VALIDATION_REPORT.md) §2 |
+| **Prerequisite** | V-BUILD is closed: the APK builds (see [`ANDROID_GATEWAY_BUILD_PREREQUISITES.md`](ANDROID_GATEWAY_BUILD_PREREQUISITES.md) §4). **Install it over adb**: in RUN-2026-12-10-A, Google Play Protect blocked installing it by tapping the file on the phone |
 
 ---
 
@@ -144,9 +144,9 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Action** | Start `adb logcat` first, then launch the app from the launcher. Keep the log from process start onward |
 | **Expected** | The diagnostic screen renders. **No `FATAL EXCEPTION`.** The app is expected to report itself NOT operating (unenrolled, permissions missing) — that is a healthy first launch, not a failure |
 | **Evidence** | Logcat from process start; screenshot of the diagnostic screen |
-| **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
-| **Actual** | |
-| **Pass / Fail** | |
+| **Environment** | Carrier: SMART (51503) PH  ·  Device: vivo V2246  ·  Android: 15 (API 35)  ·  SIM config: 2 modem(s) - SIM ready  ·  Date: 2026-12-10  ·  Run ID: RUN-2026-12-10-A |
+| **Actual** | Diagnostic screen rendered; app stayed open. After SMS and notification permissions were granted the banner read GATEWAY OPERATING (green) although the device is unenrolled - see the run record, anomaly 2. No logcat or screenshot filed |
+| **Pass / Fail** | **Pass** (owner's report; evidence still to be filed) |
 | **If it crashes** | Capture the full stack and **stop**. Fix the cause — never by relaxing the control that caught it. Two crashes have already been found this way: placeholder certificate pins in `network_security_config.xml` (fixed by removing the unrunnable placeholder, not the pinning), and a Room query on the main thread in `onResume` (fixed by moving the read off-thread, not by `allowMainThreadQueries`). Expect each fix to reveal the next failure slightly further into startup — that is normal for a first bring-up, not a sign the design is wrong |
 
 ### C3. Launch after reboot

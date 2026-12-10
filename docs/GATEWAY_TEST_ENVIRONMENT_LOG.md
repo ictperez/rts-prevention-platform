@@ -5,10 +5,11 @@ came from
 
 | | |
 | --- | --- |
-| **Document version** | 1.1 |
-| **Last updated** | 2026-08-23 |
+| **Document version** | 1.2 |
+| **Last updated** | 2026-12-10 |
 | **Change in 1.1** | The heartbeat now reports the carrier (contract §7.1); run records cross-check it against the SIM actually inserted |
-| **Runs recorded** | **0** |
+| **Change in 1.2** | First run recorded: RUN-2026-12-10-A, first launch on a vivo V2246 / Android 15 |
+| **Runs recorded** | **1** |
 | **Purpose** | Every physical observation of the Android gateway is stamped with its carrier, handset, Android build, SIM configuration and date, under a Run ID that verification items cite when they close |
 
 ---
@@ -135,16 +136,62 @@ entry; blank is not.
 
 | Run ID | Stage | Carrier | Device | Android | Date | Tests | Items closed | Items indicative |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| *(none yet — V-BUILD is open, so no APK exists to install)* | | | | | | | | |
+| [RUN-2026-12-10-A](#run-2026-12-10-a) | Stage 1 scope (SMART SIM present, no SMS sent) | SMART | vivo V2246 | 15 (API 35) | 2026-12-10 | Install, C2 first launch, SMS permission grant | none (V-LAUNCH: first launch passed, reboot outstanding) | V5 (install over adb only) |
 
 ---
 
 ## Runs
 
-> No physical test run has taken place. The Android module has never been
-> compiled — see
-> [`ANDROID_GATEWAY_VALIDATION_REPORT.md`](ANDROID_GATEWAY_VALIDATION_REPORT.md)
-> §2. **V-BUILD blocks every row in this log.**
+### RUN-2026-12-10-A
+
+| Field | Value |
+| --- | --- |
+| Stage | Stage 1 scope: software only. A SMART SIM was in the phone, but no SMS was sent and the device was never enrolled, so nothing carrier-scoped was exercised |
+| Carrier | SMART, as shown by the app's environment stamp: `SMART (51503) PH` |
+| Plan type | unknown |
+| SIM registered under RA 11934 | unknown |
+| Gateway SIM (last 4 only) | not recorded |
+| Device make & model | vivo V2246 (app stamp) |
+| Android version | Android 15 (API 35) (app stamp) |
+| Build number | not recorded |
+| Security patch level | not recorded |
+| OEM skin / launcher | vivo (version not recorded) |
+| SIM configuration | `2 modem(s) - SIM ready` (app stamp): dual-SIM capable handset; slot and second-SIM presence not recorded |
+| Other SIM present | unknown |
+| APK version & build | 0.1.0 (1), debug, built 2026-12-10 from `d38d28d`, SHA-256 `799494a51372f496399e69db16d3c9f761ee20bc373c74dbbe9c0b144d1741ad` |
+| Cloud environment | none. Device not enrolled; cloud URL is still the placeholder |
+| Carrier reported by the device | no heartbeat (not enrolled). The app's on-screen stamp reads `SMART (51503) PH` |
+| Reported carrier matches the SIM inserted | not cross-checked against a heartbeat; on-screen stamp only |
+| `SMS_ALLOW_SEND` state | closed. No cloud exists to enqueue anything |
+| Staff test handsets | none used |
+| Test date(s) | 2026-12-10 |
+| Tester | owner |
+| Checklist used | ANDROID_GATEWAY_DEVICE_CHECKLIST.md v1.1, C2 only |
+| Tests attempted | Install by tapping the APK in the file manager; install over adb; C2 first launch; granting SMS and notification permissions |
+| Evidence location | Owner's verbal report in the working session. **No logcat or screenshot was filed** |
+
+**Items closed by this run:**
+
+| Item | Result | Carrier scope allowed this closure? |
+| --- | --- | --- |
+| none | V-LAUNCH first-launch half **passed** (see below), but the item also requires the reboot test (C3) and filed logcat/screenshot evidence, so it stays open | yes, carrier-independent |
+
+**Observations recorded as INDICATIVE ONLY:**
+
+| Item | What was observed | On which carrier | Why it closes nothing |
+| --- | --- | --- | --- |
+| V5 | On Android 15, after an **adb** install, `SEND_SMS` and `RECEIVE_SMS` were granted from the app's own permission prompt with no "Allow restricted settings" step. The banner turned green, and green requires both permissions (`PlatformState.restrictedSettingsUnlocked = send && receive`) | n/a (carrier-independent) | adb is not the install path an operator would use in the field, and no screenshots of the sequence were filed. The file-manager path never reached the permission stage (see anomaly 1) |
+
+**Anomalies / deviations from the checklist:**
+
+1. **Google Play Protect blocked the file-manager install** with "App blocked to protect your device". This happened before any permission prompt. The likely cause is a sideloaded app declaring SMS permissions, but that is inferred, not confirmed. The install succeeded over adb instead. This bears on V5 and V6: tapping the APK on the phone may simply not be an available install method for this app.
+2. **Expected red banner, got green.** The checklist expects the first launch to report NOT operating "(unenrolled, permissions missing)". With permissions granted and a SIM ready, `HealthEvaluator` reports `GATEWAY OPERATING` even though the device is **not enrolled**, because enrolment is not one of its checks. The label overstates the device's readiness. Recorded as a defect candidate; not fixed in this run.
+3. **Android version differs from the August install record.** `ANDROID_GATEWAY_BUILD_PREREQUISITES.md` records the August install on "an Android 13 handset". This run is Android 15. Either the handset was updated since, or it is a different handset. Not yet confirmed.
+
+**Notes:**
+
+- The August APK crashed during process start (validation report §2.10, §2.11). This build, which contains both fixes, reached the diagnostic screen and stayed open. That is the first time the gateway has run on real hardware.
+- Outstanding to close V-LAUNCH: reboot test (C3), plus logcat from process start and a screenshot of the diagnostic screen.
 
 ---
 
@@ -155,10 +202,10 @@ a conclusion is resting on a single handset or a single network.
 
 | Environment dimension | Covered by | Gaps |
 | --- | --- | --- |
-| Carriers tested | — | SMART (required for stage 2), Globe, DITO |
-| Handsets tested | — | The **production** handset must be one of them |
-| Android versions tested | — | Android 15+ specifically, for restricted settings (V5, H-18) |
-| SIM configurations tested | — | Dual-SIM behaviour is deferred (V13) |
+| Carriers tested | RUN-2026-12-10-A (SMART SIM present, no SMS traffic) | Any SMS traffic on any carrier; Globe and DITO |
+| Handsets tested | RUN-2026-12-10-A (vivo V2246) | Whether the V2246 is the **production** handset is not recorded |
+| Android versions tested | RUN-2026-12-10-A (Android 15, API 35) | V5 via the field install path; H-18 (survival across an OS update) |
+| SIM configurations tested | RUN-2026-12-10-A (dual-modem handset, SIM ready; slot not recorded) | Dual-SIM behaviour is deferred (V13) |
 
 ### Questions this tracker is designed to make answerable
 
