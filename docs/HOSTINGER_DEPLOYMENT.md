@@ -267,4 +267,9 @@ Step 5, offline capture: with the vivo's data off, a second staff text arrived o
 it appeared on the server after data was turned back on. **Passed** (owner's observation,
 2026-12-12). This is the first time the enrolled-device spool was exercised on real hardware.
 
-Not yet run: the `Yes`-to-an-unsent-message check.
+`Yes` to an unsent message: classified `NEEDS_HUMAN_REVIEW` (0.80, KEYWORD), *rule oic_exact_0
+needed context and there was none*, action `ROUTE_TO_STAFF`, no automated action. **Passed**:
+the fix in 09691c4 behaves on the live system as it did in tests.
+
+**Live test 5.1 is complete.** The inbound path is proven end to end on real radio. Next is 5.2,
+which needs SMART's answer and the owner's written instruction (§5.2).
