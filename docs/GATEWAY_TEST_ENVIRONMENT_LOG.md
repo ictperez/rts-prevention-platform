@@ -148,9 +148,9 @@ entry; blank is not.
 | --- | --- |
 | Stage | Stage 1 scope: software only. A SMART SIM was in the phone, but no SMS was sent and the device was never enrolled, so nothing carrier-scoped was exercised |
 | Carrier | SMART, as shown by the app's environment stamp: `SMART (51503) PH` |
-| Plan type | unknown |
-| SIM registered under RA 11934 | unknown |
-| Gateway SIM (last 4 only) | not recorded |
+| Plan type | prepaid, per CLAUDE.md D3 (not re-confirmed in this run) |
+| SIM registered under RA 11934 | unknown; also not recorded whether it is registered to the owner or to the business |
+| Gateway SIM (last 4 only) | not recorded. **Owner confirmed 2026-12-12: this SIM is the business's dedicated number and the intended gateway SIM for both testing and live.** Stage-2 (SMART) items can therefore be run on it, subject to the rules in `SMART_VERIFICATION_CHECKLIST.md` |
 | Device make & model | vivo V2246 (app stamp) |
 | Android version | Android 15 (API 35) (app stamp) |
 | Build number | AP3A.240905.015.A2_MOD1 (app stamp, screenshot 2026-12-12) |
