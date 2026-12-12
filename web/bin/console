@@ -46,6 +46,10 @@ switch ($command) {
         echo "schema applied, default template and automation present\n";
         break;
 
+    case 'doctor':
+        doctor($app, dirname(__DIR__));
+        break;
+
     case 'staff:add':
         staffAdd($app, $argv[2] ?? '', $argv[3] ?? 'ADMIN');
         break;
@@ -259,6 +263,7 @@ switch ($command) {
         usage: php bin/console <command>
 
           install       create the schema and store the default template and automation
+          doctor        check this installation is ready: PHP, database location, staff, gates
           migrate       create the schema
           seed          load synthetic demo orders (development only)
 
@@ -555,6 +560,57 @@ function simulateInbound(App $app, string $from, string $body, int $now): void
     if ($result->resultingRiskLevel !== null) {
         printf("risk now       %s (%.1f)\n", $result->resultingRiskLevel, $result->resultingRiskScore);
     }
+}
+
+/**
+ * Checks a deployed installation. Prints PASS / WARN / FAIL per line and exits
+ * non-zero on any FAIL. Prints no secret and no full phone number.
+ */
+function doctor(App $app, string $appRoot): void
+{
+    $fail = 0;
+    $line = static function (string $level, string $text) use (&$fail): void {
+        if ($level === 'FAIL') {
+            $fail++;
+        }
+        printf("%-5s %s\n", $level, $text);
+    };
+
+    $line(PHP_VERSION_ID >= 80200 ? 'PASS' : 'FAIL', 'PHP ' . PHP_VERSION . ' (8.2+ required, 8.3 recommended)');
+    foreach (['pdo_sqlite', 'mbstring', 'openssl'] as $ext) {
+        $line(extension_loaded($ext) ? 'PASS' : 'FAIL', "extension $ext");
+    }
+
+    $dbFile = (string) $app->db->pdo->query('PRAGMA database_list')->fetch()['file'];
+    $public = realpath($appRoot . '/public') ?: $appRoot . '/public';
+    $line($dbFile !== '' ? 'PASS' : 'FAIL', 'database file is on disk');
+    $line(
+        str_starts_with(realpath($dbFile) ?: $dbFile, $public . '/') ? 'FAIL' : 'PASS',
+        'database file is outside the document root',
+    );
+    $line(is_writable($dbFile) ? 'PASS' : 'FAIL', 'database file is writable');
+    $line(is_file($appRoot . '/.env') ? 'PASS' : 'WARN', '.env present beside public/ (WARN is fine if the host sets real variables)');
+    $line(!is_file($public . '/.env') ? 'PASS' : 'FAIL', 'no .env inside the document root');
+    $line(is_file($public . '/.htaccess') ? 'PASS' : 'WARN', 'public/.htaccess present (HTTPS redirect, front controller)');
+
+    $staff = array_filter($app->staff->all(), static fn ($u) => $u->active);
+    $line($staff !== [] ? 'PASS' : 'FAIL', sprintf('%d active staff account(s) - add one with staff:add', count($staff)));
+
+    $line(
+        $app->templates->find(\Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID) !== null ? 'PASS' : 'FAIL',
+        'awareness template installed - run install',
+    );
+    $line('INFO', 'transport: ' . $app->sms->transportName());
+    $line('INFO', 'recipient scope: ' . $app->gates->recipientScopeSummary());
+    $line(
+        $app->gates->smsAllowSend ? 'WARN' : 'PASS',
+        'SMS_ALLOW_SEND is ' . ($app->gates->smsAllowSend ? 'OPEN - real messages can leave the gateway' : 'closed'),
+    );
+    foreach (['pancakeAllowWrites' => 'PANCAKE_ALLOW_WRITES', 'jntAllowBooking' => 'JNT_ALLOW_BOOKING', 'aiAllowActions' => 'AI_ALLOW_ACTIONS'] as $prop => $name) {
+        $line($app->gates->$prop ? 'FAIL' : 'PASS', "$name closed (nothing in this slice needs it open)");
+    }
+
+    exit($fail === 0 ? 0 : 1);
 }
 
 /**

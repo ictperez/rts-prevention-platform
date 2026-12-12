@@ -116,7 +116,8 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ANDROID_GATEWAY_VERIFICATION_REGISTER.md # 21 open NEEDS VERIFICATION items
     ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests (stage 1)
     ├── GATEWAY_TEST_ENVIRONMENT_LOG.md         # Carrier/device/Android/SIM per run
-    └── SMART_VERIFICATION_CHECKLIST.md         # SMART-only; a Globe/DITO run closes nothing here
+    ├── SMART_VERIFICATION_CHECKLIST.md         # SMART-only; a Globe/DITO run closes nothing here
+    └── HOSTINGER_DEPLOYMENT.md                 # Slice 9: rts.velotix.eu setup and the live-loop test
 ```
 
 Two application modules exist. The first is `android-gateway/` — the MVP SMS transport
@@ -155,9 +156,15 @@ web/
 ├── src/Application/     Wiring, the single send pipeline, controllers
 ├── src/Infrastructure/  PDO repositories, the fake and gateway transports, HTTP
 ├── templates/           Plain PHP templates, every value escaped
-├── tests/               821 tests: unit, integration, and contract parity
-└── public/              The only web-reachable directory
+├── tests/               853 tests: unit, integration, and contract parity
+├── public/              The only web-reachable directory (index.php, .htaccess)
+└── env.production.example  Names of the variables a deployment sets in .env
 ```
+
+The operator screens require staff sign-in; the customer review form and the
+gateway API are the only public routes. `php bin/console help` lists the
+operator commands, including `install`, `doctor`, `staff:add` and
+`test-order`.
 
 See [`docs/RTS_WEB_APPLICATION_PLAN.md`](docs/RTS_WEB_APPLICATION_PLAN.md) for
 the audit, the domain model and the slice plan.
@@ -174,20 +181,26 @@ cloud/
 
 ## Next steps
 
-A feasibility pass is complete — see
-[`docs/FEASIBILITY_DECISION.md`](docs/FEASIBILITY_DECISION.md)
-(**GO WITH CONDITIONS**). The four actions that change the plan if they resolve
-badly, in parallel and none needing a stack decision:
+Slices 1–8 of the web application are complete, and the gateway app has been
+installed and launched on the production handset (vivo V2246, SMART SIM —
+`docs/GATEWAY_TEST_ENVIRONMENT_LOG.md`, RUN-2026-12-10-A).
 
-1. **Open the Pancake API docs and establish the writable-field list** — the
-   largest single risk to the design.
-2. **Confirm inbound SMS on a Philippine number with a named provider**, in
-   writing.
-3. **Run the WebCake compatibility test** (14 tests, no code required).
-4. **Collect the RTS baseline** — nothing is measurable without it.
+**Slice 9 — hosting and the live-loop test — is code-complete and not yet
+deployed.** It added staff sign-in, a staff-numbers-only send allowlist, a
+`test-order` command and gateway 0.2.0. What remains is the owner's:
 
-Then: legal review, sender-ID and SIM registration (2–4 weeks lead time), the
-stack decision, CI with secret scanning, and only then the domain core on mocks.
+1. **Provision Hostinger** for `rts.velotix.eu` with SSH, PHP 8.3 and SSL, then
+   follow [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md).
+2. **Run live test 5.1** (inbound only, no sending): a staff phone texts the
+   SMART number and the order's risk and intervention change on screen.
+3. **Send the SMART enquiry** ([`docs/SMART_VERIFICATION_CHECKLIST.md`](docs/SMART_VERIFICATION_CHECKLIST.md)).
+   Its answer, plus the owner's written OK, is what allows live test 5.2
+   (one awareness SMS to a staff phone).
+4. **Obtain the Pancake API documentation** — slice 10 cannot start without it.
+
+Still open from the feasibility pass: the WebCake compatibility test, the RTS
+baseline, legal review (§13), and porting the schema to MySQL before volume
+grows.
 
 ---
 

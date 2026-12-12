@@ -692,7 +692,7 @@ Each slice ends with something runnable and tested.
 | **6** | **WebCake form + change requests** ✅ | Opaque hashed single-use tokens, a standalone mobile-first form, change requests as proposals, an immutable before/after audit, and the last two deferred risk signals. 586 tests |
 | **7** | **Gateway API in PHP** ✅ | The four endpoints in `web/`, contract-parity tests against the Kotlin bootstrap, and JDK-generated interop vectors for the signature encodings. 689 tests |
 | **8** | **Gateway traffic API** ✅ | Lease/ack/status/inbound, a crash-safe queue whose lease is a timestamp, the device's own payload guard run over real responses, and a fake Android device driving the whole loop locally. 821 tests |
-| 9 | Hosting | Only when there is something worth hosting |
+| **9** | **Hosting + live-loop test** 🟡 code-complete, not deployed | Staff sign-in, a staff-only recipient allowlist, `test-order`, a deploy bootstrap for Hostinger (`rts.velotix.eu`, SQLite), gateway 0.2.0, and a reply-context fix. 853 tests. Deployment and the three live tests are in `docs/HOSTINGER_DEPLOYMENT.md` |
 | 10 | Pancake / J&T | Only after their UNKNOWNs are closed |
 
 Slices 2-8 need no phone, no hosting and no vendor credentials.
@@ -771,3 +771,42 @@ by `CloudClient`), and staff authentication.
 remains the default: `SMS_TRANSPORT=GATEWAY` selects the queue, and anything
 else - absent, empty, misspelled - is the fake, because a typo must never be the
 thing that puts a real customer message in front of a real SIM.
+
+## 8h. Hosting and the live-loop test - what slice 9 built
+
+Owner instruction, 2026-12-12: *"use hostinger on velotix.eu, go ahead."* The goal is a real
+reply, from a real phone, through the gateway, changing an order's risk on screen, with no
+possibility of a message reaching a customer.
+
+### What had to exist before the application could be on the internet
+
+| Change | Why it was a precondition |
+| --- | --- |
+| **Staff sign-in** (`StaffAuth`, `/login`, `/logout`, `staff:*` commands) | The operator screens show names, addresses and order values and had no authentication. Every staff route is wrapped at the routing table, and `StaffSignInTest` walks the route inventory so a screen added later without the wrapper fails the build. Bcrypt hashes; sessions stored as SHA-256 of a `__Host-` Secure HttpOnly SameSite=Strict cookie; absolute 8h expiry; Origin check plus per-session CSRF token; lockout after 5 failures per email or 20 per address in 15 minutes; one generic failure message |
+| **`SMS_RECIPIENT_SCOPE` + `SMS_RECIPIENT_ALLOWLIST`** | Opening `SMS_ALLOW_SEND` used to mean "send to anyone". Now an open gate reaches only listed staff numbers unless the scope is set to exactly `ALL_CUSTOMERS`. An empty list reaches nobody; a send with no named recipient is refused. Checked in the single send path, after suppression |
+| **`App::fromEnvironment`, `.env` beside `public/`, `public/.htaccess`** | Shared hosting has no reliable process environment. Real variables win over the file. HTTPS is forced; errors are logged, not shown |
+| **SQLite only, by refusal** | The schema is not MySQL-portable (`TEXT PRIMARY KEY`, `ON CONFLICT … DO UPDATE`). A `mysql:` URL now fails at startup with the reason instead of on the first write. **Porting the schema is open work** |
+| **`install`, `doctor`, `test-order`** | A live database gets the default template and automation and no demo data. `doctor` checks PHP, extensions, the database location and the gates. `test-order` runs the real ingest path and refuses any phone not on the allowlist |
+
+### Found and fixed on the way
+
+**A reply keyword could answer a message that was never sent.** The reply context came from
+the last outbound message *written* to the number, including messages held by a closed gate. A
+bare "YES" could therefore be recorded as confirming details the customer had never seen. The
+context now uses only `SENT`, `DELIVERED` or `DELIVERY_UNKNOWN` messages; order matching is
+unchanged. A reply that arrives before the device reports the send goes to staff review.
+
+**Gateway 0.2.0** fixes the two defects from RUN-2026-12-10-A: texts are no longer stored before
+enrolment (and earlier ones are purged on an unenrolled device), while an enrolled device still
+keeps every reply received offline until the cloud acknowledges it; and the banner is red until
+the device is enrolled.
+
+### Deliberately not built
+
+- **Role differentiation.** Roles are recorded; every screen is read-only, so every role sees
+  every screen. Approval becomes its own permission on the first screen that can change
+  something.
+- **Password reset by email.** `staff:add` over SSH resets a password and ends its sessions.
+- **MySQL.** See above.
+- **Certificate pinning** in the gateway build, because Let's Encrypt keys rotate on renewal.
+

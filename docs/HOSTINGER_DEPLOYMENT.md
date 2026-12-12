@@ -1,0 +1,228 @@
+# Hostinger deployment and live-loop test (slice 9)
+
+| | |
+| --- | --- |
+| **Version** | 1.0 |
+| **Date** | 2026-12-12 |
+| **Hostname** | `rts.velotix.eu` (chosen 2026-12-12; changing it needs a new gateway APK) |
+| **Status** | **Nothing provisioned yet.** The owner buys and sets up the hosting; this document is the checklist |
+
+This document covers putting the RTS web application on Hostinger shared hosting under
+`velotix.eu`, so that the Android gateway on the vivo phone can reach it. It then covers the
+first live test with staff phones: a reply comes in, the platform reacts, and nothing reaches a
+customer.
+
+Statements about Hostinger below are marked **CHECK** where they come from general knowledge
+rather than from Hostinger's own documentation or the owner's account. Confirm each one in
+hPanel before relying on it (CLAUDE.md §20.5).
+
+---
+
+## 1. What has to be true before anything is uploaded
+
+| # | Requirement | Why |
+| --- | --- | --- |
+| H1 | A Hostinger plan with **SSH access** — **CHECK**: believed to be Premium/Business and above, not the entry plan | The first staff account is created with `php bin/console staff:add`, which reads the password from the terminal. There is deliberately no web page that creates the first account |
+| H2 | **PHP 8.3** selected for the site (8.2 minimum) — **CHECK** in hPanel → PHP Configuration | The code uses PHP 8.2+ syntax |
+| H3 | PHP extensions **pdo_sqlite**, **mbstring**, **openssl** enabled — **CHECK**; `doctor` (§4) verifies | SQLite is the database; openssl verifies the gateway's signatures |
+| H4 | A subdomain **`rts.velotix.eu`** with a **free SSL certificate** active — **CHECK** that Hostinger's SSL covers subdomains | The phone trusts only publicly trusted certificates. Without HTTPS the gateway cannot connect and staff cannot sign in (the cookie is `Secure`) |
+| H5 | The subdomain's **document root can point at `rts-app/public`** — **CHECK**; §3.3 has a fallback if it cannot | Only `public/` may be reachable from the web. `src/`, `.env` and the database must not be |
+
+### Why SQLite and not MySQL
+
+Hostinger offers MySQL/MariaDB, and the plan (D1) named MySQL for production. **The current
+schema does not run on MySQL or MariaDB.** It uses `TEXT PRIMARY KEY` (MySQL needs a key length)
+and `INSERT … ON CONFLICT … DO UPDATE` (SQLite/PostgreSQL syntax, not MySQL's). Porting it is real
+work and needs testing against a MySQL server, so the application now refuses a `mysql:`
+`DATABASE_URL` at startup, with a message saying why, rather than failing on the first write.
+
+SQLite is enough for the live test and the first weeks: one gateway phone polling every 15–60
+seconds, a few staff browsers, and a database that fits in one file. The file lives **outside**
+the document root. The port to MySQL is recorded as open work in `RTS_WEB_APPLICATION_PLAN.md`
+and should happen before volume grows or a second web server is needed.
+
+---
+
+## 2. Folder layout on the server
+
+```
+/home/<account>/                      ← your Hostinger home directory (shown in hPanel / SSH)
+├── rts-app/                          ← the contents of the repository's web/ folder
+│   ├── public/                       ← the ONLY folder the web server serves
+│   │   ├── index.php
+│   │   └── .htaccess
+│   ├── src/  templates/  bin/  vendor/
+│   └── .env                          ← created on the server, never uploaded from git
+└── rts-data/
+    └── rts.sqlite                    ← created by `install`; back this up
+```
+
+`<account>` is the account's home directory (often a `u` followed by digits). It appears in the
+SSH prompt and in hPanel. Use the full path everywhere below.
+
+---
+
+## 3. Steps
+
+### 3.1 Upload the application
+
+1. Take the release archive `rts-web-<commit>.zip` (it already contains `vendor/`, so Composer is
+   not needed on the server).
+2. hPanel → File Manager → home directory → create `rts-app` → upload the zip into it →
+   Extract. Afterwards `rts-app/public/index.php` must exist.
+3. Create `rts-data` beside it (not inside `rts-app/public`).
+
+### 3.2 Create the configuration file
+
+Over SSH:
+
+```bash
+cd ~/rts-app
+cp env.production.example .env
+chmod 600 .env
+nano .env
+```
+
+Fill in **only** these for the first deploy:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | `sqlite:/home/<account>/rts-data/rts.sqlite` |
+| `SMS_TRANSPORT` | `GATEWAY` |
+| `GATEWAY_BUSINESS_ID` | `biz_main` |
+| `SMS_RECIPIENT_ALLOWLIST` | the staff phone(s) used for testing, comma-separated, e.g. `09XXXXXXXXX` — **never a customer's** |
+
+Leave `SMS_ALLOW_SEND`, `SMS_RECIPIENT_SCOPE`, `PANCAKE_ALLOW_WRITES`, `JNT_ALLOW_BOOKING` and
+`AI_ALLOW_ACTIONS` **empty**. Empty means closed. The first test (§5.1) needs no gate open.
+
+### 3.3 Point the subdomain at `public/`
+
+hPanel → Domains → Subdomains → `rts` on `velotix.eu` → set the document root to
+`/home/<account>/rts-app/public`.
+
+**If hPanel only allows a folder inside `public_html`** (CHECK), use that folder as a thin
+shim instead:
+
+1. Let hPanel create the subdomain folder (for example `public_html/rts`).
+2. Put exactly two files in it:
+   - `index.php` containing only:
+     ```php
+     <?php require '/home/<account>/rts-app/public/index.php';
+     ```
+   - a copy of `rts-app/public/.htaccess`.
+3. Nothing else from `rts-app` goes under `public_html`.
+
+Then enable SSL for `rts.velotix.eu` in hPanel → Security → SSL, and wait until
+`https://rts.velotix.eu/login` shows the sign-in page.
+
+### 3.4 Install, add yourself, check
+
+```bash
+cd ~/rts-app
+php bin/console install
+php bin/console staff:add you@yourdomain.example
+php bin/console doctor
+```
+
+`staff:add` asks for the password twice without showing it (12 characters minimum). `doctor`
+must print no `FAIL`. Then sign in at `https://rts.velotix.eu/login`.
+
+> If `php` on the SSH command line is a different version from the site's PHP (CHECK — shared
+> hosts sometimes differ), `doctor` will say so in its first line. Use the versioned binary
+> Hostinger provides, for example `/opt/alt/php83/usr/bin/php`, if needed.
+
+### 3.5 Back up the database
+
+`rts-data/rts.sqlite` is the platform's whole memory: templates, orders, conversations,
+interventions, gateway devices. Download a copy after the live test and before every
+redeploy. **CHECK** whether Hostinger's own backups include files outside `public_html`.
+
+---
+
+## 4. Enrol the phone
+
+1. Install gateway **0.2.0** on the vivo (over adb, as before — Play Protect blocks the file
+   manager install). It replaces 0.1.0 and keeps its permissions.
+2. Open it. The banner is now **red — NOT OPERATING** until it is enrolled; that is correct.
+   On first start it deletes any texts version 0.1.0 stored before enrolment.
+3. On the server, issue an enrolment code for the SMART number:
+   ```bash
+   php bin/console gateway:issue-code --business biz_main --label vivo-v2246 --msisdn +639XXXXXXXXX
+   ```
+   It prints the code once.
+4. Type the code into the app. Then activate it on the server:
+   ```bash
+   php bin/console gateway:devices
+   php bin/console gateway:activate <device_id> <your name>
+   ```
+5. The banner turns green within a minute. `gateway:devices` shows a recent heartbeat.
+
+From this point the phone keeps every incoming text until the server confirms it received it,
+including texts that arrive while the phone has no data.
+
+---
+
+## 5. The live-loop test
+
+All three tests use **staff phones only**. Nothing in them can reach a customer: the only
+customer-shaped record is a test order whose number must be on `SMS_RECIPIENT_ALLOWLIST`, and
+`test-order` refuses any other number.
+
+### 5.1 Inbound — a reply changes the order's risk (no sending, can run now)
+
+| Step | Action | Expected |
+| --- | --- | --- |
+| 1 | `php bin/console test-order --phone 09XXXXXXXXX --name "Staff Test"` (a staff phone **other than** the SMART SIM) | Prints an `ord_test_…` id; the awareness message is `QUEUED` and **not sent** (gate closed) |
+| 2 | From that staff phone, text the SMART number: `Wala ako sa bahay bukas` | — |
+| 3 | Within a minute, open `https://rts.velotix.eu/conversations` | The message appears, matched to the test order |
+| 4 | Open the order | Intent `CUSTOMER_UNAVAILABLE`, risk **HIGH**, an open `RESCHEDULE_DELIVERY` intervention, and a recorded refusal saying no delivery was rescheduled |
+| 5 | Turn the vivo's mobile data off, send a second text, wait, turn data back on | The second text arrives on the server after reconnection — offline capture works |
+
+This proves the whole inbound path on real radio: SIM → gateway → HTTPS → classification →
+risk → intervention.
+
+### 5.2 Outbound — the awareness SMS reaches a staff phone (needs two approvals)
+
+**Do not run until both are true:**
+
+1. SMART has answered the written enquiry (`SMART_VERIFICATION_CHECKLIST.md`): fair-use limits
+   for a prepaid SIM sending transactional messages, and whether replies cost the customer.
+2. The owner has written, in the repository or to the developer, an explicit instruction to
+   open `SMS_ALLOW_SEND` for staff numbers (CLAUDE.md §3.1.2).
+
+Then set `SMS_ALLOW_SEND=true` in `.env` — **leave `SMS_RECIPIENT_SCOPE` empty** — and create
+a new test order. Expected: the staff phone receives one `VELOTIX: Hi Staff Test, your order
+ord_test_… is confirmed…` message (two SMS segments), and the order's outbox shows `SENT`, then
+`DELIVERED` if the network returns a delivery report. Any order for any other number stays
+`QUEUED`. Close the gate again afterwards unless the next test follows immediately.
+
+### 5.3 Contextual reply — "Yes" means yes only in context
+
+Reply `Yes` to the message received in 5.2. Expected: classified `ORDER_INFORMATION_CORRECT`
+because the last message actually sent invited that reply; `NOT_CONFIRMED` clears; no
+intervention.
+
+The opposite case can be checked during 5.1, with the gate still closed: reply `Yes` to the
+test order whose awareness message was only queued. Expected: `NEEDS_HUMAN_REVIEW` and no
+change to risk. A message held in the outbox asked the customer nothing, so a `Yes` cannot be
+answering it (fixed 2026-12-12; before that it was read as a confirmation).
+
+---
+
+## 6. What this deployment deliberately does not do
+
+- **Reach customers.** `SMS_RECIPIENT_SCOPE=ALL_CUSTOMERS` is a separate, later decision that
+  needs the SMART answer, the owner's written approval and the §13 compliance review.
+- **Connect to Pancake or J&T.** Slice 10, once their API documentation is in hand (U1–U7).
+- **Run on MySQL.** See §1.
+- **Pin the server certificate in the app.** The debug build does not pin. A Let's Encrypt
+  certificate usually changes key on each renewal, so pinning the leaf would break the gateway
+  every ~90 days; if pinning is wanted for a release build, pin the issuing intermediate plus a
+  backup.
+
+## 7. Undo
+
+- Stop all sending at once: clear `SMS_ALLOW_SEND` in `.env` (takes effect on the next request).
+- Stop the phone: `php bin/console gateway:suspend <device_id> "reason"`.
+- Lock staff out: `php bin/console staff:disable <email>` ends every session for that account.
+- Take the site down: remove the subdomain's document root or rename `rts-app/public`.

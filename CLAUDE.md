@@ -7,10 +7,10 @@ changes.
 
 | | |
 | --- | --- |
-| **Document version** | 1.2 |
-| **Last updated** | 2026-08-28 |
+| **Document version** | 1.3 |
+| **Last updated** | 2026-12-12 |
 | **Repository state** | Specification and architecture docs (`docs/`), the Android SMS gateway (`android-gateway/`), the Kotlin cloud bootstrap kept as a contract oracle (`cloud/`), and the RTS web application and gateway backend (`web/`). |
-| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. Do not start a further slice until told to. |
+| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is code-complete and not yet deployed**: staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0 (`docs/HOSTINGER_DEPLOYMENT.md`). Do not start a further slice until told to. |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
 > (v0.1, 2026-08-22). Nothing was dropped: the safety rules, gate-flag table,
@@ -169,6 +169,7 @@ safe value:
 | `DRY_RUN` | `true` | All side effects simulated and logged |
 | `SAFE_MODE` | `true` | Blocks production hostnames at the HTTP layer |
 | `SMS_ALLOW_SEND` | `false` | Real SMS delivery |
+| `SMS_RECIPIENT_SCOPE` | `ALLOWLIST` (anything but exactly `ALL_CUSTOMERS`) | **To whom** an open `SMS_ALLOW_SEND` may send: only numbers on `SMS_RECIPIENT_ALLOWLIST` (staff phones). An empty list reaches nobody. Widening to customers is a separate, written decision |
 | `PANCAKE_ALLOW_WRITES` | `false` | Order and customer mutations |
 | `JNT_ALLOW_BOOKING` | `false` | Courier bookings and shipment mutations |
 | `AI_ALLOW_ACTIONS` | `false` | AI action tools (read tools may still run) |
@@ -1545,11 +1546,11 @@ is worse than none.
 
 | # | Decision | Status | Blocks |
 | --- | --- | --- | --- |
-| D1 | Technology stack (runtime, framework, test tooling) | **RESOLVED — PHP 8.3+ with no framework, PDO, MySQL in production and SQLite locally, PHPUnit** for the RTS web application (`docs/RTS_WEB_APPLICATION_PLAN.md` §8). The gateway cloud bootstrap stays Kotlin/JVM as the executable contract (ADR-001) | — |
-| D2 | Hosting/deployment target and data residency | **PROVISIONALLY Hostinger shared hosting on the owner's velotix.eu domain** — chosen with the stack, but **nothing purchased or provisioned**, and data residency for §13 is still **OPEN** | §13 cross-border question |
+| D1 | Technology stack (runtime, framework, test tooling) | **RESOLVED — PHP 8.3+ with no framework, PDO, SQLite, PHPUnit** for the RTS web application (`docs/RTS_WEB_APPLICATION_PLAN.md` §8). MySQL in production is **deferred**: the schema uses SQLite-only syntax (`TEXT PRIMARY KEY`, `ON CONFLICT … DO UPDATE`), so the application refuses a `mysql:` `DATABASE_URL` at startup until it is ported and tested (`docs/HOSTINGER_DEPLOYMENT.md` §1). The gateway cloud bootstrap stays Kotlin/JVM as the executable contract (ADR-001) | — |
+| D2 | Hosting/deployment target and data residency | **Hostinger shared hosting, subdomain `rts.velotix.eu`** — confirmed by the owner 2026-12-12; SQLite file outside the document root. **Not yet provisioned** as of that date (`docs/HOSTINGER_DEPLOYMENT.md`). Data residency for §13 is still **OPEN** — where Hostinger stores the data must be recorded | §13 cross-border question |
 | ~~D3~~ | ~~SMS provider(s) and channel type~~ | **RESOLVED — owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
-| D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway bootstrap**: a TLS-terminating container platform, Cloud Run recommended (ADR-001 §2) — the device trusts the system CA store only, so a publicly trusted certificate is mandatory | §17 |
+| D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway backend**: the PHP web application itself at `https://rts.velotix.eu` (Hostinger, D2), superseding the Cloud Run recommendation in ADR-001 §2. The device trusts the system CA store only, so the publicly trusted certificate Hostinger issues is mandatory | §17 |
 | D6 | Which AI model/provider backs the VA | **OPEN** | §18 |
 | D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? *(Not in the supplied list, but real orders get cancelled — and cancelling early is an RTS win)* | **OPEN — recommend adding** | §5 |
 | D8 | Language coverage for intent classification beyond English/Filipino | **OPEN** | §9.3 |
