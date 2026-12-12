@@ -35,7 +35,11 @@ final readonly class RequestHeaders
             return is_string($value) && $value !== '' ? $value : null;
         };
 
-        $authorization = $header('HTTP_AUTHORIZATION');
+        // Apache and LiteSpeed running PHP as CGI/FastCGI (shared hosting, Hostinger among
+        // them) do not pass the Authorization header to PHP. public/.htaccess copies it into
+        // an environment variable, which arrives as REDIRECT_HTTP_AUTHORIZATION after the
+        // rewrite to index.php. Without this the gateway's token never reached the app.
+        $authorization = $header('HTTP_AUTHORIZATION') ?? $header('REDIRECT_HTTP_AUTHORIZATION');
         $bearer = null;
         if ($authorization !== null && str_starts_with($authorization, 'Bearer ')) {
             $candidate = trim(substr($authorization, 7));

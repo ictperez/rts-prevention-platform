@@ -19,6 +19,12 @@ Options -Indexes
 
     RewriteRule (^|/)\. - [F,L]
 
+    # Hand the Authorization header to PHP. Under CGI/FastCGI the server drops it,
+    # and the Android gateway's bearer token travels in it. PHP sees the copy as
+    # REDIRECT_HTTP_AUTHORIZATION (src/Domain/Gateway/RequestHeaders.php).
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
