@@ -35,9 +35,14 @@ final class InboundRiskSignalsTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->useGates(Gates::allClosed());
+    }
+
+    private function useGates(Gates $gates): void
+    {
         $db = Database::inMemory();
         $db->migrate();
-        $this->app = new App($db, Gates::allClosed(), new FakeSmsTransport(self::NOW));
+        $this->app = new App($db, $gates, new FakeSmsTransport(self::NOW));
         $this->app->templates->save(OrderConfirmationTemplate::default(self::NOW));
         $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated(self::NOW));
         $this->app->customers->save(new Customer('cus_1', 'Maria Santos', '+639000000101'));
@@ -116,7 +121,9 @@ final class InboundRiskSignalsTest extends TestCase
     public function a_confirmation_produces_customer_confirmed_details_and_clears_not_confirmed(): void
     {
         // The one risk-*reducing* inbound signal. A model that only ever adds
-        // risk flags everything.
+        // risk flags everything. The awareness message has to have actually
+        // gone out (to the fake transport here) for the reply to answer it.
+        $this->useGates(Gates::withSmsSendingOpenForTests());
         $order = $this->order();
         $before = $this->app->risk->assess($order, self::NOW);
         self::assertTrue($before->hasReason(ReasonCode::NOT_CONFIRMED));
@@ -345,5 +352,25 @@ final class InboundRiskSignalsTest extends TestCase
 
         self::assertSame($first->score, $second->score);
         self::assertCount(count($first->reasons), $second->reasons);
+    }
+
+    #[Test]
+    public function a_confirmation_cannot_answer_a_message_that_was_never_sent(): void
+    {
+        // Gate closed: the awareness message sits in the outbox and the
+        // customer never saw it. "TAMA PO" can therefore not be confirming
+        // it, and must not clear NOT_CONFIRMED (§9.3: a keyword means what the
+        // platform last *asked*, and an unsent message asked nothing).
+        $order = $this->order();
+
+        $result = $this->send('TAMA PO');
+        $after = $this->app->risk->assess($this->app->orders->find('ord_1'), self::NOW + (2 * self::HOUR));
+
+        self::assertSame('ord_1', $result->order?->orderId, 'the reply is still matched to the order');
+        self::assertTrue($after->hasReason(ReasonCode::NOT_CONFIRMED));
+        self::assertNotContains(
+            ReasonCode::CUSTOMER_CONFIRMED_DETAILS->value,
+            array_column($this->app->conversations->riskSignalsForOrder('ord_1'), 'code'),
+        );
     }
 }

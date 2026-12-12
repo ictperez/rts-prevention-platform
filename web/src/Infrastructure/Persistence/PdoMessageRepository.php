@@ -121,11 +121,13 @@ final class PdoMessageRepository implements MessageRepository
         return $stmt->fetchAll();
     }
 
-    public function lastOutboundTo(string $toE164): ?array
+    public function lastOutboundTo(string $toE164, bool $transmittedOnly = false): ?array
     {
         $stmt = $this->db->pdo->prepare(
             'SELECT order_id, template_id, expected_reply_context, created_at
-             FROM sms_outbox WHERE to_e164 = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+             FROM sms_outbox WHERE to_e164 = ?'
+            . ($transmittedOnly ? " AND status IN ('SENT', 'DELIVERED', 'DELIVERY_UNKNOWN')" : '')
+            . ' ORDER BY created_at DESC, rowid DESC LIMIT 1',
         );
         $stmt->execute([$toE164]);
         $row = $stmt->fetch();

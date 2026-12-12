@@ -283,7 +283,11 @@ final class InboundPipeline
         string $e164,
         int $nowMillis,
     ): ClassificationContext {
-        $lastOutbound = $this->messagesLastOutbound($e164);
+        // Only a message that left the platform can have asked the customer
+        // anything. One still in the outbox - gate closed, device not yet
+        // reporting - gives a "YES" no meaning, and the reply goes to a person
+        // rather than being read as consent to something never sent (§9.3).
+        $lastOutbound = $this->messages->lastOutboundTo($e164, transmittedOnly: true);
 
         return new ClassificationContext(
             expectedReplyContext: ExpectedReplyContext::parse($lastOutbound['expectedReplyContext'] ?? null),
