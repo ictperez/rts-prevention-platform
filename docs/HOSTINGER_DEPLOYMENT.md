@@ -273,3 +273,17 @@ the fix in 09691c4 behaves on the live system as it did in tests.
 
 **Live test 5.1 is complete.** The inbound path is proven end to end on real radio. Next is 5.2,
 which needs SMART's answer and the owner's written instruction (§5.2).
+
+### Owner instruction for test 5.2
+
+2026-12-12, in the development conversation, the owner wrote: **"run test 5.2 first"**. They had
+just been told that this means running 5.2 before SMART's written answer arrives, for a single
+message to the staff phone only. This instruction opens `SMS_ALLOW_SEND` for that test, with
+`SMS_RECIPIENT_SCOPE` left empty so only the allowlisted staff number (`+63••••••9727`) can be
+reached. It does not widen the scope to customers. It does not waive SMART's written answer,
+which is still required before anything goes to a customer (U17). Close the gate again after
+the test.
+
+A message held while the gate was closed is **not** released when it opens: it stays `QUEUED` in
+the outbox and was never put on the device's queue. Only orders created after the gate opens are
+sent.
