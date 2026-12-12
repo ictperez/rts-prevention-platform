@@ -5,7 +5,7 @@
 | **Version** | 1.0 |
 | **Date** | 2026-12-12 |
 | **Hostname** | `rts.velotix.eu` (chosen 2026-12-12; changing it needs a new gateway APK) |
-| **Status** | **Nothing provisioned yet.** The owner buys and sets up the hosting; this document is the checklist |
+| **Status** | Hosting bought 2026-12-12 (Unlimited plan, SSH available); subdomain created; application not yet uploaded |
 
 This document covers putting the RTS web application on Hostinger shared hosting under
 `velotix.eu`, so that the Android gateway on the vivo phone can reach it. It then covers the
@@ -68,9 +68,11 @@ SSH prompt and in hPanel. Use the full path everywhere below.
 
 1. Take the release archive `rts-web-<commit>.zip` (it already contains `vendor/`, so Composer is
    not needed on the server).
-2. hPanel → File Manager → home directory → create `rts-app` → upload the zip into it →
-   Extract. Afterwards `rts-app/public/index.php` must exist.
-3. Create `rts-data` beside it (not inside `rts-app/public`).
+2. Upload the zip to the **home directory itself** and extract it there. The zip already
+   contains the `rts-app/` folder, so extracting it inside a folder you created yourself would
+   give `rts-app/rts-app/`. Afterwards `~/rts-app/public/index.php` must exist. Over SSH:
+   `cd ~ && unzip -o rts-web-<commit>.zip`.
+3. Create `rts-data` beside it (not inside `rts-app/public`): `mkdir -p ~/rts-data`.
 
 ### 3.2 Create the configuration file
 
@@ -100,8 +102,9 @@ Leave `SMS_ALLOW_SEND`, `SMS_RECIPIENT_SCOPE`, `PANCAKE_ALLOW_WRITES`, `JNT_ALLO
 hPanel → Domains → Subdomains → `rts` on `velotix.eu` → set the document root to
 `/home/<account>/rts-app/public`.
 
-**If hPanel only allows a folder inside `public_html`** (CHECK), use that folder as a thin
-shim instead:
+**If hPanel only allows a folder inside `public_html`**, use that folder as a thin shim
+instead. *Confirmed 2026-12-12 on the owner's Unlimited plan: hPanel put the subdomain at
+`~/domains/velotix.eu/public_html/rts`, so the shim is what this deployment uses.*
 
 1. Let hPanel create the subdomain folder (for example `public_html/rts`).
 2. Put exactly two files in it:
@@ -114,6 +117,14 @@ shim instead:
 
 Then enable SSL for `rts.velotix.eu` in hPanel → Security → SSL, and wait until
 `https://rts.velotix.eu/login` shows the sign-in page.
+
+> **Setting up the hosting can repoint the main domain.** On 2026-12-12, Hostinger's "set up
+> website" wizard attached the plan to `velotix.eu` itself, so the bare domain began showing
+> Hostinger's "Coming soon" page instead of redirecting to the business's main site. Only
+> `rts.velotix.eu` needs this hosting. If a redirect from `velotix.eu` is restored later and it
+> is done with a rule in `public_html/.htaccess`, check afterwards that `rts.velotix.eu/login`
+> still loads: the subdomain's folder sits inside `public_html`, so that file's rules also
+> apply to it.
 
 ### 3.4 Install, add yourself, check
 
