@@ -14,6 +14,7 @@ import com.rtsprevention.gateway.GatewayApplication
 import com.rtsprevention.gateway.core.util.Redaction
 import com.rtsprevention.gateway.databinding.ActivityDiagnosticBinding
 import com.rtsprevention.gateway.service.GatewayForegroundService
+import com.rtsprevention.gateway.work.GatewayWork
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -244,7 +245,14 @@ class DiagnosticActivity : AppCompatActivity() {
                     if (ok) "Enrolled. Awaiting operator activation in the console." else "Enrolment failed — check the code and connectivity",
                     Toast.LENGTH_LONG
                 ).show()
-                if (ok) GatewayForegroundService.start(this)
+                if (ok) {
+                    GatewayForegroundService.start(this)
+                    // The heartbeat is what tells the cloud this device exists and
+                    // what brings back its ACTIVE status. Without scheduling it here,
+                    // a freshly enrolled device stayed "never seen" until the app
+                    // process restarted (found on the first live enrolment, 0.2.0).
+                    GatewayWork.scheduleAll(this, app.config().heartbeatIntervalSeconds.toLong())
+                }
                 refresh()
             }
         }
