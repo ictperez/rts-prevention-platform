@@ -45,11 +45,23 @@ object HealthEvaluator {
         queueMax: Int,
         oldestQueuedAgeSeconds: Long,
         consecutiveSendFailures: Int = 0,
-        lowBatteryThreshold: Int = 20
+        lowBatteryThreshold: Int = 20,
+        // Required, with no default, so every caller has to say. A device
+        // that has not enrolled carries no traffic in either direction, and
+        // the banner must not tell an operator otherwise.
+        enrolled: Boolean
     ): HealthAssessment {
         val issues = mutableListOf<HealthIssue>()
 
         // ---- blocking ----
+        if (!enrolled) {
+            issues += HealthIssue(
+                "NOT_ENROLLED",
+                "Not enrolled with the cloud — enter the enrolment code below. " +
+                    "Until then nothing is sent and incoming texts are not saved",
+                blocking = true
+            )
+        }
         if (!permissions.smsSend) {
             issues += HealthIssue("SMS_SEND_PERMISSION", "SEND_SMS permission not granted", blocking = true)
         }

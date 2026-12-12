@@ -18,7 +18,7 @@ import com.rtsprevention.gateway.core.inbound.RawInboundSms
  * what "wala ako bukas" means is decided in the cloud, where the conversation
  * context and intent catalogue live.
  *
- * ### Persist before upload
+ * ### Persist before upload - once enrolled
  *
  * The message is written to the local spool **before** any network call is
  * attempted (AG-2.3). Inbound is the platform's highest-value RTS signal, and
@@ -57,8 +57,9 @@ class SmsReceivedReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.backgroundExecutor.execute {
             try {
-                app.inboundCapture.capture(raw)   // persists first
-                app.scheduleInboundUpload()        // then schedules the upload
+                // Persists first, then schedules the upload. On an unenrolled
+                // device nothing is persisted and there is nothing to upload.
+                if (app.inboundCapture.capture(raw)) app.scheduleInboundUpload()
             } finally {
                 pending.finish()
             }

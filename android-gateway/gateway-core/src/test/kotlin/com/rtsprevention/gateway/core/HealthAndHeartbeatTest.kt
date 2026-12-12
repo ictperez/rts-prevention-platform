@@ -16,8 +16,9 @@ class HealthAndHeartbeatTest {
         depth: Int = 0,
         max: Int = 500,
         oldestAge: Long = 0,
-        failures: Int = 0
-    ) = HealthEvaluator.evaluate(state, perms, depth, max, oldestAge, failures)
+        failures: Int = 0,
+        enrolled: Boolean = true
+    ) = HealthEvaluator.evaluate(state, perms, depth, max, oldestAge, failures, enrolled = enrolled)
 
     // --- 15. Heartbeat ---
 
@@ -122,5 +123,13 @@ class HealthAndHeartbeatTest {
         val a = evaluate(perms = Fixtures.permissions(send = false))
         val b = evaluate(perms = Fixtures.permissions(send = false))
         assertEquals(a, b)
+    }
+
+    @Test
+    fun `an unenrolled device is never shown as operating`() {
+        val assessment = evaluate(enrolled = false)
+        assertFalse(assessment.safeToOperate, "a green banner on an unenrolled device misleads the operator")
+        assertEquals(LocalHealth.UNHEALTHY, assessment.health)
+        assertEquals("NOT_ENROLLED", assessment.blockingIssues.first().code)
     }
 }

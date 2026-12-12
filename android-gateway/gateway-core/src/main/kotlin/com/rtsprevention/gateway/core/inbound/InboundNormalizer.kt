@@ -67,4 +67,10 @@ interface InboundSpool {
     fun acknowledge(deviceMessageIds: Collection<String>)
     fun pendingCount(): Int
     fun lastReceivedAtMillis(): Long?
+    /**
+     * Deletes every spooled message and returns how many. Used **only** by
+     * [EnrolmentGatedInbound.purgeIfUnenrolled]; an enrolled device never
+     * discards an unacknowledged inbound message.
+     */
+    fun purgeAll(): Int
 }

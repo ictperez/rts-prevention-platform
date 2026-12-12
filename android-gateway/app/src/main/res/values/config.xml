@@ -2,7 +2,10 @@
     <!--
       Cloud endpoint and certificate pins.
 
-      Development defaults. Replace before any deployment.
+      Slice 9: the Hostinger deployment on velotix.eu. The certificate there
+      is issued by Let's Encrypt and renews about every 90 days, usually with a
+      new key - so do NOT pin the leaf key; pin the issuing intermediate and a
+      backup, or leave pins blank (debug builds do not pin at all).
 
       ======================================================================
       PINNING IS ENFORCED FROM THESE VALUES
@@ -39,8 +42,8 @@
           | openssl dgst -sha256 -binary \
           | openssl enc -base64
     -->
-    <string name="cloud_base_url" translatable="false">https://REPLACE_WITH_CLOUD_HOSTNAME</string>
-    <string name="cloud_pinned_host" translatable="false">REPLACE_WITH_CLOUD_HOSTNAME</string>
+    <string name="cloud_base_url" translatable="false">https://rts.velotix.eu</string>
+    <string name="cloud_pinned_host" translatable="false">rts.velotix.eu</string>
 
     <!--
       Blank means "not configured". Blank is safe at launch and honest at

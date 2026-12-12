@@ -261,6 +261,7 @@ class SyncCoordinator(
         queueDepth = store.sendableCount(),
         queueMax = registry.config().localQueueMax,
         oldestQueuedAgeSeconds = store.oldestSendableAcceptedAt()
-            ?.let { (System.currentTimeMillis() - it) / 1000 } ?: 0
+            ?.let { (System.currentTimeMillis() - it) / 1000 } ?: 0,
+        enrolled = registry.isEnrolled()
     )
 }

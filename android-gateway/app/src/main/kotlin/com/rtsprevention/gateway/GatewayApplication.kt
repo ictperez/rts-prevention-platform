@@ -8,6 +8,7 @@ import com.rtsprevention.gateway.core.contract.GatewayCommand
 import com.rtsprevention.gateway.core.delivery.DeliveryAggregator
 import com.rtsprevention.gateway.core.health.HealthAssessment
 import com.rtsprevention.gateway.core.health.HealthEvaluator
+import com.rtsprevention.gateway.core.inbound.EnrolmentGatedInbound
 import com.rtsprevention.gateway.core.inbound.InboundNormalizer
 import com.rtsprevention.gateway.core.outbound.MessageIntake
 import com.rtsprevention.gateway.core.outbound.Pacer
@@ -87,7 +88,8 @@ class GatewayApplication : Application() {
                 permissions = platformState.permissions(),
                 queueDepth = messageStore.sendableCount(),
                 queueMax = config.localQueueMax,
-                oldestQueuedAgeSeconds = 0
+                oldestQueuedAgeSeconds = 0,
+                enrolled = deviceRegistry.isEnrolled()
             )
             assessment.blockingIssues.firstOrNull()?.let { "${it.code}: ${it.detail}" }
         }
@@ -106,10 +108,17 @@ class GatewayApplication : Application() {
         )
 
         inboundCapture = InboundCapture(
-            normalizer = InboundNormalizer { Random.nextInt() },
-            spool = inboundSpool,
+            gated = EnrolmentGatedInbound(
+                normalizer = InboundNormalizer { Random.nextInt() },
+                spool = inboundSpool,
+                isEnrolled = deviceRegistry::isEnrolled
+            ),
             logs = logStore
         )
+        // An earlier version spooled texts before enrolment. On a device that
+        // is still unenrolled, those are deleted now; an enrolled device's
+        // waiting replies are never touched.
+        backgroundExecutor.execute { inboundCapture.purgeIfUnenrolled() }
 
         val baseUrl = BuildConfigBridge.cloudBaseUrl(this)
         syncCoordinator = SyncCoordinator(

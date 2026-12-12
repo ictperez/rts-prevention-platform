@@ -161,6 +161,9 @@ interface InboundDao {
 
     @Query("SELECT MAX(receivedAtDeviceMillis) FROM inbound_spool")
     fun lastReceivedAtMillis(): Long?
+
+    @Query("DELETE FROM inbound_spool")
+    fun deleteAll(): Int
 }
 
 @Database(entities = [OutboxRow::class, InboundRow::class], version = 1, exportSchema = true)
@@ -198,6 +201,7 @@ class RoomInboundSpool(private val dao: InboundDao) : InboundSpool {
     }
     override fun pendingCount(): Int = dao.pendingCount()
     override fun lastReceivedAtMillis(): Long? = dao.lastReceivedAtMillis()
+    override fun purgeAll(): Int = dao.deleteAll()
 }
 
 internal fun OutboxEntry.toRow() = OutboxRow(

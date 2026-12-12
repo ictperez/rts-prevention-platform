@@ -84,6 +84,7 @@ class FakeInboundSpool : InboundSpool {
     override fun acknowledge(deviceMessageIds: Collection<String>) { deviceMessageIds.forEach { rows.remove(it) } }
     override fun pendingCount(): Int = rows.size
     override fun lastReceivedAtMillis(): Long? = lastReceived
+    override fun purgeAll(): Int = rows.size.also { rows.clear() }
     fun snapshot(): Map<String, InboundUpload> = LinkedHashMap(rows)
     fun restoreFrom(other: Map<String, InboundUpload>) { rows.clear(); rows.putAll(other) }
 }
