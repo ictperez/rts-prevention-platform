@@ -263,4 +263,8 @@ Staff phone (Globe) → SMART SIM → gateway → `https://rts.velotix.eu`. The 
 unavailable + not confirmed); `RESCHEDULE_DELIVERY` intervention OPEN; refusal recorded: *no delivery
 was rescheduled: what the courier supports is UNKNOWN (U5, U7)*. Nothing was sent. **Passed.**
 
-Not yet run: step 5 (offline capture) and the `Yes`-to-an-unsent-message check.
+Step 5, offline capture: with the vivo's data off, a second staff text arrived on the SMART SIM;
+it appeared on the server after data was turned back on. **Passed** (owner's observation,
+2026-12-12). This is the first time the enrolled-device spool was exercised on real hardware.
+
+Not yet run: the `Yes`-to-an-unsent-message check.
