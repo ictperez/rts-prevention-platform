@@ -46,7 +46,7 @@
 <div class="card">
   <h2>Orders by lifecycle state</h2>
   <?php if ($stateCounts === []): ?>
-    <p class="muted">No orders yet. Run <code>php bin/console seed</code> to load demo data.</p>
+    <p class="muted">No orders yet. On a development copy, <code>php bin/console seed</code> loads demo data; never run it on the live server.</p>
   <?php else: ?>
     <table>
       <?php foreach ($stateCounts as $state => $n): ?>

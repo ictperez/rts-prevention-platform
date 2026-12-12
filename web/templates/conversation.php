@@ -17,7 +17,7 @@
       <td><strong>Lifecycle</strong><div class="state"><?= T::e($order->lifecycleState->value) ?></div></td>
       <td><strong>Risk</strong><div><span class="pill r-<?= T::e($order->riskLevel->value) ?>">
         <?= T::e($order->riskLevel->value) ?> · <?= number_format($order->riskScore, 1) ?></span></div></td>
-      <td><strong>Payable</strong><div><?= T::e($order->currency) ?> <?= T::e($order->totalPayable()) ?></div></td>
+      <td><strong>Payable</strong><div><?= T::e($order->totalPayable()) ?></div></td>
       <td><strong>Why</strong>
         <?php if ($assessment === null || $assessment->reasons === []): ?>
           <div class="muted">no active signals</div>

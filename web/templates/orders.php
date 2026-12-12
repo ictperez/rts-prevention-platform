@@ -4,7 +4,7 @@
 
 <div class="card">
 <?php if ($orders === []): ?>
-  <p class="muted">No orders. Run <code>php bin/console seed</code>.</p>
+  <p class="muted">No orders. On a development copy, <code>php bin/console seed</code> loads demo data; never run it on the live server.</p>
 <?php else: ?>
   <table>
     <tr><th>Order</th><th>Customer</th><th>Lifecycle</th><th>Risk</th><th>Score</th><th>COD</th><th>Destination</th></tr>

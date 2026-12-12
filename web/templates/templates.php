@@ -5,7 +5,7 @@
 
 <div class="card">
 <?php if ($templates === []): ?>
-  <p class="muted">No templates stored. Run <code>php bin/console seed</code>.</p>
+  <p class="muted">No templates stored. Run <code>php bin/console install</code>.</p>
 <?php else: ?>
   <?php foreach ($templates as $t): ?>
     <div style="border-bottom:1px solid var(--line); padding-bottom:14px; margin-bottom:14px">

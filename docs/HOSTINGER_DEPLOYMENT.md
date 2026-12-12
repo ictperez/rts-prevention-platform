@@ -5,7 +5,7 @@
 | **Version** | 1.0 |
 | **Date** | 2026-12-12 |
 | **Hostname** | `rts.velotix.eu` (chosen 2026-12-12; changing it needs a new gateway APK) |
-| **Status** | Hosting bought 2026-12-12 (Unlimited plan, SSH available); subdomain created; application not yet uploaded |
+| **Status** | **Live since 2026-12-12.** Gateway enrolled and ACTIVE; live test 5.1 passed. See §8 for what the first deploy found |
 
 This document covers putting the RTS web application on Hostinger shared hosting under
 `velotix.eu`, so that the Android gateway on the vivo phone can reach it. It then covers the
@@ -237,3 +237,30 @@ answering it (fixed 2026-12-12; before that it was read as a confirmation).
 - Stop the phone: `php bin/console gateway:suspend <device_id> "reason"`.
 - Lock staff out: `php bin/console staff:disable <email>` ends every session for that account.
 - Take the site down: remove the subdomain's document root or rename `rts-app/public`.
+
+---
+
+## 8. First deploy, 2026-12-12: what happened
+
+| Item | Finding | Resolution |
+| --- | --- | --- |
+| Plan | Unlimited; SSH works on port 65002 | — |
+| Server | Hostname `sg-nme-web502` suggests a Singapore data centre. **Unconfirmed**; data residency (D2) stays open until it is checked in hPanel | Record in CLAUDE.md §22 |
+| PHP | CLI 8.3; `pdo_sqlite`, `mbstring`, `openssl` present; `doctor` all PASS after the staff account existed | — |
+| Subdomain | Folder inside `public_html`, so the §3.3 shim is in use | — |
+| Main domain | The setup wizard took over `velotix.eu` (previously a redirect to the main site). The owner accepted this for now | See the warning in §3.3 before restoring a redirect |
+| `staff:add` | Printed the prompt and exited. Hostinger disables `shell_exec`, which hid typing; the fatal error was not displayed | `staff:add` now explains and gives a `read -rs … \| php bin/console staff:add` line (f60e927). That line is how the first account was created |
+| Gateway token | Tested with a dummy bearer token: the server **did** pass `Authorization` to PHP here | The `.htaccess` copy and `REDIRECT_HTTP_AUTHORIZATION` fallback were added anyway for hosts that strip it (362edfb) |
+| Device "never seen" | Enrolment did not schedule the heartbeat; the phone stayed unseen until the app restarted, and could not learn it was ACTIVE | Force stop + reopen fixed it live. Code fixed in 96ee72a; ships in the next APK |
+| Heartbeat cadence | Every ~15 minutes (WorkManager minimum), not 60 s | Expected; "last seen" can be up to 15 min old |
+| Allowlist | First set to the gateway SIM's own number by mistake | Corrected to the staff test phone before the test order was created |
+
+### Live test 5.1 result
+
+Staff phone (Globe) → SMART SIM → gateway → `https://rts.velotix.eu`. The reply
+`Wala ako sa bahay bukas` arrived within a minute, matched to `ord_test_…`:
+`CUSTOMER_UNAVAILABLE` (0.85, KEYWORD) plus `DELIVERY_SCHEDULING`; risk **HIGH, 50.0** (customer
+unavailable + not confirmed); `RESCHEDULE_DELIVERY` intervention OPEN; refusal recorded: *no delivery
+was rescheduled: what the courier supports is UNKNOWN (U5, U7)*. Nothing was sent. **Passed.**
+
+Not yet run: step 5 (offline capture) and the `Yes`-to-an-unsent-message check.

@@ -6,7 +6,7 @@
 
 <div class="card">
 <?php if ($automations === []): ?>
-  <p class="muted">No automations stored. Run <code>php bin/console seed</code>.</p>
+  <p class="muted">No automations stored. Run <code>php bin/console install</code>.</p>
 <?php else: ?>
   <?php foreach ($automations as $a): ?>
     <div style="border-bottom:1px solid var(--line); padding-bottom:14px; margin-bottom:14px">
