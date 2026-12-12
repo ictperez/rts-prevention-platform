@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Domain\Order\PhoneNumber;
+
 /**
  * The default-off safety gates (CLAUDE.md §3.2).
  *
@@ -15,6 +17,19 @@ namespace Rts\Application;
  */
 final readonly class Gates
 {
+    /**
+     * The only value of `SMS_RECIPIENT_SCOPE` that lets an open gate reach
+     * customers. Anything else - absent, empty, misspelled - keeps sending
+     * confined to the allowlist.
+     */
+    public const SCOPE_ALL_CUSTOMERS = 'ALL_CUSTOMERS';
+    public const SCOPE_ALLOWLIST = 'ALLOWLIST';
+
+    /**
+     * @param list<string> $recipientAllowlist E.164 numbers an open gate may
+     *        reach while the scope is the allowlist: staff phones, never
+     *        customers
+     */
     private function __construct(
         public bool $dryRun,
         public bool $safeMode,
@@ -22,6 +37,8 @@ final readonly class Gates
         public bool $pancakeAllowWrites,
         public bool $jntAllowBooking,
         public bool $aiAllowActions,
+        public bool $smsToAllCustomers = false,
+        public array $recipientAllowlist = [],
     ) {
     }
 
@@ -38,7 +55,34 @@ final readonly class Gates
             pancakeAllowWrites: self::isOn($env, 'PANCAKE_ALLOW_WRITES'),
             jntAllowBooking: self::isOn($env, 'JNT_ALLOW_BOOKING'),
             aiAllowActions: self::isOn($env, 'AI_ALLOW_ACTIONS'),
+            // Opening SMS_ALLOW_SEND is not enough to reach a customer. The
+            // first live sends go to staff phones only, and widening that is a
+            // second, separate, deliberate act - not a side effect of the first.
+            smsToAllCustomers: ($env['SMS_RECIPIENT_SCOPE'] ?? null) === self::SCOPE_ALL_CUSTOMERS,
+            recipientAllowlist: self::parseAllowlist((string) ($env['SMS_RECIPIENT_ALLOWLIST'] ?? '')),
         );
+    }
+
+    /**
+     * Comma-separated numbers, normalized to E.164.
+     *
+     * An entry that cannot be read as a PH mobile number is **dropped, not
+     * repaired** - a guessed number on a list of people we may message is a
+     * message to a stranger.
+     *
+     * @return list<string>
+     */
+    public static function parseAllowlist(string $raw): array
+    {
+        $numbers = [];
+        foreach (explode(',', $raw) as $entry) {
+            $e164 = PhoneNumber::normalize(trim($entry));
+            if ($e164 !== null && PhoneNumber::isValid($e164)) {
+                $numbers[$e164] = true;
+            }
+        }
+
+        return array_keys($numbers);
     }
 
     /** Everything closed. What a test starts from, and what production starts from. */
@@ -55,17 +99,66 @@ final readonly class Gates
      */
     public static function withSmsSendingOpenForTests(): self
     {
-        return new self(true, true, true, false, false, false);
+        return new self(true, true, true, false, false, false, true);
     }
 
-    /** Why an outbound send is refused, or null when it may proceed. */
-    public function blocksSending(): ?string
+    /**
+     * Opens SMS sending to the listed numbers only. **Tests only.** The shape
+     * the first live tests run in: the gate open, the scope the allowlist.
+     *
+     * @param list<string> $allowlist
+     */
+    public static function withSmsSendingOpenToAllowlistForTests(array $allowlist): self
+    {
+        return new self(true, true, true, false, false, false, false, self::parseAllowlist(implode(',', $allowlist)));
+    }
+
+    /**
+     * Why an outbound send is refused, or null when it may proceed.
+     *
+     * Two separate checks. SMS_ALLOW_SEND says whether anything may be sent at
+     * all; the recipient scope says **to whom**. With the scope at its default,
+     * an open gate reaches only numbers on SMS_RECIPIENT_ALLOWLIST, so the
+     * first message ever transmitted from the business SIM cannot land on a
+     * customer's phone by accident. A caller that cannot name the recipient is
+     * refused: a scope check that passes on "unknown" is not a check.
+     */
+    public function blocksSending(?string $toE164 = null): ?string
     {
         if (!$this->smsAllowSend) {
             return 'SMS_ALLOW_SEND is closed - the message was written to the outbox and not transmitted';
         }
 
+        if ($this->smsToAllCustomers) {
+            return null;
+        }
+
+        if ($toE164 === null || !in_array($toE164, $this->recipientAllowlist, true)) {
+            return 'recipient is not on SMS_RECIPIENT_ALLOWLIST - while SMS_RECIPIENT_SCOPE is not '
+                . self::SCOPE_ALL_CUSTOMERS . ' only listed staff numbers can be sent to';
+        }
+
         return null;
+    }
+
+    /** True when a recipient is on the staff allowlist. */
+    public function allowsRecipient(string $e164): bool
+    {
+        return in_array($e164, $this->recipientAllowlist, true);
+    }
+
+    /** Operator-facing description of who an open gate can reach. Numbers masked. */
+    public function recipientScopeSummary(): string
+    {
+        if ($this->smsToAllCustomers) {
+            return 'ALL_CUSTOMERS - an open SMS_ALLOW_SEND reaches any customer';
+        }
+
+        $masked = array_map(static fn (string $n): string => PhoneNumber::mask($n), $this->recipientAllowlist);
+
+        return $masked === []
+            ? 'ALLOWLIST - empty, so an open SMS_ALLOW_SEND reaches nobody'
+            : 'ALLOWLIST - only ' . implode(', ', $masked);
     }
 
     /** @return array<string,bool> for the operator-facing safety panel */

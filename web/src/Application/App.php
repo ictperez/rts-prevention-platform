@@ -28,6 +28,7 @@ use Rts\Domain\Repository\InterventionRepository;
 use Rts\Domain\Repository\ReviewSubmissionRepository;
 use Rts\Domain\Repository\ReviewTokenRepository;
 use Rts\Domain\Repository\TaskRepository;
+use Rts\Domain\Repository\StaffRepository;
 use Rts\Domain\Order\LifecycleEngine;
 use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\MessageRepository;
@@ -52,6 +53,7 @@ use Rts\Infrastructure\Persistence\PdoReviewSubmissionRepository;
 use Rts\Infrastructure\Persistence\PdoReviewTokenRepository;
 use Rts\Infrastructure\Persistence\PdoOrderRepository;
 use Rts\Infrastructure\Persistence\PdoTaskRepository;
+use Rts\Infrastructure\Persistence\PdoStaffRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
 use Rts\Infrastructure\Sms\GatewayQueueTransport;
@@ -102,6 +104,8 @@ final class App
     public readonly GatewayApi $gatewayApi;
     public readonly GatewayTrafficApi $gatewayTraffic;
     public readonly GatewayHttp $gatewayHttp;
+    public readonly StaffRepository $staff;
+    public readonly StaffAuth $staffAuth;
 
     public function __construct(
         public readonly Database $db,
@@ -110,6 +114,7 @@ final class App
         ?RiskWeights $weights = null,
         ?Clock $clock = null,
         ?GatewayConfig $gatewayConfig = null,
+        int $staffSessionTtlSeconds = 8 * 3600,
     ) {
         // The system clock unless a caller supplies one - a test supplies the
         // instant it is about, so the HTTP layer stays as reproducible as the
@@ -219,6 +224,8 @@ final class App
             $this->clock,
             $config,
         );
+        $this->staff = new PdoStaffRepository($db);
+        $this->staffAuth = new StaffAuth($this->staff, $this->clock, $staffSessionTtlSeconds);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,
             $this->gatewayTraffic,
@@ -264,6 +271,37 @@ final class App
             // (§12.2); a missing value is not guessed at.
             (string) ($env['GATEWAY_BUSINESS_ID'] ?? 'biz_main'),
             $config->leaseSeconds,
+        );
+    }
+
+    /**
+     * A deployed installation: configuration from the environment and the
+     * `.env` file beside `public/`, SQLite at `DATABASE_URL`, and every gate
+     * at whatever that configuration says - which, absent, is closed.
+     *
+     * Used by both the front controller and the console, so the operator's
+     * commands and the web requests always see the same database and the
+     * same gates.
+     */
+    public static function fromEnvironment(string $appRoot): self
+    {
+        $env = Environment::load($appRoot);
+        $db = Database::sqlite(Environment::sqlitePath($env, $appRoot));
+        // Shared hosting: the gateway device, a staff browser and a console
+        // command can all touch the file at once. Wait briefly for a lock
+        // rather than failing the request.
+        $db->pdo->exec('PRAGMA busy_timeout = 5000');
+        $db->migrate();
+        $clock = Clock::system();
+
+        return new self(
+            $db,
+            Gates::fromEnvironment($env),
+            self::transportFor($db, $clock, $env),
+            null,
+            $clock,
+            null,
+            Environment::positiveInt($env, 'STAFF_SESSION_TTL_SECONDS', 8 * 3600),
         );
     }
 

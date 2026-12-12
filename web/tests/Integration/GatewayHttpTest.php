@@ -353,7 +353,16 @@ final class GatewayHttpTest extends TestCase
     {
         // One application, two surfaces. Adding the API must not break the
         // HTML the operator uses.
-        self::assertSame(200, $this->app->router()->dispatch('GET', '/')['status']);
-        self::assertSame(200, $this->app->router()->dispatch('GET', '/safety')['status']);
+        // Unauthenticated, an operator screen is the sign-in redirect - the
+        // staff wrapper answers, not a gateway handler.
+        self::assertSame(302, $this->app->router()->dispatch('GET', '/')['status']);
+        self::assertSame('/login', $this->app->router()->dispatch('GET', '/safety')['headers']['Location']);
+
+        $this->app->staffAuth->setPassword('ops@example.test', 'correct horse battery');
+        $cookie = \Rts\Application\StaffAuth::COOKIE . '='
+            . $this->app->staffAuth->signIn('ops@example.test', 'correct horse battery', '192.0.2.1')['cookie'];
+
+        self::assertSame(200, $this->app->router()->dispatch('GET', '/', [], ['HTTP_COOKIE' => $cookie])['status']);
+        self::assertSame(200, $this->app->router()->dispatch('GET', '/safety', [], ['HTTP_COOKIE' => $cookie])['status']);
     }
 }

@@ -27,7 +27,9 @@ use Rts\Domain\Order\TransitionSource;
  * numbers are reserved non-routable ranges and the names are invented. No real
  * customer record has ever been in this repository and none may be.
  */
-$app = App::forLocalDevelopment(dirname(__DIR__) . '/var/rts.sqlite');
+// Configuration from the environment and the .env file beside public/.
+// Absent configuration means SQLite under var/ and every gate closed.
+$app = App::fromEnvironment(dirname(__DIR__));
 $command = $argv[1] ?? 'help';
 $now = (int) (microtime(true) * 1000);
 
@@ -35,6 +37,37 @@ switch ($command) {
     case 'migrate':
         $app->db->migrate();
         echo "schema applied\n";
+        break;
+
+    case 'install':
+        // A fresh installation: schema plus the default template and
+        // automation, and nothing else. No demo orders on a live database.
+        (new \Rts\Application\TestOrders($app))->installDefaults($now);
+        echo "schema applied, default template and automation present\n";
+        break;
+
+    case 'staff:add':
+        staffAdd($app, $argv[2] ?? '', $argv[3] ?? 'ADMIN');
+        break;
+
+    case 'staff:list':
+        foreach ($app->staff->all() as $u) {
+            printf(
+                "%-36s %-10s %-8s last sign-in %s\n",
+                $u->email,
+                $u->role->value,
+                $u->active ? 'active' : 'DISABLED',
+                $u->lastLoginAtMillis === null ? 'never' : date('Y-m-d H:i', intdiv($u->lastLoginAtMillis, 1000)),
+            );
+        }
+        break;
+
+    case 'staff:disable':
+        echo $app->staffAuth->disable($argv[2] ?? '') ? "disabled; every session ended\n" : "no such staff account\n";
+        break;
+
+    case 'test-order':
+        testOrder($app, $argv, $now);
         break;
 
     case 'seed':
@@ -217,6 +250,7 @@ switch ($command) {
         foreach ($app->gates->toArray() as $name => $open) {
             printf("%-22s %s\n", $name, $open ? 'true' : 'false');
         }
+        printf("%-22s %s\n", 'recipient scope', $app->gates->recipientScopeSummary());
         printf("%-22s %s\n", 'transport', $app->sms->transportName());
         break;
 
@@ -224,8 +258,17 @@ switch ($command) {
         echo <<<TXT
         usage: php bin/console <command>
 
+          install       create the schema and store the default template and automation
           migrate       create the schema
-          seed          load synthetic demo orders
+          seed          load synthetic demo orders (development only)
+
+        Staff and live testing:
+          staff:add <email> [ROLE]   add a staff account or reset its password (password read from stdin)
+          staff:list                 list staff accounts
+          staff:disable <email>      disable an account and end its sessions
+          test-order --phone 09... [--name "Staff Test"]
+                                     create an order addressed to a staff phone on SMS_RECIPIENT_ALLOWLIST
+
           templates     show the stored SMS templates and their variables
           automations   show the stored automations, their conditions and actions
           runs          show the most recent automation runs
@@ -512,6 +555,83 @@ function simulateInbound(App $app, string $from, string $body, int $now): void
     if ($result->resultingRiskLevel !== null) {
         printf("risk now       %s (%.1f)\n", $result->resultingRiskLevel, $result->resultingRiskScore);
     }
+}
+
+/**
+ * Adds a staff account. The password is read from stdin, never from argv:
+ * arguments land in shell history and the process list.
+ */
+function staffAdd(App $app, string $email, string $roleName): void
+{
+    $role = \Rts\Domain\Staff\StaffRole::tryFrom(strtoupper($roleName));
+    if ($email === '' || $role === null) {
+        echo "usage: php bin/console staff:add <email> [VIEWER|AGENT|SUPERVISOR|ADMIN]\n";
+        exit(1);
+    }
+
+    $interactive = function_exists('posix_isatty') && posix_isatty(STDIN);
+    $read = static function (string $prompt) use ($interactive): string {
+        if ($interactive) {
+            fwrite(STDERR, $prompt);
+            shell_exec('stty -echo');
+        }
+        $line = rtrim((string) fgets(STDIN), "\r\n");
+        if ($interactive) {
+            shell_exec('stty echo');
+            fwrite(STDERR, "\n");
+        }
+
+        return $line;
+    };
+
+    $password = $read('password (12+ characters): ');
+    if ($interactive && $read('again: ') !== $password) {
+        echo "passwords did not match - nothing changed\n";
+        exit(1);
+    }
+
+    try {
+        $user = $app->staffAuth->setPassword($email, $password, $role);
+    } catch (\InvalidArgumentException $e) {
+        echo $e->getMessage(), " - nothing changed\n";
+        exit(1);
+    }
+
+    printf("%s saved as %s; any earlier sessions for it are ended\n", $user->email, $user->role->value);
+}
+
+/** Creates an order addressed to a staff phone, through the real ingest path. */
+function testOrder(App $app, array $argv, int $now): void
+{
+    $phone = '';
+    $name = 'Staff Test';
+    for ($i = 2; $i < count($argv); $i++) {
+        if ($argv[$i] === '--phone') {
+            $phone = (string) ($argv[++$i] ?? '');
+        } elseif ($argv[$i] === '--name') {
+            $name = (string) ($argv[++$i] ?? '');
+        }
+    }
+
+    if ($phone === '') {
+        echo "usage: php bin/console test-order --phone 09XXXXXXXXX [--name \"Staff Test\"]\n";
+        exit(1);
+    }
+
+    try {
+        $created = (new \Rts\Application\TestOrders($app))->create($phone, $name, $now);
+    } catch (\InvalidArgumentException $e) {
+        echo $e->getMessage(), "\n";
+        exit(1);
+    }
+
+    $order = $created['order'];
+    printf("order     %s\n", $order->orderId);
+    printf("customer  %s (%s)\n", $created['customer']->name, $created['customer']->maskedPhone());
+    foreach ($app->messages->outboxForOrder($order->orderId) as $row) {
+        printf("message   %s  %s\n", $row['status'], $row['message_id'] ?? '');
+    }
+    printf("gates     %s\n", $app->gates->blocksSending($created['customer']->phoneE164) ?? 'open for this recipient');
 }
 
 function seed(App $app, int $now): void

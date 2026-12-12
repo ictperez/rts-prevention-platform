@@ -77,7 +77,7 @@ final class SmsDispatcher
             );
         }
 
-        $blocked = $this->gates->blocksSending();
+        $blocked = $this->gates->blocksSending($message->toE164);
         if ($blocked !== null) {
             $this->messages->appendLog($message->messageId, 'BLOCKED_BY_GATE', $blocked);
 

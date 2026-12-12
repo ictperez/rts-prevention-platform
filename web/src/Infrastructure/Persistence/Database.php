@@ -634,6 +634,44 @@ final class Database
                 correlation_id TEXT NOT NULL DEFAULT \'\'
             )',
 
+            // Staff sign-in (slice 9). Password hashes only; sessions keyed by
+            // the hash of the cookie value; attempts keyed by hashed identity.
+            'CREATE TABLE IF NOT EXISTS staff_users (
+                staff_id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                last_login_at INTEGER NULL
+            )',
+
+            'CREATE TABLE IF NOT EXISTS staff_sessions (
+                session_hash TEXT PRIMARY KEY,
+                staff_id TEXT NOT NULL,
+                csrf_token TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                revoked_at INTEGER NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_staff_sessions_staff
+             ON staff_sessions (staff_id)',
+
+            'CREATE TABLE IF NOT EXISTS staff_login_attempts (
+                attempt_id TEXT PRIMARY KEY,
+                email_hash TEXT NOT NULL,
+                ip_hash TEXT NOT NULL,
+                succeeded INTEGER NOT NULL,
+                attempted_at INTEGER NOT NULL
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_staff_attempts_email
+             ON staff_login_attempts (email_hash, attempted_at)',
+
+            'CREATE INDEX IF NOT EXISTS idx_staff_attempts_ip
+             ON staff_login_attempts (ip_hash, attempted_at)',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,

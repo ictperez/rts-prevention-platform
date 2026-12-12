@@ -15,6 +15,21 @@ final class Template
 {
     private static string $directory = __DIR__ . '/../../../templates';
 
+    /**
+     * Values every template in the current request can see - the signed-in
+     * staff member and their CSRF token, for the layout's sign-out form.
+     * Set and cleared by the staff wrapper around each request.
+     *
+     * @var array<string,mixed>
+     */
+    private static array $shared = [];
+
+    /** @param array<string,mixed> $values */
+    public static function share(array $values): void
+    {
+        self::$shared = $values;
+    }
+
     public static function setDirectory(string $directory): void
     {
         self::$directory = $directory;
@@ -28,7 +43,7 @@ final class Template
             throw new \RuntimeException("template not found: $name");
         }
 
-        extract($data, EXTR_SKIP);
+        extract($data + self::$shared, EXTR_SKIP);
         ob_start();
         require $file;
 

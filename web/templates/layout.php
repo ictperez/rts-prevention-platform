@@ -48,6 +48,10 @@
   .banner { border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; font-size: 14px; }
   .banner.closed { background: #e8f2e9; border: 1px solid #b7ddba; color: var(--ok); }
   .reasons li { margin-bottom: 4px; }
+  header .who { margin-left: auto; display: flex; align-items: center; gap: 10px; color: #cfd4da; font-size: 13px; }
+  header .who button { background: none; border: 1px solid #4a5158; color: #cfd4da; border-radius: 6px;
+                       padding: 4px 10px; font: inherit; cursor: pointer; }
+  header .who button:hover { color: #fff; border-color: #cfd4da; }
   code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 </style>
 </head>
@@ -65,6 +69,13 @@
     <a href="/conversations">Conversations</a>
     <a href="/automations">Automations</a>
     <a href="/safety">Safety</a>
+    <?php if (isset($staffEmail)): ?>
+      <form class="who" method="post" action="/logout">
+        <span><?= T::e($staffEmail) ?></span>
+        <input type="hidden" name="csrf" value="<?= T::e($csrfToken ?? '') ?>">
+        <button type="submit">Sign out</button>
+      </form>
+    <?php endif; ?>
   </div>
 </header>
 <main>

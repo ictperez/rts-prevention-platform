@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Application;
+
+use Rts\Domain\Automation\DefaultAutomations;
+use Rts\Domain\Order\Customer;
+use Rts\Domain\Order\LifecycleState;
+use Rts\Domain\Order\Order;
+use Rts\Domain\Order\PhoneNumber;
+use Rts\Domain\Order\RiskLevel;
+use Rts\Domain\Template\OrderConfirmationTemplate;
+
+/**
+ * Test orders for the live-loop test (slice 9).
+ *
+ * Before Pancake is connected there are no real orders, so the loop is
+ * proved with an order addressed to a **staff phone**. It goes through the
+ * real ingest path - ORDER_CREATED, the automation engine, the awareness
+ * message, the send pipeline and its gates - so what the test shows is what
+ * a real order will do.
+ *
+ * The phone must already be on `SMS_RECIPIENT_ALLOWLIST`. That is the whole
+ * safety argument: a test order can only ever be addressed to a number the
+ * send gate would allow anyway, so there is no route by which this command
+ * puts a message in front of a customer.
+ */
+final class TestOrders
+{
+    public const ORDER_PREFIX = 'ord_test_';
+
+    public function __construct(private readonly App $app)
+    {
+    }
+
+    /**
+     * Stores the default template and automation if they are missing.
+     * Idempotent: an administrator's edits to either are never overwritten.
+     */
+    public function installDefaults(int $nowMillis): void
+    {
+        if ($this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID) === null) {
+            $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
+        }
+        if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null) {
+            $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated($nowMillis));
+        }
+    }
+
+    /**
+     * @return array{order:Order,customer:Customer}
+     * @throws \InvalidArgumentException when the number is unreadable or not on the staff allowlist
+     */
+    public function create(string $rawPhone, string $name, int $nowMillis): array
+    {
+        $phone = PhoneNumber::normalize($rawPhone);
+        if ($phone === null || !PhoneNumber::isValid($phone)) {
+            throw new \InvalidArgumentException('not a PH mobile number');
+        }
+        if (!$this->app->gates->allowsRecipient($phone)) {
+            throw new \InvalidArgumentException(
+                'refused: ' . PhoneNumber::mask($phone) . ' is not on SMS_RECIPIENT_ALLOWLIST. '
+                . 'Test orders may only be addressed to listed staff numbers.',
+            );
+        }
+
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 60) {
+            throw new \InvalidArgumentException('name must be 1-60 characters');
+        }
+
+        $this->installDefaults($nowMillis);
+
+        // One customer per number: inbound matching is by number, and two
+        // customer records sharing one would make every reply ambiguous.
+        $customer = $this->app->customers->findByPhone($phone);
+        if ($customer === null) {
+            $customer = new Customer('cus_staff_' . bin2hex(random_bytes(5)), $name, $phone);
+            $this->app->customers->save($customer);
+        }
+
+        $order = new Order(
+            orderId: self::ORDER_PREFIX . bin2hex(random_bytes(4)),
+            customerId: $customer->customerId,
+            lifecycleState: LifecycleState::ORDER_CREATED,
+            riskLevel: RiskLevel::NONE,
+            codAmount: '1.00',
+            currency: 'PHP',
+            addressLine: 'TEST ORDER - do not dispatch',
+            barangay: 'Test',
+            cityMunicipality: 'Test',
+            province: 'Test',
+            createdAtMillis: $nowMillis,
+            items: [['sku' => 'TEST-1', 'name' => 'Test item', 'qty' => 1, 'unitPrice' => '1.00']],
+        );
+
+        // The real path: ORDER_CREATED fires the automation engine, which
+        // renders the awareness SMS and hands it to the send pipeline. The
+        // gates decide whether it is transmitted.
+        $this->app->orderService->recordNewOrder($order, $nowMillis, 'test_' . $order->orderId);
+        $this->app->risk->assess($order, $nowMillis);
+
+        return ['order' => $order, 'customer' => $customer];
+    }
+}

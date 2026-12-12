@@ -1,0 +1,29 @@
+# Apache / LiteSpeed configuration for the document root (Hostinger).
+#
+# 1. Plain HTTP is redirected to HTTPS. The staff cookie is Secure-only and the
+#    Android gateway trusts only a publicly trusted certificate, so nothing in
+#    this application works, or should, over plain HTTP.
+# 2. Every request that is not a real file goes to index.php - the router
+#    decides what exists.
+# 3. Dotfiles are refused outright, in case anything is ever placed here by
+#    mistake. The real .env lives one level up, outside the document root.
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    RewriteRule (^|/)\. - [F,L]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set Strict-Transport-Security "max-age=31536000"
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>

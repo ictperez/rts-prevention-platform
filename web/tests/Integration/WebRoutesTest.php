@@ -57,9 +57,23 @@ final class WebRoutesTest extends TestCase
         ));
     }
 
+    /** A signed-in staff GET: the operator screens are not public. */
     private function get(string $path): array
     {
-        return $this->app->router()->dispatch('GET', $path);
+        return $this->app->router()->dispatch('GET', $path, [], ['HTTP_COOKIE' => $this->staffCookie()]);
+    }
+
+    private ?string $cookie = null;
+
+    private function staffCookie(): string
+    {
+        if ($this->cookie === null) {
+            $this->app->staffAuth->setPassword('ops@example.test', 'correct horse battery');
+            $result = $this->app->staffAuth->signIn('ops@example.test', 'correct horse battery', '192.0.2.1');
+            $this->cookie = \Rts\Application\StaffAuth::COOKIE . '=' . $result['cookie'];
+        }
+
+        return $this->cookie;
     }
 
     #[Test]

@@ -116,4 +116,22 @@ final class SendPipelineTest extends TestCase
 
         self::assertCount(1, $app->messages->recentInbound());
     }
+
+    #[Test]
+    public function with_the_gate_open_to_staff_only_a_customer_message_stays_in_the_outbox(): void
+    {
+        // The live-test configuration. A message addressed to anyone not on
+        // the staff list is recorded and not transmitted, exactly as if the
+        // gate were closed.
+        $app = $this->app(Gates::withSmsSendingOpenToAllowlistForTests(['+639000000901']));
+
+        $customer = new OutboundMessage('msg_c', '+639000000101', 'VELOTIX: test', self::NOW, self::NOW + 3600_000);
+        $staff = new OutboundMessage('msg_s', '+639000000901', 'VELOTIX: test', self::NOW, self::NOW + 3600_000);
+
+        self::assertSame(SendOutcome::BLOCKED_BY_GATE, $app->sms->dispatch($customer, 'ord_1', 'cus_1')->outcome);
+        self::assertTrue($app->sms->dispatch($staff, 'ord_2', 'cus_2')->isAccepted());
+
+        $sent = array_map(static fn ($m) => $m->toE164, $app->transport->sentMessages());
+        self::assertSame(['+639000000901'], $sent);
+    }
 }

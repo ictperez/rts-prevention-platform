@@ -38,25 +38,142 @@ final class Controllers
             "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     ];
 
+    /**
+     * Headers on every staff page. No caching (a shared computer's back
+     * button must not show an order book after sign-out), no framing, no
+     * referrer beyond this site, and a CSP that permits no script at all -
+     * the operator screens have none.
+     */
+    private const STAFF_HEADERS = [
+        'Content-Type' => 'text/html; charset=utf-8',
+        'Cache-Control' => 'no-store, private',
+        'Referrer-Policy' => 'same-origin',
+        'X-Content-Type-Options' => 'nosniff',
+        'X-Frame-Options' => 'DENY',
+        'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+        'Content-Security-Policy' =>
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    ];
+
+    /** @var array{user:\Rts\Domain\Staff\StaffUser,session:\Rts\Domain\Staff\StaffSession}|null */
+    private ?array $signedIn = null;
+
     public function __construct(private readonly App $app)
     {
+    }
+
+    /**
+     * Wraps a staff handler so it runs only for a signed-in staff member.
+     *
+     * The check is here, at the routing table, rather than inside each
+     * handler: an authorization check repeated per screen is one that will be
+     * missing from one of them.
+     */
+    private function staffOnly(callable $handler): callable
+    {
+        return function (array $params, array $body = [], array $server = [], string $rawBody = '') use ($handler): array {
+            $current = $this->app->staffAuth->current($server);
+            if ($current === null) {
+                return ['status' => 302, 'body' => '', 'headers' => ['Location' => '/login'] + self::STAFF_HEADERS];
+            }
+
+            $this->signedIn = $current;
+            Template::share(['staffEmail' => $current['user']->email, 'csrfToken' => $current['session']->csrfToken]);
+            try {
+                $response = $handler($params, $body, $server, $rawBody);
+            } finally {
+                Template::share([]);
+                $this->signedIn = null;
+            }
+
+            $response['headers'] += self::STAFF_HEADERS;
+
+            return $response;
+        };
+    }
+
+    private function signInForm(array $params, array $body = [], array $server = []): array
+    {
+        if ($this->app->staffAuth->current($server) !== null) {
+            return ['status' => 302, 'body' => '', 'headers' => ['Location' => '/'] + self::STAFF_HEADERS];
+        }
+
+        return Response::html(Template::render('login', ['error' => '', 'email' => '']), 200, self::STAFF_HEADERS);
+    }
+
+    private function signInSubmit(array $params, array $body = [], array $server = []): array
+    {
+        $email = is_string($body['email'] ?? null) ? mb_substr($body['email'], 0, 254) : '';
+        $password = is_string($body['password'] ?? null) ? mb_substr($body['password'], 0, 1024) : '';
+
+        if (!StaffAuth::isSameOrigin($server)) {
+            return Response::html(
+                Template::render('login', ['error' => StaffAuth::GENERIC_FAILURE, 'email' => '']),
+                403,
+                self::STAFF_HEADERS,
+            );
+        }
+
+        $result = $this->app->staffAuth->signIn($email, $password, (string) ($server['REMOTE_ADDR'] ?? ''));
+        if (!$result['ok']) {
+            return Response::html(
+                Template::render('login', ['error' => StaffAuth::GENERIC_FAILURE, 'email' => $email]),
+                401,
+                self::STAFF_HEADERS,
+            );
+        }
+
+        return [
+            'status' => 302,
+            'body' => '',
+            'headers' => [
+                'Location' => '/',
+                'Set-Cookie' => $this->app->staffAuth->setCookieHeader($result['cookie']),
+            ] + self::STAFF_HEADERS,
+        ];
+    }
+
+    private function signOut(array $params, array $body = [], array $server = []): array
+    {
+        $session = $this->signedIn['session'] ?? null;
+        $csrf = is_string($body['csrf'] ?? null) ? $body['csrf'] : '';
+        if ($session === null || !StaffAuth::isSameOrigin($server) || !hash_equals($session->csrfToken, $csrf)) {
+            return Response::html('Sign-out refused: the request did not come from this site.', 403);
+        }
+
+        $this->app->staffAuth->signOut($session);
+
+        return [
+            'status' => 302,
+            'body' => '',
+            'headers' => ['Location' => '/login', 'Set-Cookie' => StaffAuth::clearCookieHeader()],
+        ];
     }
 
     public function routes(): Router
     {
         $router = new Router();
 
-        $router->get('/', $this->dashboard(...));
-        $router->get('/orders', $this->orders(...));
-        $router->get('/orders/{orderId}', $this->order(...));
-        $router->get('/customers', $this->customers(...));
-        $router->get('/messages', $this->messages(...));
-        $router->get('/templates', $this->templatesScreen(...));
-        $router->get('/automations', $this->automations(...));
-        $router->get('/interventions', $this->interventions(...));
-        $router->get('/conversations', $this->conversations(...));
-        $router->get('/conversations/{conversationId}', $this->conversation(...));
-        $router->get('/changes', $this->changes(...));
+        // Staff screens. Every one is wrapped: unauthenticated requests are
+        // sent to the sign-in page and never reach the handler. A screen added
+        // here without `$staff(...)` is caught by the route-inventory test.
+        $staff = $this->staffOnly(...);
+        $router->get('/', $staff($this->dashboard(...)));
+        $router->get('/orders', $staff($this->orders(...)));
+        $router->get('/orders/{orderId}', $staff($this->order(...)));
+        $router->get('/customers', $staff($this->customers(...)));
+        $router->get('/messages', $staff($this->messages(...)));
+        $router->get('/templates', $staff($this->templatesScreen(...)));
+        $router->get('/automations', $staff($this->automations(...)));
+        $router->get('/interventions', $staff($this->interventions(...)));
+        $router->get('/conversations', $staff($this->conversations(...)));
+        $router->get('/conversations/{conversationId}', $staff($this->conversation(...)));
+        $router->get('/changes', $staff($this->changes(...)));
+        $router->get('/safety', $staff($this->safety(...)));
+        $router->post('/logout', $staff($this->signOut(...)));
+
+        $router->get('/login', $this->signInForm(...));
+        $router->post('/login', $this->signInSubmit(...));
 
         // The customer-facing form. The **only** two public HTML routes, and
         // the only ones that take a secret in the path.
@@ -69,7 +186,6 @@ final class Controllers
         foreach (\Rts\Application\Gateway\GatewayHttp::paths() as $gatewayPath) {
             $router->any($gatewayPath, $this->gateway($gatewayPath));
         }
-        $router->get('/safety', $this->safety(...));
 
         return $router;
     }
@@ -358,6 +474,7 @@ final class Controllers
         return Response::html(Template::page('safety', 'Safety gates', [
             'gates' => $this->app->gates->toArray(),
             'transport' => $this->app->sms->transportName(),
+            'recipientScope' => $this->app->gates->recipientScopeSummary(),
         ]));
     }
 

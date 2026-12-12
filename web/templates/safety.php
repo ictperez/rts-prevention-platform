@@ -29,6 +29,13 @@
   </table>
 </div>
 <div class="card">
+  <h2>Who an open SMS gate can reach</h2>
+  <p class="state"><?= T::e($recipientScope ?? '') ?></p>
+  <p class="muted">Set by <code>SMS_RECIPIENT_SCOPE</code> and <code>SMS_RECIPIENT_ALLOWLIST</code>.
+     Until the scope is deliberately set to <code>ALL_CUSTOMERS</code>, opening
+     <code>SMS_ALLOW_SEND</code> reaches only the listed staff numbers.</p>
+</div>
+<div class="card">
   <h2>SMS transport</h2>
   <p><?= T::e($transport) ?></p>
   <p class="muted">The production transport is the owner-operated Android gateway. Nothing in this

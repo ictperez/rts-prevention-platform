@@ -40,6 +40,21 @@ final class Router
     }
 
     /**
+     * The routing table, for the test that proves every operator screen
+     * requires sign-in: an inventory is what catches the screen someone adds
+     * next month without the wrapper.
+     *
+     * @return list<array{method:string,pattern:string}>
+     */
+    public function inventory(): array
+    {
+        return array_map(
+            static fn (array $r): array => ['method' => $r['method'], 'pattern' => $r['pattern']],
+            $this->routes,
+        );
+    }
+
+    /**
      * @param array<string,mixed> $body the request body, passed to the handler
      *        as a second argument. Injected rather than read from `$_POST`
      *        inside a controller so the whole customer form - validation,
