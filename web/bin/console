@@ -626,6 +626,19 @@ function staffAdd(App $app, string $email, string $roleName): void
     }
 
     $interactive = function_exists('posix_isatty') && posix_isatty(STDIN);
+    if ($interactive && !function_exists('shell_exec')) {
+        // Shared hosts (Hostinger among them) often disable shell_exec, and without it the
+        // terminal cannot be told to hide the password. PHP then stopped with a fatal error that
+        // the host's CLI settings did not display: the prompt appeared and nothing else happened.
+        fwrite(STDERR, <<<'MSG'
+            This server does not let PHP hide what you type, so the password cannot be read here.
+            Type it into the shell instead - nothing is shown and nothing is kept in the history:
+
+              read -rs -p 'password: ' P; echo; printf '%s\n' "$P" | php bin/console staff:add <email>; unset P
+
+            MSG);
+        exit(1);
+    }
     $read = static function (string $prompt) use ($interactive): string {
         if ($interactive) {
             fwrite(STDERR, $prompt);
