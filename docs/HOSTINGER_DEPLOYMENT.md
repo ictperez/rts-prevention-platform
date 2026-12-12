@@ -250,7 +250,7 @@ answering it (fixed 2026-12-12; before that it was read as a confirmation).
 | Subdomain | Folder inside `public_html`, so the §3.3 shim is in use | — |
 | Main domain | The setup wizard took over `velotix.eu` (previously a redirect to the main site). The owner accepted this for now | See the warning in §3.3 before restoring a redirect |
 | `staff:add` | Printed the prompt and exited. Hostinger disables `shell_exec`, which hid typing; the fatal error was not displayed | `staff:add` now explains and gives a `read -rs … \| php bin/console staff:add` line (f60e927). That line is how the first account was created |
-| Gateway token | Tested with a dummy bearer token: the server **did** pass `Authorization` to PHP here | The `.htaccess` copy and `REDIRECT_HTTP_AUTHORIZATION` fallback were added anyway for hosts that strip it (362edfb) |
+| Gateway token | A dummy bearer token reached PHP (`unknown token`, not `missing bearer token`). Not recorded: whether the server's `.htaccess` had already been patched by hand when that probe ran | The `.htaccess` copy and `REDIRECT_HTTP_AUTHORIZATION` fallback are in the code either way (362edfb) and ship in the next zip |
 | Device "never seen" | Enrolment did not schedule the heartbeat; the phone stayed unseen until the app restarted, and could not learn it was ACTIVE | Force stop + reopen fixed it live. Code fixed in 96ee72a; ships in the next APK |
 | Heartbeat cadence | Every ~15 minutes (WorkManager minimum), not 60 s | Expected; "last seen" can be up to 15 min old |
 | Allowlist | First set to the gateway SIM's own number by mistake | Corrected to the staff test phone before the test order was created |
