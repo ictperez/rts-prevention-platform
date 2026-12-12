@@ -6,10 +6,10 @@
 | --- | --- |
 | **Document version** | 1.2 |
 | **Last updated** | 2026-12-10 |
-| **Open items** | **21** |
-| **Closed items** | **1** (V-BUILD) |
+| **Open items** | **20** |
+| **Closed items** | **2** (V-BUILD, V-LAUNCH) |
 | **Change in 1.1** | Two-stage validation added. Every item now carries a **Carrier scope** and a statement of what a non-SMART (Globe / DITO) run may and may not close |
-| **Change in 1.2** | First device run (RUN-2026-12-10-A): V-LAUNCH first launch passed, reboot outstanding; V5 indicative observation and the Play Protect install block recorded |
+| **Change in 1.2** | First device run (RUN-2026-12-10-A): **V-LAUNCH closed**; V5 indicative observation and the Play Protect install block recorded |
 
 ---
 
@@ -467,7 +467,7 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 > **V-LAUNCH**, which the first launch immediately failed - and nothing about
 > Android runtime behaviour, any carrier, or any other register item.
 
-## V-LAUNCH - The app starts on a real device *(new)*
+## V-LAUNCH - The app starts on a real device *(CLOSED)*
 
 | Field | Value |
 | --- | --- |
@@ -482,7 +482,7 @@ Generating traffic to discover a fair-use threshold is exactly the behaviour
 | **Pass criteria** | No `FATAL EXCEPTION`; the diagnostic screen renders; the app survives a reboot |
 | **Failure criteria** | Any crash during process start. **Fix the cause - never by weakening a security control that happens to sit in the startup path** |
 | **Owner** | Engineering |
-| **Status** | **NEEDS VERIFICATION - first launch PASSED in RUN-2026-12-10-A** (vivo V2246, Android 15, build `d38d28d`): the diagnostic screen rendered and the app stayed open, including after SMS and notification permissions were granted. **Still required to close:** the reboot test (checklist C3) and filed evidence (logcat from process start, screenshot). Earlier history: **two failures, both fixed.** (1) `Invalid pin digest` / `bad base-64` while parsing `network_security_config.xml`, before `GatewayApplication` was constructed - placeholder certificate pins, fixed without weakening TLS (report §2.10). (2) `IllegalStateException: Cannot access database on the main thread` in `DiagnosticActivity.onResume`, with the same defect in `GatewayForegroundService` - both moved off the main thread (report §2.11). **Each fix so far has revealed the next failure one step further into startup, which is the expected shape of a first device bring-up** |
+| **Status** | **CLOSED 2026-12-12 - RUN-2026-12-10-A** (vivo V2246, Android 15, build `d38d28d`). The diagnostic screen rendered and the app stayed open, including after SMS and notification permissions were granted, and again after a device reboot (owner's report). The crash buffer captured before and after the reboot holds only vendor start-up lines and no entry from the app; a screenshot of the diagnostic screen was supplied. Evidence gap, stated rather than hidden: no full logcat from process start was captured, so the closure rests on the crash buffer. Earlier history: **two failures, both fixed.** (1) `Invalid pin digest` / `bad base-64` while parsing `network_security_config.xml`, before `GatewayApplication` was constructed - placeholder certificate pins, fixed without weakening TLS (report §2.10). (2) `IllegalStateException: Cannot access database on the main thread` in `DiagnosticActivity.onResume`, with the same defect in `GatewayForegroundService` - both moved off the main thread (report §2.11). **Each fix so far has revealed the next failure one step further into startup, which is the expected shape of a first device bring-up** |
 
 ## V-CONTRACT — `SEND_INDETERMINATE` acceptance *(new)*
 
@@ -549,7 +549,7 @@ carrier.
 - **Blocking everything else: V-BUILD.** Until the APK exists, no device test
   can run on any carrier.
 
-**Total: 22 items - 21 open, 1 closed (V-BUILD).**
+**Total: 22 items - 20 open, 2 closed (V-BUILD, V-LAUNCH).**
 
 V-LAUNCH was added when the first APK crashed on launch: an APK that installs
 but cannot start is not a working gateway, and nothing downstream of it can be

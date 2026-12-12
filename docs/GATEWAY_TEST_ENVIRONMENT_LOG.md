@@ -136,7 +136,7 @@ entry; blank is not.
 
 | Run ID | Stage | Carrier | Device | Android | Date | Tests | Items closed | Items indicative |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [RUN-2026-12-10-A](#run-2026-12-10-a) | Stage 1 scope (SMART SIM present, no SMS sent) | SMART | vivo V2246 | 15 (API 35) | 2026-12-10 | Install, C2 first launch, SMS permission grant | none (V-LAUNCH: first launch passed, reboot outstanding) | V5 (install over adb only) |
+| [RUN-2026-12-10-A](#run-2026-12-10-a) | Stage 1 scope (SMART SIM present, no SMS sent) | SMART | vivo V2246 | 15 (API 35) | 2026-12-10 | Install, C2 first launch, SMS permission grant | V-LAUNCH | V5 (install over adb only) |
 
 ---
 
@@ -149,7 +149,7 @@ entry; blank is not.
 | Stage | Stage 1 scope: software only. A SMART SIM was in the phone, but no SMS was sent and the device was never enrolled, so nothing carrier-scoped was exercised |
 | Carrier | SMART, as shown by the app's environment stamp: `SMART (51503) PH` |
 | Plan type | prepaid, per CLAUDE.md D3 (not re-confirmed in this run) |
-| SIM registered under RA 11934 | unknown; also not recorded whether it is registered to the owner or to the business |
+| SIM registered under RA 11934 | yes (owner, 2026-12-12); whether to the owner or to the business not recorded |
 | Gateway SIM (last 4 only) | not recorded. **Owner confirmed 2026-12-12: this SIM is the business's dedicated number and the intended gateway SIM for both testing and live.** Stage-2 (SMART) items can therefore be run on it, subject to the rules in `SMART_VERIFICATION_CHECKLIST.md` |
 | Device make & model | vivo V2246 (app stamp) |
 | Android version | Android 15 (API 35) (app stamp) |
@@ -167,14 +167,14 @@ entry; blank is not.
 | Test date(s) | 2026-12-10 (install, first launch); 2026-12-12 (screenshot) |
 | Tester | owner |
 | Checklist used | ANDROID_GATEWAY_DEVICE_CHECKLIST.md v1.1, C2 only |
-| Tests attempted | Install by tapping the APK in the file manager; install over adb; C2 first launch; granting SMS and notification permissions |
+| Tests attempted | Install by tapping the APK in the file manager; install over adb; C2 first launch; granting SMS and notification permissions; C3 launch after reboot |
 | Evidence location | Owner's verbal report (2026-12-10); one screenshot of the diagnostic screen's lower half, shared in the working session 2026-12-12 (no phone number visible). **No logcat filed** |
 
 **Items closed by this run:**
 
 | Item | Result | Carrier scope allowed this closure? |
 | --- | --- | --- |
-| none | V-LAUNCH first-launch half **passed** (see below), but the item also requires the reboot test (C3) and filed logcat/screenshot evidence, so it stays open | yes, carrier-independent |
+| V-LAUNCH | **Closed.** First launch passed; app stayed open after a reboot (owner's report, 2026-12-12); crash buffer before and after the reboot has no entry from the app; screenshot supplied. No full logcat from process start | yes, carrier-independent |
 
 **Observations recorded as INDICATIVE ONLY:**
 
@@ -192,7 +192,8 @@ entry; blank is not.
 **Notes:**
 
 - The August APK crashed during process start (validation report §2.10, §2.11). This build, which contains both fixes, reached the diagnostic screen and stayed open. That is the first time the gateway has run on real hardware.
-- Outstanding to close V-LAUNCH: reboot test (C3), plus logcat from process start and a screenshot of the diagnostic screen.
+- V-LAUNCH closed on 2026-12-12 after the reboot test and crash-buffer capture.
+- Owner, 2026-12-12: the vivo V2246 is the gateway phone for testing **and** live until it is replaced; the SIM is already registered.
 
 ---
 
@@ -204,7 +205,7 @@ a conclusion is resting on a single handset or a single network.
 | Environment dimension | Covered by | Gaps |
 | --- | --- | --- |
 | Carriers tested | RUN-2026-12-10-A (SMART SIM present, no SMS traffic) | Any SMS traffic on any carrier; Globe and DITO |
-| Handsets tested | RUN-2026-12-10-A (vivo V2246) | Whether the V2246 is the **production** handset is not recorded |
+| Handsets tested | RUN-2026-12-10-A (vivo V2246, **the production handset** for now, per owner) | The replacement handset, when chosen |
 | Android versions tested | RUN-2026-12-10-A (Android 15, API 35) | V5 via the field install path; H-18 (survival across an OS update) |
 | SIM configurations tested | RUN-2026-12-10-A (dual-modem handset, SIM ready; slot not recorded) | Dual-SIM behaviour is deferred (V13) |
 

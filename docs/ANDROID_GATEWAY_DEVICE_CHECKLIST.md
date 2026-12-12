@@ -156,9 +156,9 @@ stage 1.** What stays open is what SMART does with the traffic.
 | **Action** | Reboot the device. Do **not** open the app. Wait 2 minutes, then open it |
 | **Expected** | No crash; the app reports the same state it held before the reboot |
 | **Evidence** | Logcat around boot; diagnostic screenshot |
-| **Environment** | Carrier: ____  ·  Device: ____  ·  Android: ____  ·  SIM config: ____  ·  Date: ____  ·  Run ID: ____ |
-| **Actual** | |
-| **Pass / Fail** | |
+| **Environment** | Carrier: SMART (51503) PH  ·  Device: vivo V2246  ·  Android: 15 (API 35)  ·  SIM config: 2 modem(s) - SIM ready  ·  Date: 2026-12-12  ·  Run ID: RUN-2026-12-10-A |
+| **Actual** | App stayed open after the reboot (owner's report). Crash buffer holds no entry from the app |
+| **Pass / Fail** | **Pass** |
 
 ## D. Restricted settings *(Android 15+ — closes V5)*
 
