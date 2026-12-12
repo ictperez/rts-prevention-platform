@@ -245,7 +245,7 @@ answering it (fixed 2026-12-12; before that it was read as a confirmation).
 | Item | Finding | Resolution |
 | --- | --- | --- |
 | Plan | Unlimited; SSH works on port 65002 | — |
-| Server | Hostname `sg-nme-web502` suggests a Singapore data centre. **Unconfirmed**; data residency (D2) stays open until it is checked in hPanel | Record in CLAUDE.md §22 |
+| Server | Singapore data centre (hostname `sg-nme-web502`; confirmed by the owner in hPanel) | Recorded in CLAUDE.md D2; cross-border question for the §13 review |
 | PHP | CLI 8.3; `pdo_sqlite`, `mbstring`, `openssl` present; `doctor` all PASS after the staff account existed | — |
 | Subdomain | Folder inside `public_html`, so the §3.3 shim is in use | — |
 | Main domain | The setup wizard took over `velotix.eu` (previously a redirect to the main site). The owner accepted this for now | See the warning in §3.3 before restoring a redirect |

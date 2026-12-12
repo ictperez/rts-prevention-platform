@@ -1547,7 +1547,7 @@ is worse than none.
 | # | Decision | Status | Blocks |
 | --- | --- | --- | --- |
 | D1 | Technology stack (runtime, framework, test tooling) | **RESOLVED — PHP 8.3+ with no framework, PDO, SQLite, PHPUnit** for the RTS web application (`docs/RTS_WEB_APPLICATION_PLAN.md` §8). MySQL in production is **deferred**: the schema uses SQLite-only syntax (`TEXT PRIMARY KEY`, `ON CONFLICT … DO UPDATE`), so the application refuses a `mysql:` `DATABASE_URL` at startup until it is ported and tested (`docs/HOSTINGER_DEPLOYMENT.md` §1). The gateway cloud bootstrap stays Kotlin/JVM as the executable contract (ADR-001) | — |
-| D2 | Hosting/deployment target and data residency | **Hostinger shared hosting, subdomain `rts.velotix.eu`** — confirmed by the owner 2026-12-12; SQLite file outside the document root. Provisioned and live 2026-12-12 (`docs/HOSTINGER_DEPLOYMENT.md`). Data residency for §13 is still **OPEN**: the server's hostname (`sg-…`) suggests Singapore, which is **unconfirmed** — check the data-centre location in hPanel and record it | §13 cross-border question |
+| D2 | Hosting/deployment target and data residency | **Hostinger shared hosting, subdomain `rts.velotix.eu`** — confirmed by the owner 2026-12-12; SQLite file outside the document root. Provisioned and live 2026-12-12 (`docs/HOSTINGER_DEPLOYMENT.md`). Data residency: **Singapore**, confirmed by the owner in hPanel 2026-12-12. Customer data is therefore stored outside the Philippines; whether and how the Data Privacy Act's cross-border rules apply is for the §13 legal review (§13.3.11) | §13 cross-border question |
 | ~~D3~~ | ~~SMS provider(s) and channel type~~ | **RESOLVED — owner-operated Android gateway on a SMART prepaid SIM** | Closed |
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
 | D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway backend**: the PHP web application itself at `https://rts.velotix.eu` (Hostinger, D2), superseding the Cloud Run recommendation in ADR-001 §2. The device trusts the system CA store only, so the publicly trusted certificate Hostinger issues is mandatory | §17 |
@@ -1561,10 +1561,10 @@ is worse than none.
 
 | # | Item | Status |
 | --- | --- | --- |
-| U1 | Pancake API: endpoints, auth, rate limits, pagination | **UNKNOWN — official docs required** |
+| U1 | Pancake API: endpoints, auth, rate limits, pagination | **DOCUMENTED, not verified** (2026-12-12): POS Open API at `pos.pancake.vn/developers/api/en`, base `pos.pages.fm/api/v1`, `api_key` query parameter, reads < 30/s. See `docs/PANCAKE_POS_API_NOTES.md`. Unverified against the owner's shop |
 | U2 | Pancake: which order/customer fields are writable | **UNKNOWN** |
-| U3 | Pancake: webhook support and signature scheme | **UNKNOWN** |
-| U4 | Pancake: order status vocabulary → §5 mapping | **UNKNOWN** |
+| U3 | Pancake: webhook support and signature scheme | **DOCUMENTED** (2026-12-12): order webhooks exist; **no signature scheme**, only owner-configured custom headers; two retries over about 40 minutes, then dropped. Polling stays mandatory as the backstop |
+| U4 | Pancake: order status vocabulary → §5 mapping | **Vocabulary DOCUMENTED** (17 numeric codes); mapping **PROPOSED, not approved** (`docs/PANCAKE_POS_API_NOTES.md`). Partial return (15) and deleted (7) need owner decisions |
 | U5 | J&T API access, auth, and available endpoints | **UNKNOWN — official docs required** |
 | U6 | J&T status codes and RTS reason codes | **UNKNOWN** |
 | U7 | J&T delivery-attempt granularity and event latency | **UNKNOWN** |
@@ -1575,7 +1575,7 @@ is worse than none.
 | U12 | Baseline RTS rate and current order volume | **UNKNOWN — needed to size everything and to prove impact** |
 | ~~U13~~ | ~~Whether inbound SMS can be received on a PH number~~ | **RESOLVED — a physical SIM sends and receives on the same number** |
 | U16 | Android/carrier behaviour behind the gateway: delivery reports, outgoing-SMS guard, restricted permissions, Doze, balance readability | **NEEDS VERIFICATION — see `docs/SMS_GATEWAY_ARCHITECTURE.md` §15.** Validation runs in two stages: stage 1 on any PH SIM (Globe/DITO acceptable) closes the Android- and device-scoped items; stage 2 on the SMART SIM is required for the carrier-scoped ones. **A non-SMART result never closes a SMART item** |
-| U17 | SMART's fair-use / anti-spam thresholds for a prepaid SIM | **UNKNOWN — ask SMART in writing; do not probe empirically.** No device test on any carrier can answer this |
+| U17 | SMART's fair-use / anti-spam thresholds for a prepaid SIM | **UNKNOWN — ask SMART in writing; do not probe empirically.** No device test on any carrier can answer this. 2026-12-12: a web search summary the owner found says SMART publishes **no** fixed daily cap and applies a fair-use policy against "commercial blasting" plus automated filters that can flag repeated messages or **links** sent to many unfamiliar numbers. Secondary sources only; this does not close U17. A tip in the same summary about splitting sends across two SIMs to stay under limits is **evasion and forbidden** (§12.4) |
 | U14 | Whether inbound replies to the SIM are billed to the customer | **UNKNOWN — ask SMART. A customer who pays to reply will reply less** |
 | U15 | Awareness SMS segment count and cost at the required content level | **MEASURED for the current `ORDER_CONFIRMATION` template: 2 segments, GSM-7, ~272-295 septets** (`docs/RTS_WEB_APPLICATION_PLAN.md` §8c). Confirms 10 content elements do not fit one segment. Per-message cost on the SMART SIM remains **UNKNOWN** (U17, U4) |
 
