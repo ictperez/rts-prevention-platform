@@ -153,8 +153,8 @@ entry; blank is not.
 | Gateway SIM (last 4 only) | not recorded |
 | Device make & model | vivo V2246 (app stamp) |
 | Android version | Android 15 (API 35) (app stamp) |
-| Build number | not recorded |
-| Security patch level | not recorded |
+| Build number | AP3A.240905.015.A2_MOD1 (app stamp, screenshot 2026-12-12) |
+| Security patch level | 2026-03-01 (app stamp) |
 | OEM skin / launcher | vivo (version not recorded) |
 | SIM configuration | `2 modem(s) - SIM ready` (app stamp): dual-SIM capable handset; slot and second-SIM presence not recorded |
 | Other SIM present | unknown |
@@ -164,11 +164,11 @@ entry; blank is not.
 | Reported carrier matches the SIM inserted | not cross-checked against a heartbeat; on-screen stamp only |
 | `SMS_ALLOW_SEND` state | closed. No cloud exists to enqueue anything |
 | Staff test handsets | none used |
-| Test date(s) | 2026-12-10 |
+| Test date(s) | 2026-12-10 (install, first launch); 2026-12-12 (screenshot) |
 | Tester | owner |
 | Checklist used | ANDROID_GATEWAY_DEVICE_CHECKLIST.md v1.1, C2 only |
 | Tests attempted | Install by tapping the APK in the file manager; install over adb; C2 first launch; granting SMS and notification permissions |
-| Evidence location | Owner's verbal report in the working session. **No logcat or screenshot was filed** |
+| Evidence location | Owner's verbal report (2026-12-10); one screenshot of the diagnostic screen's lower half, shared in the working session 2026-12-12 (no phone number visible). **No logcat filed** |
 
 **Items closed by this run:**
 
@@ -186,7 +186,8 @@ entry; blank is not.
 
 1. **Google Play Protect blocked the file-manager install** with "App blocked to protect your device". This happened before any permission prompt. The likely cause is a sideloaded app declaring SMS permissions, but that is inferred, not confirmed. The install succeeded over adb instead. This bears on V5 and V6: tapping the APK on the phone may simply not be an available install method for this app.
 2. **Expected red banner, got green.** The checklist expects the first launch to report NOT operating "(unenrolled, permissions missing)". With permissions granted and a SIM ready, `HealthEvaluator` reports `GATEWAY OPERATING` even though the device is **not enrolled**, because enrolment is not one of its checks. The label overstates the device's readiness. Recorded as a defect candidate; not fixed in this run.
-3. **Android version differs from the August install record.** `ANDROID_GATEWAY_BUILD_PREREQUISITES.md` records the August install on "an Android 13 handset". This run is Android 15. Either the handset was updated since, or it is a different handset. Not yet confirmed.
+3. **The device captured personal SMS before it was enrolled.** The screenshot shows six inbound SMS logged at 2026-12-12T10:56Z (bodies 132-175 characters, senders masked). `InboundCapture` spools every inbound SMS, sender and body in full, into `inbound_spool` whether or not the device is enrolled, and rows leave the spool only when the cloud acknowledges them. There is no retention limit. So everything this SIM receives from install onward would be uploaded at first enrolment. That is data the platform has no use for (CLAUDE.md §13.3 item 4, data minimisation). Recorded as a defect candidate; not fixed in this run. Software observation for V8: inbound receipt works on this handset.
+4. **Android version differs from the August install record.** `ANDROID_GATEWAY_BUILD_PREREQUISITES.md` records the August install on "an Android 13 handset". This run is Android 15. Either the handset was updated since, or it is a different handset. Not yet confirmed.
 
 **Notes:**
 
