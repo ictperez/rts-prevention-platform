@@ -643,9 +643,10 @@ What changed:
   kinds shown before (order source, UTM, ads, ids) are gone. `install` clears them once; a store
   linked to an account name stays linked, a store linked to a page id moves to that page's name,
   and **every other link has to be made again** on Stores, now as one row per page.
-- **Velotix look.** Ink and teal from velotix.de, its Outfit font and its logo. The font and logo
-  are files in `public/assets/`, served by this site; the screens still load nothing from
-  anywhere else and still run no script.
+- **Velotix look.** Ink and teal from velotix.de, its Outfit font and its white logo (owner's
+  choice, on the dark sidebar, phone top bar and sign-in page). The font and logo are files in
+  `public/assets/`, served by this site; the screens still load nothing from anywhere else and
+  still run no script.
 - **Full screen.** No fixed page width: the screens use the whole window on a wide monitor,
   tabs wrap instead of hiding off the edge, wide tables scroll inside their card on a tablet and
   turn into cards on a phone. Checked at 1920, 1366, 1024, 820 and 390 pixels wide.

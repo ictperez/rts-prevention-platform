@@ -126,7 +126,7 @@ final class WebRoutesTest extends TestCase
         self::assertStringNotContainsString('<script', $response['body']);
         self::assertStringNotContainsString('https://', $response['body']);
         self::assertStringContainsString('/assets/outfit-latin.woff2', $response['body']);
-        foreach (['outfit-latin.woff2', 'velotix-logo-ink.png', 'velotix-logo-white.png', 'OFL-Outfit.txt'] as $asset) {
+        foreach (['outfit-latin.woff2', 'velotix-logo-white.png', 'OFL-Outfit.txt'] as $asset) {
             self::assertFileExists(__DIR__ . '/../../public/assets/' . $asset);
         }
     }

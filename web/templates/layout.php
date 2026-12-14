@@ -75,19 +75,20 @@ foreach ($counts as $n) {
   svg.i { width: 18px; height: 18px; flex: 0 0 18px; stroke: currentColor; fill: none; stroke-width: 1.8;
           stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 
-  /* ---- shell: white top bar on phones and tablets, dark sidebar from 1024px ---- */
-  .topbar { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid var(--line);
+  /* ---- shell: dark top bar on phones and tablets, dark sidebar from 1024px; both carry the white logo ---- */
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--ink); border-bottom: 1px solid var(--ink-2);
             display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 62px; }
   .topbar .logo { text-decoration: none; }
   .topbar .logo img { height: 18px; width: auto; display: block; }
   .topbar .logo span, .brandmark span { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .13em;
-                       text-transform: uppercase; color: var(--teal); margin-top: 4px; }
-  .menu-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--ink); cursor: pointer;
-              border: 1.5px solid var(--line); border-radius: var(--radius-sm); padding: 8px 14px; font-weight: 600;
+                       text-transform: uppercase; color: var(--teal-hover); margin-top: 4px; }
+  .menu-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: #fff; cursor: pointer;
+              border: 1.5px solid var(--ink-3); border-radius: var(--radius-sm); padding: 8px 14px; font-weight: 600;
               font-size: 15px; user-select: none; min-height: 44px; }
-  .menu-btn:hover { border-color: var(--teal); color: var(--teal); }
+  .menu-btn:hover { border-color: var(--teal-hover); color: #fff; }
   #nav-toggle { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  #nav-toggle:focus-visible + .topbar .menu-btn { outline: 2px solid var(--teal); outline-offset: 2px; }
+  #nav-toggle:focus-visible + .topbar .menu-btn { outline: 2px solid var(--teal-hover); outline-offset: 2px; }
+  #nav-toggle:checked + .topbar { border-bottom-color: var(--ink-3); }
   .sidebar { display: none; background: var(--ink); color: var(--line-2); padding: 6px 12px 22px; }
   #nav-toggle:checked ~ .sidebar { display: block; }
   .sidebar .brandmark { display: none; }
@@ -303,7 +304,7 @@ foreach ($counts as $n) {
 <a class="skip" href="#main">Skip to content</a>
 <input type="checkbox" id="nav-toggle" aria-label="Show the menu">
 <header class="topbar">
-  <a class="logo" href="/" aria-label="Velotix Order Care: dashboard"><img src="/assets/velotix-logo-ink.png" alt="Velotix" width="138" height="18"><span>Order care</span></a>
+  <a class="logo" href="/" aria-label="Velotix Order Care: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="138" height="18"><span>Order care</span></a>
   <label class="menu-btn" for="nav-toggle"><?= T::icon('menu') ?> Menu<?php if ($waiting > 0): ?> <span class="count" title="Waiting for someone"><?= $waiting ?></span><?php endif; ?></label>
 </header>
 <nav class="sidebar" aria-label="Main">

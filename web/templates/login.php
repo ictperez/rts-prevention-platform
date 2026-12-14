@@ -11,13 +11,13 @@
   @font-face { font-family: "Outfit"; font-style: normal; font-weight: 300 800; font-display: swap;
                src: url("/assets/outfit-latin.woff2") format("woff2"); }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #F8FAFC; color: #0F172A;
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0F172A; color: #0F172A;
          font: 15px/1.55 "Outfit", -apple-system, "Segoe UI", Roboto, sans-serif; padding: 20px; }
   .wrap { width: 100%; max-width: 400px; }
   .brand { text-align: center; margin-bottom: 22px; }
   .brand img { height: 22px; width: auto; }
-  .brand span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: #00826F; margin-top: 8px; }
-  form { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .brand span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: #00A88E; margin-top: 8px; }
+  form { background: #fff; border: 1px solid #1E293B; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
   h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
   p.sub { color: #475569; margin: 0 0 18px; font-size: 14.5px; }
   label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; color: #334155; }
@@ -28,12 +28,12 @@
   button:hover, button:focus-visible { background: #00826F; }
   button:focus-visible { outline: 2px solid #00826F; outline-offset: 2px; }
   .error { background: #FEE2E2; color: #991B1B; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 4px; }
-  .foot { text-align: center; color: #64748B; font-size: 13px; margin-top: 16px; }
+  .foot { text-align: center; color: #94A3B8; font-size: 13px; margin-top: 16px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="/assets/velotix-logo-ink.png" alt="Velotix" width="169" height="22"><span>Order care</span></div>
+  <div class="brand"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="169" height="22"><span>Order care</span></div>
   <form method="post" action="/login">
     <h1>Sign in</h1>
     <p class="sub">For Velotix staff. Use the email and password your admin gave you.</p>
