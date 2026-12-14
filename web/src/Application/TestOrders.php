@@ -59,9 +59,10 @@ final class TestOrders
             $stored = $this->app->templates->find($template->templateId);
             if ($stored === null) {
                 $this->app->templates->save($template);
-            } elseif ($stored->body === \Rts\Domain\Template\StatusUpdateTemplates::CANCELLED_BODY_WITH_WEBSITE) {
-                // The unedited first cancelled text named a website. Reword it
-                // as a new version, with its variables, so it renders.
+            } elseif ((\Rts\Domain\Template\StatusUpdateTemplates::SUPERSEDED[$stored->body] ?? null) === $template->templateId) {
+                // An unedited earlier default (the shipped text before "wait
+                // for J&T", the cancelled text that named a website). Reword
+                // it as a new version, with the current variables.
                 $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
                     $stored->templateId, $stored->category, $template->name, $template->description,
                     $stored->language, $template->body, $template->variables, $stored->messageClass,
@@ -71,8 +72,20 @@ final class TestOrders
             }
         }
         foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {
-            if ($this->app->automations->find($automation->automationId) === null) {
+            $stored = $this->app->automations->find($automation->automationId);
+            if ($stored === null) {
                 $this->app->automations->save($automation);
+            } elseif ($stored->updatedBy === 'system' && $stored->enabled && !$automation->enabled) {
+                // A default the owner has since turned off (Confirmed and
+                // Delivered texts, 2026-12-14), still as installed: turn it
+                // off here too. One an administrator changed is left alone.
+                $this->app->automations->save(new \Rts\Domain\Automation\Automation(
+                    $stored->automationId, $stored->name, $stored->description, false, $stored->trigger,
+                    $stored->conditions, $stored->actions, $stored->delay, $stored->priority,
+                    $stored->maxRetries, $stored->retryBackoff, $stored->rateLimit,
+                    $stored->idempotencyKeyTemplate, $stored->version + 1, $stored->createdAtMillis,
+                    $nowMillis, 'system',
+                ));
             }
         }
     }

@@ -101,6 +101,20 @@ final class StatusUpdateTemplatesTest extends TestCase
     }
 
     #[Test]
+    public function install_rewords_the_shipped_text_from_before_the_j_and_t_line(): void
+    {
+        $db = \Rts\Infrastructure\Persistence\Database::inMemory();
+        $db->migrate();
+        $app = new \Rts\Application\App($db, \Rts\Application\Gates::allClosed(), new \Rts\Infrastructure\Sms\FakeSmsTransport(0));
+        $old = array_search(StatusUpdateTemplates::COURIER_RECEIVED, StatusUpdateTemplates::SUPERSEDED, true);
+        $app->templates->save(StatusUpdateTemplates::courierReceived(0)->withBody($old, 'system', 0));
+
+        (new \Rts\Application\TestOrders($app))->installDefaults(1000);
+
+        self::assertSame(StatusUpdateTemplates::COURIER_RECEIVED_BODY, $app->templates->find(StatusUpdateTemplates::COURIER_RECEIVED)->body);
+    }
+
+    #[Test]
     public function the_shipped_text_is_not_sent_without_a_tracking_number(): void
     {
         $values = self::VALUES;

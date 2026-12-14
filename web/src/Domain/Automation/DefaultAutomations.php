@@ -45,11 +45,15 @@ final class DefaultAutomations
     public static function statusUpdates(int $nowMillis): array
     {
         return [
-            self::statusUpdate(self::STATUS_ON_CONFIRMED, 'Status text: order confirmed', AutomationTrigger::ORDER_CONFIRMED, TemplateCategory::ORDER_PROCESSING, $nowMillis),
-            self::statusUpdate(self::STATUS_ON_PROCESSING, 'Status text: order being prepared', AutomationTrigger::ORDER_PROCESSING, TemplateCategory::ORDER_PROCESSING, $nowMillis),
+            // The owner's list (2026-12-14): New -> received (the awareness
+            // automation), Pending Shipment -> packed, Shipped -> shipped with
+            // the J&T number, then J&T's own texts take over. Confirmed and
+            // Delivered are kept but off; an administrator can turn them on.
+            self::statusUpdate(self::STATUS_ON_CONFIRMED, 'Status text: order confirmed', AutomationTrigger::ORDER_CONFIRMED, TemplateCategory::ORDER_PROCESSING, $nowMillis, [], false),
+            self::statusUpdate(self::STATUS_ON_PROCESSING, 'Status text: order being prepared', AutomationTrigger::ORDER_PROCESSING, TemplateCategory::ORDER_PROCESSING, $nowMillis, [], false),
             self::statusUpdate(self::STATUS_ON_PACKED, 'Status text: order packed', AutomationTrigger::ORDER_PACKED, TemplateCategory::ORDER_PACKED, $nowMillis),
             self::statusUpdate(self::STATUS_ON_COURIER_HANDOVER, 'Status text: shipped', AutomationTrigger::COURIER_HANDOVER, TemplateCategory::COURIER_RECEIVED, $nowMillis),
-            self::statusUpdate(self::STATUS_ON_DELIVERED, 'Status text: delivered', AutomationTrigger::DELIVERED, TemplateCategory::DELIVERED, $nowMillis),
+            self::statusUpdate(self::STATUS_ON_DELIVERED, 'Status text: delivered', AutomationTrigger::DELIVERED, TemplateCategory::DELIVERED, $nowMillis, [], false),
             // The closing text. Not to a customer who said they never placed
             // the order: "order again any time" is the wrong thing to say to
             // someone whose number was used without their knowledge.
@@ -66,12 +70,13 @@ final class DefaultAutomations
         TemplateCategory $category,
         int $nowMillis,
         array $extraConditions = [],
+        bool $enabled = true,
     ): Automation {
         return new Automation(
             automationId: $id,
             name: $name,
             description: sprintf('Sends %s at %s, for orders whose awareness text was issued. %s.', $category->value, $trigger->value, $category->rtsPurpose()),
-            enabled: true,
+            enabled: $enabled,
             trigger: $trigger,
             conditions: [
                 new Condition('customer.suppressed', ConditionOperator::EQ, false),

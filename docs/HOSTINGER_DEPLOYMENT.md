@@ -443,6 +443,15 @@ of "is confirmed" (owner's wording, 2026-12-14): the order is only received at t
 "confirmed" has its own text later. `install` rewords an unedited copy of the old first text as
 version 2; a first text an administrator edited is left alone.
 
+**Revised by the owner later the same day:** *"the status of orders should be from pancake POS.
+New Order (From Landing) - Order Received text. Pending Shipment - Packed text. Shipped - Shipped
+to courier text together with J&T tracking number. Wait for J&T message for the next update."*
+So only three status texts are on: New → "we received your order", Pending Shipment (and
+Packaging) → packed, Shipped → shipped, now ending *"Hintayin lang po ang text ng J&T para sa
+susunod na update."* The Confirmed and Delivered texts in the table above are **off** (kept, so an
+administrator can turn them on); `install` turns them off on a server that had them on, unless
+someone changed them. Cancelled (§9.9) stays.
+
 Rules built in:
 
 - **Only after the awareness text.** An order gets status texts only if its awareness text was

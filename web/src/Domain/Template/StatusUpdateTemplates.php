@@ -44,6 +44,30 @@ final class StatusUpdateTemplates
     public const CANCELLED = 'tpl_order_cancelled_fil_ph';
 
     /**
+     * The shipped text. The owner (2026-12-14): after Shipped the next update
+     * comes from J&T's own text, not from this platform - so it says so.
+     */
+    public const COURIER_RECEIVED_BODY = '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+        . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
+        . 'at sagutin ang tawag ng rider. Hintayin lang po ang text ng J&T para sa susunod na update. Salamat po!';
+
+    /**
+     * Earlier default wordings, each with the template that replaced it.
+     * `install` rewords a stored template only when its body is exactly one of
+     * these - an unedited default. An administrator's edit is never touched.
+     *
+     * @var array<string,string> old body => template id
+     */
+    public const SUPERSEDED = [
+        // Shipped, before "wait for J&T's text" (2026-12-14).
+        '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+            . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
+            . 'at sagutin ang tawag ng rider. Salamat po!' => self::COURIER_RECEIVED,
+        // Cancelled, when it named a website (release cd360e7).
+        self::CANCELLED_BODY_WITH_WEBSITE => self::CANCELLED,
+    ];
+
+    /**
      * The first cancelled wording (release cd360e7, 2026-12-14), which named
      * the shop website. Replaced the same day: no links in texts. Kept only so
      * `install` can recognise an unedited copy and reword it.
@@ -100,9 +124,7 @@ final class StatusUpdateTemplates
             'Shipped with J&T',
             'Sent when Pancake marks the order shipped. Not sent without a tracking number: '
                 . 'a shipped text the customer cannot check is the "unknown parcel" it exists to prevent.',
-            '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
-                . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
-                . 'at sagutin ang tawag ng rider. Salamat po!',
+            self::COURIER_RECEIVED_BODY,
             [
                 TemplateVariable::required('tracking_number', 'The courier waybill number'),
                 TemplateVariable::required('total_payable', 'Cash due at the door, with currency'),

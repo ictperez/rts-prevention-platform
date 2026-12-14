@@ -265,7 +265,7 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
-    public function a_new_order_gets_one_text_per_status_move_to_the_staff_phone(): void
+    public function a_new_order_gets_the_owners_three_texts_and_then_j_and_t_takes_over(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
         $this->sync->start(self::START);
@@ -279,18 +279,20 @@ final class PancakeSyncTest extends TestCase
         $this->moveTo(3001, '09000000901', $inserted, 2, self::NOW + 300_000, ['partner' => ['extend_code' => 'JT900001']]);
         $this->moveTo(3001, '09000000901', $inserted, 3, self::NOW + 360_000);       // Received
 
+        // New -> received, Pending Shipment -> packed, Shipped -> shipped.
+        // Confirmed, printing and Received send nothing (owner, 2026-12-14).
         self::assertSame([
             'COURIER_RECEIVED' => 'SENT',
-            'DELIVERED' => 'SENT',
             'ORDER_CONFIRMATION' => 'SENT',
             'ORDER_PACKED' => 'SENT',
-            'ORDER_PROCESSING' => 'SENT',
         ], $this->outboxByCategory('ord_pk_3001'));
 
         $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3001'), 'body', 'message_id');
         self::assertStringContainsString('JT900001', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
+        self::assertStringContainsString('Hintayin lang po ang text ng J&T', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
         self::assertStringContainsString('order 3001', $bodies['msg_ORDER_CONFIRMATION_ord_pk_3001'], 'the customer sees the Pancake number');
-        self::assertCount(5, $this->transport->sentMessages(), 'five texts for five steps, no repeats');
+        self::assertCount(3, $this->transport->sentMessages(), 'three texts, no repeats');
+        self::assertSame(LifecycleState::DELIVERED, $this->app->orders->find('ord_pk_3001')->lifecycleState, 'the status still follows Pancake');
     }
 
     #[Test]
@@ -300,9 +302,9 @@ final class PancakeSyncTest extends TestCase
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         $this->moveTo(3002, '09000000101', $inserted, 0, self::NOW);
-        $this->moveTo(3002, '09000000101', $inserted, 1, self::NOW + 60_000);
+        $this->moveTo(3002, '09000000101', $inserted, 9, self::NOW + 60_000);
 
-        self::assertSame(['ORDER_CONFIRMATION' => 'QUEUED', 'ORDER_PROCESSING' => 'QUEUED'], $this->outboxByCategory('ord_pk_3002'));
+        self::assertSame(['ORDER_CONFIRMATION' => 'QUEUED', 'ORDER_PACKED' => 'QUEUED'], $this->outboxByCategory('ord_pk_3002'));
         self::assertCount(0, $this->transport->sentMessages());
     }
 
@@ -342,7 +344,7 @@ final class PancakeSyncTest extends TestCase
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         $this->moveTo(3101, '09000000901', $inserted, 0, self::NOW);
-        $this->moveTo(3101, '09000000901', $inserted, 1, self::NOW + 60_000);
+        $this->moveTo(3101, '09000000901', $inserted, 9, self::NOW + 60_000);     // Pending shipment
         $this->moveTo(3101, '09000000901', $inserted, 6, self::NOW + 120_000);    // Canceled
 
         self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3101')->lifecycleState);
@@ -359,7 +361,7 @@ final class PancakeSyncTest extends TestCase
         self::assertSame([
             'ORDER_CANCELLED' => 'SENT',
             'ORDER_CONFIRMATION' => 'SENT',
-            'ORDER_PROCESSING' => 'SENT',
+            'ORDER_PACKED' => 'SENT',
         ], $this->outboxByCategory('ord_pk_3101'));
         $types = array_column(array_map(static fn ($e) => (array) $e, $this->app->orders->events('ord_pk_3101')), 'type');
         self::assertContains('REJECTED_REGRESSION', $types);
@@ -408,5 +410,32 @@ final class PancakeSyncTest extends TestCase
 
         self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3105')->lifecycleState);
         self::assertArrayNotHasKey('ORDER_CANCELLED', $this->outboxByCategory('ord_pk_3105'));
+    }
+
+    #[Test]
+    public function install_turns_off_the_confirmed_and_delivered_texts_it_had_turned_on(): void
+    {
+        $this->boot($this->readsOpen());
+        foreach ([\Rts\Domain\Automation\DefaultAutomations::STATUS_ON_CONFIRMED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_DELIVERED] as $id) {
+            $a = $this->app->automations->find($id);
+            self::assertFalse($a->enabled, 'off by default');
+            // As the previous release installed it: on, untouched by anyone.
+            $this->app->automations->save(new \Rts\Domain\Automation\Automation(
+                $a->automationId, $a->name, $a->description, true, $a->trigger, $a->conditions, $a->actions,
+                $a->delay, $a->priority, $a->maxRetries, $a->retryBackoff, $a->rateLimit,
+                $a->idempotencyKeyTemplate, 1, $a->createdAtMillis, $a->updatedAtMillis, 'system',
+            ));
+        }
+        $edited = $this->app->automations->find(\Rts\Domain\Automation\DefaultAutomations::STATUS_ON_DELIVERED);
+        $this->app->automations->save(new \Rts\Domain\Automation\Automation(
+            $edited->automationId, $edited->name, $edited->description, true, $edited->trigger, $edited->conditions,
+            $edited->actions, $edited->delay, $edited->priority, $edited->maxRetries, $edited->retryBackoff,
+            $edited->rateLimit, $edited->idempotencyKeyTemplate, 2, $edited->createdAtMillis, 1, 'admin@shop',
+        ));
+
+        (new TestOrders($this->app))->installDefaults(self::NOW);
+
+        self::assertFalse($this->app->automations->find(\Rts\Domain\Automation\DefaultAutomations::STATUS_ON_CONFIRMED)->enabled);
+        self::assertTrue($this->app->automations->find(\Rts\Domain\Automation\DefaultAutomations::STATUS_ON_DELIVERED)->enabled, 'an administrator turned it on: left alone');
     }
 }
