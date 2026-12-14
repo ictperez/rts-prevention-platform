@@ -38,8 +38,9 @@ final class PancakeStatusMap
         16 => LifecycleState::DELIVERED,         // Collected money
         4 => LifecycleState::RTS,                // Returning
         5 => LifecycleState::RTS,                // Returned
-        // 15 Partial return, 6 Canceled, 7 Deleted recently: owner decisions
-        // still open (D7 for cancellation). UNKNOWN until decided.
+        6 => LifecycleState::ORDER_CANCELLED,    // Canceled - D7, owner 2026-12-14
+        // 15 Partial return, 7 Deleted recently: owner decisions still open.
+        // UNKNOWN until decided.
     ];
 
     /** @var array<int,string> as the docs name them, for operators */

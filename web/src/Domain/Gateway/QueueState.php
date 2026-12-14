@@ -46,6 +46,12 @@ enum QueueState: string
     /** The device refused it as malformed. Not retried; it would fail again. */
     case ABANDONED = 'ABANDONED';
 
+    /**
+     * Stopped by the platform before any device leased it: the customer opted
+     * out, or the order was cancelled. Never offered to a device.
+     */
+    case CANCELLED = 'CANCELLED';
+
     public static function parse(?string $value): ?self
     {
         return self::tryFrom((string) $value);
@@ -60,7 +66,7 @@ enum QueueState: string
     public function isTerminal(): bool
     {
         return match ($this) {
-            self::DONE, self::EXPIRED, self::ABANDONED => true,
+            self::DONE, self::EXPIRED, self::ABANDONED, self::CANCELLED => true,
             default => false,
         };
     }

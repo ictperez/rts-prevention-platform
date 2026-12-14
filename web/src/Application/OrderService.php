@@ -34,6 +34,8 @@ final class OrderService
         private readonly LifecycleEngine $lifecycle,
         private readonly RiskScorer $scorer,
         private readonly ?AutomationEngine $engine = null,
+        private readonly ?\Rts\Domain\Repository\MessageRepository $messages = null,
+        private readonly ?\Rts\Domain\Repository\ReviewTokenRepository $reviewTokens = null,
     ) {
     }
 
@@ -108,11 +110,29 @@ final class OrderService
             correlationId: $transition->correlationId,
         ));
 
+        if ($decision->outcome->changedState() && $decision->current === LifecycleState::ORDER_CANCELLED) {
+            // Before the trigger fires, so the closing text is the last one
+            // queued and is not itself swept up.
+            $this->closeCancelledOrder($order, $transition->occurredAtMillis);
+        }
+
         if ($firesTrigger !== null) {
             $this->fireTrigger($firesTrigger, $order, $transition->occurredAtMillis, $transition->sourceEventId);
         }
 
         return $decision;
+    }
+
+    /**
+     * What cancellation stops (D7, owner 2026-12-14): texts still waiting for
+     * this order are cancelled, and the review link is revoked (§17.3).
+     * Further status texts need no stopping - the state is terminal, so no
+     * later Pancake status can fire one.
+     */
+    private function closeCancelledOrder(Order $order, int $nowMillis): void
+    {
+        $this->messages?->cancelQueuedForOrder($order->orderId, 'order cancelled');
+        $this->reviewTokens?->revokeAllForOrder($order->orderId, $nowMillis, 'order cancelled');
     }
 
     /**
@@ -180,6 +200,10 @@ final class OrderService
         $level = $assessment->level;
 
         if (!$level->isHigherThan($previousLevel) || !$level->warrantsIntervention()) {
+            return;
+        }
+        if ($order->lifecycleState === LifecycleState::ORDER_CANCELLED) {
+            // Nothing left to prevent, and no warning text to send.
             return;
         }
         if ($this->orders->hasFiredRiskTrigger($order->orderId, $level)) {

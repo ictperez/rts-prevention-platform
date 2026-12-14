@@ -19,10 +19,17 @@ namespace Rts\Domain\Template;
  *    number, so the parcel is not refused at the door as unknown - the biggest
  *    lever after the awareness message.
  *  - **Delivered** (`DELIVERED`): closure, fewer disputes.
+ *  - **Cancelled** (`ORDER_CANCELLED`, D7, owner 2026-12-14): the last text
+ *    an order gets. The customer is not left expecting a parcel, and the
+ *    owner's wording invites them back through the shop's website. That
+ *    sentence is the one part of any text here that looks forward to a future
+ *    purchase; whether it changes how the message is classified under
+ *    Philippine rules is for the §13 review before customers are reached.
  *
  * Shared rules, as for the awareness message (§7.4): the brand leads the body,
  * because the SIM's number carries no sender ID; cancellation is not
- * advertised; GSM-7 characters only (no peso sign), so a text stays one or two
+ * advertised (the cancelled text confirms a cancellation that already
+ * happened; it does not suggest one); GSM-7 characters only (no peso sign), so a text stays one or two
  * segments rather than tripling in UCS-2. None of them asks a question, so
  * none declares a reply context: a "yes" after one of these is not read as
  * agreement to anything.
@@ -33,6 +40,7 @@ final class StatusUpdateTemplates
     public const PACKED = 'tpl_order_packed_fil_ph';
     public const COURIER_RECEIVED = 'tpl_courier_received_fil_ph';
     public const DELIVERED = 'tpl_delivered_fil_ph';
+    public const CANCELLED = 'tpl_order_cancelled_fil_ph';
 
     /** @return list<SmsTemplate> */
     public static function all(int $nowMillis): array
@@ -42,6 +50,7 @@ final class StatusUpdateTemplates
             self::packed($nowMillis),
             self::courierReceived($nowMillis),
             self::delivered($nowMillis),
+            self::cancelled($nowMillis),
         ];
     }
 
@@ -102,6 +111,23 @@ final class StatusUpdateTemplates
             '{{brand_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
                 . 'Salamat po sa pagbili! May tanong? Mag-reply lang po dito.',
             [],
+            $nowMillis,
+        );
+    }
+
+    public static function cancelled(int $nowMillis): SmsTemplate
+    {
+        return self::make(
+            self::CANCELLED,
+            TemplateCategory::ORDER_CANCELLED,
+            'Order cancelled',
+            'Sent once when Pancake marks the order cancelled - the last text the order gets. '
+                . 'Not sent without a configured website (BRAND_WEBSITE), nor to a customer who said '
+                . 'they never placed the order.',
+            '{{brand_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
+                . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang '
+                . '{{website}}. Salamat po!',
+            [TemplateVariable::required('website', 'The shop website, from BRAND_WEBSITE')],
             $nowMillis,
         );
     }

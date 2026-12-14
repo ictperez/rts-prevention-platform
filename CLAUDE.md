@@ -10,7 +10,7 @@ changes.
 | **Document version** | 1.4 |
 | **Last updated** | 2026-12-14 |
 | **Repository state** | Specification and architecture docs (`docs/`), the Android SMS gateway (`android-gateway/`), the Kotlin cloud bootstrap kept as a contract oracle (`cloud/`), and the RTS web application and gateway backend (`web/`). |
-| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** Taglish texts on Confirmed/being prepared, Packed, Shipped (with the J&T tracking number) and Delivered, only for orders that got the awareness text; same send gates. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. Do not start a further slice until told to. |
+| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** Taglish texts on Confirmed/being prepared, Packed, Shipped (with the J&T tracking number) and Delivered, only for orders that got the awareness text; same send gates. The first text says "we received your order". **Cancelled (D7 decided):** `ORDER_CANCELLED` is terminal; waiting texts are stopped and one closing text invites the customer back via `BRAND_WEBSITE`. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. Do not start a further slice until told to. |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
 > (v0.1, 2026-08-22). Nothing was dropped: the safety rules, gate-flag table,
@@ -285,6 +285,7 @@ status strings are mapped onto them at the edge and never leak inward.
 | 15 | `RTS_RISK` | Platform judges this order at elevated risk of RTS | Risk model |
 | 16 | `RTS` | Returned to seller | J&T |
 | 17 | `RTS_PREVENTED` | Was at risk, intervened on, and subsequently delivered | Platform |
+| 18 | `ORDER_CANCELLED` | Cancelled in Pancake. Terminal: no further status texts, pending ones stopped, review link revoked (D7, owner 2026-12-14) | Pancake |
 
 ### 5.2 Transition diagram
 
@@ -323,7 +324,7 @@ ORDER_CONFIRMED ◀─────────────┘                   
 - **`RTS_RISK` is an overlay, not a stage.** An order can be at risk while in
   `ORDER_CREATED`, `IN_TRANSIT`, or `DELIVERY_FAILED`. The platform therefore
   tracks **two separate fields**:
-  - `lifecycle_state` — one of states 1–14, 16;
+  - `lifecycle_state` — one of states 1–14, 16, 18;
   - `rts_risk_level` — `NONE` | `LOW` | `MEDIUM` | `HIGH` | `CRITICAL`.
 
   `RTS_RISK` in the enumerated list above is the *trigger name* fired when
@@ -346,8 +347,9 @@ ORDER_CONFIRMED ◀─────────────┘                   
 4. **Unknown vendor status → `UNKNOWN`, not a guess.** An unmapped Pancake or
    J&T status must raise a `SystemEvent` for mapping review, not be forced into
    the nearest-looking state.
-5. Terminal states are `DELIVERED`, `RTS`, `RTS_PREVENTED`, and cancellation
-   (see §22 — cancellation is an open modelling question).
+5. Terminal states are `DELIVERED`, `RTS`, `RTS_PREVENTED`, and
+   `ORDER_CANCELLED` (D7, decided by the owner 2026-12-14). An order
+   un-cancelled in Pancake afterwards is recorded as an anomaly, not reopened.
 
 ---
 
@@ -495,6 +497,7 @@ Respect frequency caps (§7.5) and opt-outs (§13) absolutely.
 | `DELIVERY_FAILED` | `DELIVERY_FAILED` | Recovery — reschedule before attempts run out |
 | `RTS_WARNING` | `RTS_RISK` at high level, or final attempt pending | Last-chance intervention |
 | `DELIVERED` | `DELIVERED` | Closure, dispute reduction |
+| `ORDER_CANCELLED` | `ORDER_CANCELLED` | Closure: the customer is not left expecting a parcel. The last text an order gets; not sent to a customer who said they never ordered |
 
 ### 7.3 Template record shape
 
@@ -561,7 +564,7 @@ operational behaviour can be tuned by administrators without code changes.
 `ORDER_CREATED`, `ORDER_CONFIRMED`, `ORDER_REVIEWED`,
 `ORDER_CORRECTION_REQUESTED`, `ORDER_PROCESSING`, `ORDER_PACKED`,
 `COURIER_HANDOVER`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERY_FAILED`,
-`RTS_RISK`, `RTS`, `DELIVERED`.
+`RTS_RISK`, `RTS`, `DELIVERED`, `ORDER_CANCELLED`.
 
 Additional internal triggers expected (to be confirmed with the owner):
 inbound-message-received, review-window-elapsed, risk-level-changed.
@@ -1553,7 +1556,7 @@ is worse than none.
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
 | D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway backend**: the PHP web application itself at `https://rts.velotix.eu` (Hostinger, D2), superseding the Cloud Run recommendation in ADR-001 §2. The device trusts the system CA store only, so the publicly trusted certificate Hostinger issues is mandatory | §17 |
 | D6 | Which AI model/provider backs the VA | **OPEN** | §18 |
-| D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? *(Not in the supplied list, but real orders get cancelled — and cancelling early is an RTS win)* | **OPEN — recommend adding** | §5 |
+| D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? | **RESOLVED 2026-12-14 by the owner: yes, terminal.** Pancake Canceled (6) maps to it; it stops further texts and sends one closing Taglish text that invites the customer back via the shop website (`BRAND_WEBSITE`). That forward-looking sentence is the owner's wording; whether it makes the message promotional under Philippine rules is for the §13 review **before customers are reached** | — |
 | D8 | Language coverage for intent classification beyond English/Filipino | **OPEN** | §9.3 |
 | D9 | Holdout/control cohort design for attribution | **OPEN** | §2.2 |
 | D10 | May prior RTS history trigger active review (`ORDER_REVIEW_REQUIRED`)? *(History-based signals need fairness review before use — §10.3)* | **OPEN** | §6.6 trigger list |
@@ -1565,7 +1568,7 @@ is worse than none.
 | U1 | Pancake API: endpoints, auth, rate limits, pagination | **DOCUMENTED, not verified** (2026-12-12): POS Open API at `pos.pancake.vn/developers/api/en`, base `pos.pages.fm/api/v1`, `api_key` query parameter, reads < 30/s. See `docs/PANCAKE_POS_API_NOTES.md`. Unverified against the owner's shop. Slice 10 implements the documented list and single-order reads; whether the date window is seconds or milliseconds is **not documented**; **observed 2026-12-14** that the shop applies the filter and accepts seconds (as sent) |
 | U2 | Pancake: which order/customer fields are writable | **UNKNOWN** |
 | U3 | Pancake: webhook support and signature scheme | **DOCUMENTED** (2026-12-12): order webhooks exist; **no signature scheme**, only owner-configured custom headers; two retries over about 40 minutes, then dropped. Polling stays mandatory as the backstop |
-| U4 | Pancake: order status vocabulary → §5 mapping | **Vocabulary DOCUMENTED** (17 numeric codes); mapping **PROPOSED, not approved** (`docs/PANCAKE_POS_API_NOTES.md`). Slice 10 uses it with Canceled (6), Deleted (7) and Partial return (15) mapped to `UNKNOWN` (recorded, order left where it was) until the owner decides them and D7. Money unit: `PHP` is whole pesos — **observed 2026-12-14** on the owner's shop: `pancake:probe` read `cod` as the same peso amount the POS screen shows for that order |
+| U4 | Pancake: order status vocabulary → §5 mapping | **Vocabulary DOCUMENTED** (17 numeric codes); mapping **PROPOSED, not approved** (`docs/PANCAKE_POS_API_NOTES.md`). Slice 10 uses it with Deleted (7) and Partial return (15) mapped to `UNKNOWN` (recorded, order left where it was) until the owner decides them; Canceled (6) maps to `ORDER_CANCELLED` since D7 was decided (2026-12-14). Money unit: `PHP` is whole pesos — **observed 2026-12-14** on the owner's shop: `pancake:probe` read `cod` as the same peso amount the POS screen shows for that order |
 | U5 | J&T API access, auth, and available endpoints | **UNKNOWN — official docs required** |
 | U6 | J&T status codes and RTS reason codes | **UNKNOWN** |
 | U7 | J&T delivery-attempt granularity and event latency | **UNKNOWN** |

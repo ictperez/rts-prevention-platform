@@ -75,6 +75,14 @@ interface MessageRepository
      */
     public function cancelQueuedFor(string $customerId, MessageStatus $status, string $reason): int;
 
+    /**
+     * Cancels the messages for one order that have not reached a device yet
+     * (the order was cancelled). Same rules as `cancelQueuedFor`.
+     *
+     * @return int how many were cancelled
+     */
+    public function cancelQueuedForOrder(string $orderId, string $reason): int;
+
     /** @return array<string,int> status => count */
     public function countsByStatus(): array;
 }

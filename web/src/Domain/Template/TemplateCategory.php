@@ -26,6 +26,7 @@ enum TemplateCategory: string
     case DELIVERY_FAILED = 'DELIVERY_FAILED';
     case RTS_WARNING = 'RTS_WARNING';
     case DELIVERED = 'DELIVERED';
+    case ORDER_CANCELLED = 'ORDER_CANCELLED';
 
     /** Why this message is worth a customer's attention and the seller's money. */
     public function rtsPurpose(): string
@@ -42,6 +43,7 @@ enum TemplateCategory: string
             self::DELIVERY_FAILED => 'Recovery - reschedule before attempts run out',
             self::RTS_WARNING => 'Last-chance intervention',
             self::DELIVERED => 'Closure, dispute reduction',
+            self::ORDER_CANCELLED => 'Closure: the customer is not left expecting a parcel, and a rider is not sent to a door that will refuse it',
         };
     }
 
@@ -63,6 +65,7 @@ enum TemplateCategory: string
             self::OUT_FOR_DELIVERY => LifecycleState::OUT_FOR_DELIVERY,
             self::DELIVERY_FAILED => LifecycleState::DELIVERY_FAILED,
             self::DELIVERED => LifecycleState::DELIVERED,
+            self::ORDER_CANCELLED => LifecycleState::ORDER_CANCELLED,
             self::ORDER_REVIEW_REMINDER, self::RTS_WARNING => null,
         };
     }

@@ -38,12 +38,12 @@ final class PancakeSyncTest extends TestCase
     private FakePancakeClient $shop;
     private PancakeSync $sync;
 
-    private function boot(array $env): void
+    private function boot(array $env, string $website = 'shop.example.ph'): void
     {
         $db = Database::inMemory();
         $db->migrate();
         $this->transport = new FakeSmsTransport(self::NOW);
-        $this->app = new App($db, Gates::fromEnvironment($env), $this->transport, null, Clock::fixedAt(self::NOW));
+        $this->app = new App($db, Gates::fromEnvironment($env), $this->transport, null, Clock::fixedAt(self::NOW), null, 8 * 3600, $website);
         (new TestOrders($this->app))->installDefaults(self::START);
         $this->shop = new FakePancakeClient();
         $this->sync = new PancakeSync($this->app, $this->shop, new PancakeStateStore($db));
@@ -189,7 +189,7 @@ final class PancakeSyncTest extends TestCase
         $this->sync->run(self::NOW - 600_000);
 
         $this->shop->put(FakePancakeClient::syntheticOrder(11, '09000000101', self::utc(self::NOW - 1_200_000), [
-            'status' => 6,
+            'status' => 15, // Partial return: still undecided
             'updated_at' => self::utc(self::NOW - 60_000),
         ]));
         $this->sync->run(self::NOW);
@@ -331,5 +331,94 @@ final class PancakeSyncTest extends TestCase
 
         self::assertArrayNotHasKey('COURIER_RECEIVED', $this->outboxByCategory('ord_pk_3004'));
         self::assertSame(LifecycleState::COURIER_HANDOVER, $this->app->orders->find('ord_pk_3004')->lifecycleState);
+    }
+
+    // ---- cancellation (D7, owner 2026-12-14) ----
+
+    #[Test]
+    public function a_cancelled_order_gets_one_closing_text_and_nothing_after_it(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3101, '09000000901', $inserted, 0, self::NOW);
+        $this->moveTo(3101, '09000000901', $inserted, 1, self::NOW + 60_000);
+        $this->moveTo(3101, '09000000901', $inserted, 6, self::NOW + 120_000);    // Canceled
+
+        self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3101')->lifecycleState);
+        $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3101'), 'body', 'message_id');
+        $closing = $bodies['msg_ORDER_CANCELLED_ord_pk_3101'];
+        self::assertStringContainsString('na-cancel na po ang order 3101', $closing);
+        self::assertStringContainsString('shop.example.ph', $closing);
+
+        // Un-cancelled and shipped in Pancake afterwards: recorded, not texted.
+        $this->moveTo(3101, '09000000901', $inserted, 2, self::NOW + 180_000, ['partner' => ['extend_code' => 'JT900101']]);
+
+        self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3101')->lifecycleState);
+        self::assertSame([
+            'ORDER_CANCELLED' => 'SENT',
+            'ORDER_CONFIRMATION' => 'SENT',
+            'ORDER_PROCESSING' => 'SENT',
+        ], $this->outboxByCategory('ord_pk_3101'));
+        $types = array_column(array_map(static fn ($e) => (array) $e, $this->app->orders->events('ord_pk_3101')), 'type');
+        self::assertContains('REJECTED_REGRESSION', $types);
+        self::assertCount(3, $this->transport->sentMessages());
+    }
+
+    #[Test]
+    public function cancelling_stops_the_texts_still_waiting_to_go(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        // A customer number: held QUEUED by the recipient scope.
+        $this->moveTo(3102, '09000000101', $inserted, 0, self::NOW);
+        $this->moveTo(3102, '09000000101', $inserted, 6, self::NOW + 60_000);
+
+        self::assertSame([
+            'ORDER_CANCELLED' => 'QUEUED',          // the closing text, itself held by the scope
+            'ORDER_CONFIRMATION' => 'CANCELLED',    // the waiting one is stopped
+        ], $this->outboxByCategory('ord_pk_3102'));
+        self::assertCount(0, $this->transport->sentMessages());
+    }
+
+    #[Test]
+    public function an_order_first_seen_cancelled_is_never_texted(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $this->moveTo(3103, '09000000901', self::utc(self::NOW - 600_000), 6, self::NOW);
+
+        self::assertSame([], $this->outboxByCategory('ord_pk_3103'));
+    }
+
+    #[Test]
+    public function without_a_website_there_is_no_closing_text(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]), '');
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3104, '09000000901', $inserted, 0, self::NOW);
+        $this->moveTo(3104, '09000000901', $inserted, 6, self::NOW + 60_000);
+
+        self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3104')->lifecycleState);
+        self::assertSame(['ORDER_CONFIRMATION' => 'SENT'], $this->outboxByCategory('ord_pk_3104'));
+    }
+
+    #[Test]
+    public function a_customer_who_said_they_did_not_order_gets_no_invitation_back(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3105, '09000000901', $inserted, 0, self::NOW);
+        $this->app->inbound->process(
+            new \Rts\Domain\Messaging\InboundMessage('dmsg_3105', self::STAFF, 'wala akong order', self::NOW + 30_000),
+            self::NOW + 30_000,
+        );
+        $this->moveTo(3105, '09000000901', $inserted, 6, self::NOW + 60_000);
+
+        self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3105')->lifecycleState);
+        self::assertArrayNotHasKey('ORDER_CANCELLED', $this->outboxByCategory('ord_pk_3105'));
     }
 }

@@ -25,6 +25,7 @@ final class DefaultAutomations
     public const STATUS_ON_PACKED = 'auto_status_order_packed';
     public const STATUS_ON_COURIER_HANDOVER = 'auto_status_courier_handover';
     public const STATUS_ON_DELIVERED = 'auto_status_delivered';
+    public const STATUS_ON_CANCELLED = 'auto_status_order_cancelled';
 
     /**
      * The status-update automations.
@@ -49,6 +50,12 @@ final class DefaultAutomations
             self::statusUpdate(self::STATUS_ON_PACKED, 'Status text: order packed', AutomationTrigger::ORDER_PACKED, TemplateCategory::ORDER_PACKED, $nowMillis),
             self::statusUpdate(self::STATUS_ON_COURIER_HANDOVER, 'Status text: shipped', AutomationTrigger::COURIER_HANDOVER, TemplateCategory::COURIER_RECEIVED, $nowMillis),
             self::statusUpdate(self::STATUS_ON_DELIVERED, 'Status text: delivered', AutomationTrigger::DELIVERED, TemplateCategory::DELIVERED, $nowMillis),
+            // The closing text. Not to a customer who said they never placed
+            // the order: "order again any time" is the wrong thing to say to
+            // someone whose number was used without their knowledge.
+            self::statusUpdate(self::STATUS_ON_CANCELLED, 'Status text: order cancelled', AutomationTrigger::ORDER_CANCELLED, TemplateCategory::ORDER_CANCELLED, $nowMillis, [
+                new Condition('order.customer_denied_order', ConditionOperator::EQ, false),
+            ]),
         ];
     }
 
@@ -58,6 +65,7 @@ final class DefaultAutomations
         AutomationTrigger $trigger,
         TemplateCategory $category,
         int $nowMillis,
+        array $extraConditions = [],
     ): Automation {
         return new Automation(
             automationId: $id,
@@ -68,6 +76,7 @@ final class DefaultAutomations
             conditions: [
                 new Condition('customer.suppressed', ConditionOperator::EQ, false),
                 new Condition('order.awareness_issued', ConditionOperator::EQ, true),
+                ...$extraConditions,
             ],
             actions: [
                 new Action(ActionType::SEND_SMS, ['template_category' => $category->value]),

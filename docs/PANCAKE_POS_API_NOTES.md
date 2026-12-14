@@ -55,7 +55,7 @@ it was, rather than guessed.
 | 2 | Shipped | `COURIER_HANDOVER` (J&T tracking, later, moves it on) |
 | 3, 16 | Received, Collected money | `DELIVERED` |
 | 4, 5 | Returning, Returned | `RTS` |
-| 6 | Canceled | `UNKNOWN` until D7 decides how cancellation is modelled |
+| 6 | Canceled | `ORDER_CANCELLED`: terminal (D7, decided by the owner 2026-12-14) |
 | 7 | Deleted recently | `UNKNOWN`: owner decision |
 | 15 | Partial return | `UNKNOWN`: owner decision |
 

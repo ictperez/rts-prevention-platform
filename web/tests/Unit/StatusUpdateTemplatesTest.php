@@ -20,6 +20,7 @@ final class StatusUpdateTemplatesTest extends TestCase
         'total_payable' => 'PHP 1,299.00',
         'tracking_number' => '900000000001',
         'support_contact' => 'reply HELP',
+        'website' => 'shop.example.ph',
     ];
 
     #[Test]
@@ -34,7 +35,31 @@ final class StatusUpdateTemplatesTest extends TestCase
             self::assertSame('GSM-7', $render->segments?->encoding, $template->templateId . ' must stay GSM-7');
             self::assertLessThanOrEqual(2, $render->segments?->segments, $template->templateId);
             self::assertSame(ExpectedReplyContext::NONE, $render->expectedReplyContext, 'none of them asks a question');
-            self::assertStringNotContainsStringIgnoringCase('cancel', $render->body, 'cancellation is not advertised');
+            if ($template->templateId !== StatusUpdateTemplates::CANCELLED) {
+                self::assertStringNotContainsStringIgnoringCase('cancel', $render->body, 'cancellation is not advertised');
+            }
+        }
+    }
+
+    #[Test]
+    public function the_cancelled_text_is_not_sent_without_a_website(): void
+    {
+        $values = self::VALUES;
+        unset($values['website']);
+
+        $render = (new TemplateRenderer())->render(StatusUpdateTemplates::cancelled(0), $values);
+
+        self::assertFalse($render->ok);
+        self::assertContains('website', $render->missingVariables);
+    }
+
+    #[Test]
+    public function a_website_setting_is_used_only_when_it_looks_like_one(): void
+    {
+        self::assertSame('shop.example.ph', \Rts\Application\App::cleanWebsite(' shop.example.ph '));
+        self::assertSame('https://example.ph/shop', \Rts\Application\App::cleanWebsite('https://example.ph/shop'));
+        foreach (['', 'not a site', 'javascript:alert(1)', 'example', 'https://ex ample.ph', str_repeat('a', 60) . '.ph'] as $bad) {
+            self::assertSame('', \Rts\Application\App::cleanWebsite($bad), $bad);
         }
     }
 

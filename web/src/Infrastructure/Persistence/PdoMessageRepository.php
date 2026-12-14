@@ -148,13 +148,42 @@ final class PdoMessageRepository implements MessageRepository
 
     public function cancelQueuedFor(string $customerId, MessageStatus $status, string $reason): int
     {
+        return $this->cancelQueuedWhere('o.customer_id = ?', $customerId, $status, $reason);
+    }
+
+    public function cancelQueuedForOrder(string $orderId, string $reason): int
+    {
+        return $this->cancelQueuedWhere('o.order_id = ?', $orderId, MessageStatus::CANCELLED, $reason);
+    }
+
+    /**
+     * Cancels QUEUED outbox rows that no device has taken yet.
+     *
+     * A message waiting in the gateway queue is cancelled there too, so a
+     * phone can never lease it afterwards. A message a phone has already
+     * leased or accepted is left alone and keeps its real status: the phone
+     * may be sending it, and calling it cancelled would be a lie about what
+     * the customer received.
+     */
+    private function cancelQueuedWhere(string $where, string $value, MessageStatus $status, string $reason): int
+    {
         $stmt = $this->db->pdo->prepare(
-            "SELECT message_id FROM sms_outbox WHERE customer_id = ? AND status = 'QUEUED'",
+            "SELECT o.message_id FROM sms_outbox o
+              WHERE {$where} AND o.status = 'QUEUED'
+                AND NOT EXISTS (
+                    SELECT 1 FROM gateway_outbound_queue g
+                     WHERE g.outbox_message_id = o.message_id AND g.state <> 'QUEUED'
+                )",
         );
-        $stmt->execute([$customerId]);
+        $stmt->execute([$value]);
         $ids = array_map(static fn (array $r): string => (string) $r['message_id'], $stmt->fetchAll());
 
+        $queue = $this->db->pdo->prepare(
+            "UPDATE gateway_outbound_queue SET state = 'CANCELLED', updated_at = ?
+              WHERE outbox_message_id = ? AND state = 'QUEUED'",
+        );
         foreach ($ids as $id) {
+            $queue->execute([(int) floor(microtime(true) * 1000), $id]);
             $this->updateStatus($id, $status, $reason);
             $this->appendLog($id, 'CANCELLED', $reason);
         }

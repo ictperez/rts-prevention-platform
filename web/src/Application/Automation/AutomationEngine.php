@@ -46,6 +46,7 @@ final class AutomationEngine
         private readonly ActionExecutor $executor,
         private readonly ConditionEvaluator $evaluator = new ConditionEvaluator(),
         private readonly ?MessageRepository $messages = null,
+        private readonly ?\Rts\Domain\Repository\ConversationRepository $conversations = null,
     ) {
     }
 
@@ -65,6 +66,7 @@ final class AutomationEngine
             $order,
             $this->customers->find($order->customerId),
             $this->awarenessIssued($order),
+            $this->customerDeniedOrder($order),
         );
         $correlationId = $correlationId !== '' ? $correlationId : 'corr_' . bin2hex(random_bytes(6));
 
@@ -241,6 +243,20 @@ final class AutomationEngine
      * as history - one the customer was never introduced to - is not suddenly
      * texted "shipped" or "delivered".
      */
+    private function customerDeniedOrder(Order $order): ?bool
+    {
+        if ($this->conversations === null) {
+            return null;
+        }
+        foreach ($this->conversations->riskSignalsForOrder($order->orderId) as $row) {
+            if ($row['code'] === \Rts\Domain\Risk\ReasonCode::DID_NOT_ORDER->value) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function awarenessIssued(Order $order): ?bool
     {
         if ($this->messages === null) {

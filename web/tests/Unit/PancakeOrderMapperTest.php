@@ -113,7 +113,9 @@ final class PancakeOrderMapperTest extends TestCase
         self::assertSame(LifecycleState::COURIER_HANDOVER, PancakeStatusMap::toLifecycle(2));
         self::assertSame(LifecycleState::DELIVERED, PancakeStatusMap::toLifecycle(3));
         self::assertSame(LifecycleState::RTS, PancakeStatusMap::toLifecycle(5));
-        foreach ([6, 7, 15, 99] as $undecided) {
+        self::assertSame(LifecycleState::ORDER_CANCELLED, PancakeStatusMap::toLifecycle(6), 'D7, owner 2026-12-14');
+        self::assertFalse(PancakeStatusMap::warrantsAwareness(6), 'an order first seen cancelled is never texted');
+        foreach ([7, 15, 99] as $undecided) {
             self::assertSame(LifecycleState::UNKNOWN, PancakeStatusMap::toLifecycle($undecided));
         }
 

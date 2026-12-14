@@ -454,7 +454,7 @@ Rules built in:
   held `QUEUED` and never sent later.
 - **Polling sees one status per sync.** If the order moves Confirmed → Shipped between two syncs,
   only the Shipped text goes. For the test, change one status per sync.
-- Cancelled (6) is still unmapped (D7): no text, order left where it was.
+- Cancelled (6): see §9.9.
 
 **Update steps** (with the new `rts-web-<commit>.zip`): back up the database
 (`cp ~/rts-data/rts.sqlite ~/rts-data/rts-before-status-texts.sqlite`), upload and
@@ -467,6 +467,37 @@ they are missing; it changes nothing else.
 set Confirmed, sync (confirmed text); set Packaging, sync (packed text); ship through J&T so the
 tracking number exists, sync (shipped text); close `SMS_ALLOW_SEND`. Delivered arrives days later;
 with the gate closed by then, that text is held, not sent.
+
+### 9.9 Cancelled orders (D7, decided by the owner 2026-12-14)
+
+The owner wrote: *"make cancelled orders stop further texts. last text for cancelled orders
+should have customers received like an invitation to just check out our website again if they
+change their mind or if they want order in the future."*
+
+What happens when Pancake shows **Canceled (6)**:
+
+1. The order moves to `ORDER_CANCELLED`, a final state. A later status in Pancake (for
+   example, un-cancelled and shipped) is recorded as an anomaly and texts nothing.
+2. Texts for that order still waiting to go are stopped (marked `CANCELLED`). A text a phone
+   has already picked up is left alone: it may be on its way.
+3. The order's review link is switched off.
+4. One closing text, Taglish: *"[Brand]: Hi [name], na-cancel na po ang order [no.]. Kung
+   magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang [website].
+   Salamat po!"* Only for orders that got the first text, never to a customer who replied that
+   they did not place the order, and the same send gates apply.
+
+**Set the website first.** The closing text needs `BRAND_WEBSITE` in `.env` (for example
+`BRAND_WEBSITE=shop.example.ph`). Without it, cancelled orders get no closing text; `doctor`
+warns. CHECK before customers are reached:
+
+- **§13:** the "order again" sentence looks forward to a future purchase. Whether that makes the
+  message promotional under Philippine rules (and so needs marketing consent) is unverified.
+- **U17:** SMART's filters reportedly flag links sent to many unfamiliar numbers. A bare web
+  address in the text may count as a link.
+
+Opt-out now also stops texts waiting in the phone gateway's queue, not only in the outbox (the
+same mechanism as cancellation; before this, a text already queued for the phone could still be
+sent after an opt-out).
 
 ### Owner instruction for the Pancake end-to-end test (2026-12-14)
 

@@ -29,6 +29,7 @@ enum AutomationTrigger: string
     case RTS_RISK = 'RTS_RISK';
     case RTS = 'RTS';
     case DELIVERED = 'DELIVERED';
+    case ORDER_CANCELLED = 'ORDER_CANCELLED';
 
     /**
      * The trigger a lifecycle transition fires, if any.

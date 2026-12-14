@@ -43,6 +43,8 @@ final class MessagingService
          * @var list<string>
          */
         private readonly array $languages = ['fil-PH', 'en-PH'],
+        /** BRAND_WEBSITE. Empty means the texts that name it are not sent. */
+        private readonly string $website = '',
     ) {
     }
 
@@ -80,6 +82,7 @@ final class MessagingService
             'delivery_address' => $order->shortAddress(),
             'support_contact' => $this->supportContact,
             'tracking_number' => $order->waybillNo,
+            'website' => $this->website !== '' ? $this->website : null,
         ]);
 
         if (!$render->ok) {

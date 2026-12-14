@@ -33,7 +33,12 @@ final readonly class EvaluationContext
      *        cannot tell: the field is then absent, and a condition on it
      *        evaluates to false (§8.5) - a status update is not sent on a guess.
      */
-    public static function forOrder(Order $order, ?Customer $customer, ?bool $awarenessIssued = null): self
+    public static function forOrder(
+        Order $order,
+        ?Customer $customer,
+        ?bool $awarenessIssued = null,
+        ?bool $customerDeniedOrder = null,
+    ): self
     {
         $fields = [
             'order.order_id' => $order->orderId,
@@ -53,6 +58,11 @@ final readonly class EvaluationContext
         ];
         if ($awarenessIssued !== null) {
             $fields['order.awareness_issued'] = $awarenessIssued;
+        }
+        // Whether a reply on this order was classified DID_NOT_ORDER. Absent
+        // when unknown, so a condition on it is false, not a guess.
+        if ($customerDeniedOrder !== null) {
+            $fields['order.customer_denied_order'] = $customerDeniedOrder;
         }
 
         return new self($fields);

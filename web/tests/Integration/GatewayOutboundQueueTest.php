@@ -323,4 +323,36 @@ final class GatewayOutboundQueueTest extends TestCase
             $harness->db->pdo->query('SELECT status FROM sms_outbox')->fetchColumn(),
         );
     }
+
+    #[Test]
+    public function cancelling_an_order_withdraws_what_no_phone_has_taken_and_leaves_the_rest(): void
+    {
+        $harness = new GatewayHarness();
+        $harness->enqueue(messageId: 'msg_A_ord_1', orderId: 'ord_1');
+        $harness->traffic()->leaseMessages(['max' => '1'], $harness->headers());   // the phone takes A
+        $harness->enqueue(messageId: 'msg_B_ord_1', orderId: 'ord_1');              // B still waiting
+        $harness->enqueue(messageId: 'msg_C_ord_2', orderId: 'ord_2');              // another order
+
+        $cancelled = $harness->app->messages->cancelQueuedForOrder('ord_1', 'order cancelled');
+
+        self::assertSame(1, $cancelled);
+        $outbox = $harness->db->pdo->query('SELECT message_id, status FROM sms_outbox ORDER BY message_id')
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertSame('QUEUED', $outbox['msg_A_ord_1'], 'the phone may be sending it; not called cancelled');
+        self::assertSame('CANCELLED', $outbox['msg_B_ord_1']);
+        self::assertSame('QUEUED', $outbox['msg_C_ord_2']);
+
+        $queue = $harness->db->pdo->query('SELECT outbox_message_id, state FROM gateway_outbound_queue')
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertSame(QueueState::CANCELLED->value, $queue['msg_B_ord_1']);
+
+        // A later poll is offered only the other order's message.
+        $lease = $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers());
+        self::assertSame(['msg_C_ord_2'], array_map(
+            static fn (array $m): string => (string) $harness->db->pdo
+                ->query("SELECT outbox_message_id FROM gateway_outbound_queue WHERE gateway_message_id = '" . $m['message_id'] . "'")
+                ->fetchColumn(),
+            $lease->body['messages'],
+        ));
+    }
 }

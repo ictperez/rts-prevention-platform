@@ -648,6 +648,13 @@ function doctor(App $app, string $appRoot): void
     } else {
         $line('INFO', 'PANCAKE_ALLOW_READS closed: Pancake is not being read');
     }
+    $website = \Rts\Application\App::cleanWebsite((string) ($env['BRAND_WEBSITE'] ?? ''));
+    $line(
+        $website !== '' ? 'PASS' : 'WARN',
+        $website !== ''
+            ? 'BRAND_WEBSITE set: the cancelled-order text names ' . $website
+            : 'BRAND_WEBSITE not set (or not a plain web address): cancelled orders get no closing text',
+    );
     unset($env);
 
     exit($fail === 0 ? 0 : 1);
