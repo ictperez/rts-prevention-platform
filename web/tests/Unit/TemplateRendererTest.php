@@ -60,7 +60,7 @@ final class TemplateRendererTest extends TestCase
     private function confirmationValues(array $overrides = []): array
     {
         return $overrides + [
-            'brand_name' => 'VELOTIX',
+            'store_name' => 'VELOTIX',
             'customer_name' => 'Maria Santos',
             'order_number' => 'ord_5001',
             'item_summary' => 'Wireless earbuds',
@@ -102,8 +102,8 @@ final class TemplateRendererTest extends TestCase
     {
         // §7.1: a message sent in the past must always be explainable.
         $result = $this->renderer->render(
-            $this->template('{{brand_name}}: hello', [TemplateVariable::required('brand_name')]),
-            ['brand_name' => 'VELOTIX'],
+            $this->template('{{store_name}}: hello', [TemplateVariable::required('store_name')]),
+            ['store_name' => 'VELOTIX'],
         );
 
         self::assertSame('tpl_test', $result->templateId);
@@ -167,7 +167,7 @@ final class TemplateRendererTest extends TestCase
         // never receives a literal {{...}}.
         $cases = [
             [],
-            ['brand_name' => 'VELOTIX'],
+            ['store_name' => 'VELOTIX'],
             $this->confirmationValues(['order_number' => '']),
             $this->confirmationValues(['support_contact' => null]),
         ];
@@ -186,10 +186,10 @@ final class TemplateRendererTest extends TestCase
         // The template is wrong, and sending it would emit a literal brace.
         $result = $this->renderer->render(
             $this->template(
-                '{{brand_name}}: your code is {{secret_token}}',
-                [TemplateVariable::required('brand_name')],
+                '{{store_name}}: your code is {{secret_token}}',
+                [TemplateVariable::required('store_name')],
             ),
-            ['brand_name' => 'VELOTIX', 'secret_token' => 'abc123'],
+            ['store_name' => 'VELOTIX', 'secret_token' => 'abc123'],
         );
 
         self::assertFalse($result->ok);
@@ -206,8 +206,8 @@ final class TemplateRendererTest extends TestCase
         // Disabling is how an administrator stops a message going out. There
         // must be no path around it.
         $result = $this->renderer->render(
-            $this->template('{{brand_name}}: hello', [TemplateVariable::required('brand_name')], enabled: false),
-            ['brand_name' => 'VELOTIX'],
+            $this->template('{{store_name}}: hello', [TemplateVariable::required('store_name')], enabled: false),
+            ['store_name' => 'VELOTIX'],
         );
 
         self::assertFalse($result->ok);
@@ -218,11 +218,11 @@ final class TemplateRendererTest extends TestCase
     public function a_body_over_the_template_maximum_is_refused(): void
     {
         $result = $this->renderer->render(
-            $this->template('{{brand_name}}: {{note}}', [
-                TemplateVariable::required('brand_name'),
+            $this->template('{{store_name}}: {{note}}', [
+                TemplateVariable::required('store_name'),
                 TemplateVariable::required('note'),
             ], maxLength: 50),
-            ['brand_name' => 'VELOTIX', 'note' => str_repeat('a', 100)],
+            ['store_name' => 'VELOTIX', 'note' => str_repeat('a', 100)],
         );
 
         self::assertFalse($result->ok);
@@ -235,11 +235,11 @@ final class TemplateRendererTest extends TestCase
     public function an_optional_variable_may_be_absent_without_failing(): void
     {
         $result = $this->renderer->render(
-            $this->template('{{brand_name}}: hello {{nickname}}', [
-                TemplateVariable::required('brand_name'),
+            $this->template('{{store_name}}: hello {{nickname}}', [
+                TemplateVariable::required('store_name'),
                 TemplateVariable::optional('nickname'),
             ]),
-            ['brand_name' => 'VELOTIX'],
+            ['store_name' => 'VELOTIX'],
         );
 
         self::assertTrue($result->ok);

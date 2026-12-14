@@ -186,6 +186,30 @@ final readonly class Gates
         ];
     }
 
+    /**
+     * These gates written back as configuration, so stored switches can be
+     * laid over them ({@see GateSettings::apply()}). Reading the result back
+     * with fromEnvironment() gives the same gates.
+     *
+     * @return array<string,string>
+     */
+    public function toEnvironment(): array
+    {
+        $flag = static fn (bool $on): string => $on ? 'true' : 'false';
+
+        return [
+            'DRY_RUN' => $flag($this->dryRun),
+            'SAFE_MODE' => $flag($this->safeMode),
+            'SMS_ALLOW_SEND' => $flag($this->smsAllowSend),
+            'PANCAKE_ALLOW_READS' => $flag($this->pancakeAllowReads),
+            'PANCAKE_ALLOW_WRITES' => $flag($this->pancakeAllowWrites),
+            'JNT_ALLOW_BOOKING' => $flag($this->jntAllowBooking),
+            'AI_ALLOW_ACTIONS' => $flag($this->aiAllowActions),
+            'SMS_RECIPIENT_SCOPE' => $this->smsToAllCustomers ? self::SCOPE_ALL_CUSTOMERS : self::SCOPE_ALLOWLIST,
+            'SMS_RECIPIENT_ALLOWLIST' => implode(',', $this->recipientAllowlist),
+        ];
+    }
+
     private static function isOn(array $env, string $name): bool
     {
         return ($env[$name] ?? null) === 'true';

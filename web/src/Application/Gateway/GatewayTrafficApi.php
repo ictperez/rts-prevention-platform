@@ -74,6 +74,7 @@ final class GatewayTrafficApi
         private readonly TaskRepository $tasks,
         private readonly Clock $clock,
         private readonly GatewayConfig $config = new GatewayConfig(),
+        private readonly ?\Rts\Application\Gates $gates = null,
     ) {
     }
 
@@ -106,7 +107,11 @@ final class GatewayTrafficApi
         // work. A REGISTERED device - enrolled but not yet activated by an
         // operator - gets an empty queue rather than a 403: it is waiting for
         // activation, not being told to stop forever.
-        if ($device->deviceStatus !== DeviceStatus::ACTIVE) {
+        // Sending switched off on the Safety screen holds what is already
+        // queued as well: the phone is given nothing until it is switched on
+        // again, and anything past its expiry is settled as expired above.
+        $held = $this->gates !== null && !$this->gates->smsAllowSend;
+        if ($held || $device->deviceStatus !== DeviceStatus::ACTIVE) {
             return ApiResult::ok([
                 'messages' => [],
                 'queue_depth_remaining' => 0,

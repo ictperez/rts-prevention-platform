@@ -303,7 +303,7 @@ final class StaffActions
         $this->app->templates->save($next);
         $this->app->staffAudit->record($actor, 'EDIT_TEMPLATE', 'template', $templateId, sprintf('v%d, %s', $next->version, $next->enabled ? 'on' : 'off'), $now);
 
-        return ActionResult::ok(sprintf('Saved as version %d.', $next->version));
+        return ActionResult::ok($next->enabled ? 'Saved. New texts use this wording.' : 'Saved. This text is off and will not be sent.');
     }
 
     /**
@@ -328,7 +328,7 @@ final class StaffActions
 
     /** Made-up values for previews. Not a real customer. */
     public const SAMPLE_VALUES = [
-        'brand_name' => 'VELOTIX',
+        'store_name' => 'VELOTIX',
         'customer_name' => 'Juan',
         'order_number' => '127480',
         'item_summary' => 'Rice cooker 1.8L and 1 more',
@@ -441,6 +441,165 @@ final class StaffActions
         ));
     }
 
+    // --- automations ------------------------------------------------------
+
+    /**
+     * Saves an automation's on/off and its extra rules (owner, 2026-12-14).
+     * Supervisor or admin. The shipped rules stay; one save is one new
+     * version, and the run log names the version that ran.
+     *
+     * @param array<string,mixed> $input the posted form
+     */
+    public function saveAutomation(StaffUser $actor, string $automationId, array $input, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can change automations.');
+        }
+        $a = $this->app->automations->find($automationId);
+        if ($a === null) {
+            return ActionResult::refused('No such automation.');
+        }
+        $enabled = ($input['enabled'] ?? '') === '1';
+        $conditions = isset($input['rules']) ? AutomationRules::apply(
+            $a->conditions,
+            $input,
+            array_map(static fn ($s): string => $s->storeId, $this->app->stores->all()),
+        ) : $a->conditions;
+        if (is_string($conditions)) {
+            return ActionResult::refused($conditions);
+        }
+        $same = $enabled === $a->enabled
+            && json_encode(array_map(static fn ($c) => $c->toArray(), $conditions)) === json_encode(array_map(static fn ($c) => $c->toArray(), $a->conditions));
+        if ($same) {
+            return ActionResult::ok('Nothing to change.');
+        }
+
+        $this->app->automations->save(new \Rts\Domain\Automation\Automation(
+            $a->automationId, $a->name, $a->description, $enabled, $a->trigger, $conditions, $a->actions,
+            $a->delay, $a->priority, $a->maxRetries, $a->retryBackoff, $a->rateLimit, $a->idempotencyKeyTemplate,
+            $a->version + 1, $a->createdAtMillis, $now, 'staff:' . $actor->email,
+        ));
+        $extra = count(array_filter($conditions, AutomationRules::isEditable(...)));
+        $this->app->staffAudit->record($actor, 'EDIT_AUTOMATION', 'automation', $a->automationId,
+            sprintf('%s, %d extra rule%s', $enabled ? 'on' : 'off', $extra, $extra === 1 ? '' : 's'), $now);
+
+        return ActionResult::ok(sprintf('Saved. %s is %s.', $a->name, $enabled ? 'on' : 'off'));
+    }
+
+    // --- safety switches --------------------------------------------------
+
+    /** What each switch's values mean, in the words the Safety screen uses. */
+    public const SWITCH_WORDS = [
+        GateSettings::SMS_ALLOW_SEND => ['Sending texts', ['true' => 'on', 'false' => 'off']],
+        GateSettings::PANCAKE_ALLOW_READS => ['Reading orders from Pancake', ['true' => 'on', 'false' => 'off']],
+        GateSettings::SMS_RECIPIENT_SCOPE => ['Texts go to', [Gates::SCOPE_ALLOWLIST => 'test phones only (test mode)', Gates::SCOPE_ALL_CUSTOMERS => 'customers']],
+    ];
+
+    /** The value of each switch that lets something happen. Setting it is an admin's call. */
+    private const OPENING_VALUE = [
+        GateSettings::SMS_ALLOW_SEND => 'true',
+        GateSettings::PANCAKE_ALLOW_READS => 'true',
+        GateSettings::SMS_RECIPIENT_SCOPE => Gates::SCOPE_ALL_CUSTOMERS,
+    ];
+
+    /**
+     * Flips one safety switch (owner, 2026-12-14). Switching something **off**
+     * is open to a supervisor, so anyone senior can stop texts at once;
+     * switching something **on** is an admin's call and needs the person to
+     * confirm it. Every change is written to the activity log.
+     */
+    public function setSafetySwitch(StaffUser $actor, string $name, string $value, bool $confirmed, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can change safety switches.');
+        }
+        if (!isset(self::SWITCH_WORDS[$name]) || GateSettings::validate($name, $value) === null) {
+            return ActionResult::refused('That switch cannot be set from here.');
+        }
+        [$label, $words] = self::SWITCH_WORDS[$name];
+        $current = $this->currentSwitchValue($name);
+        if ($current === $value) {
+            return ActionResult::ok($label . ' is already ' . $words[$value] . '.');
+        }
+        $opening = self::OPENING_VALUE[$name] === $value;
+        if ($opening && !$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can switch this on. Anyone senior can switch it off.');
+        }
+        if ($opening && !$confirmed) {
+            return ActionResult::refused('Nothing changed. Tick the box to confirm first.');
+        }
+
+        $this->app->gateSettings->set($name, $value, 'staff:' . $actor->email, $now);
+        $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', $name, sprintf('%s: %s → %s', $label, $words[$current] ?? $current, $words[$value]), $now);
+
+        return ActionResult::ok($label . ': ' . $words[$value] . '.');
+    }
+
+    /** Adds a test phone: in test mode, texts go only to these. Admin only. */
+    public function addStaffNumber(StaffUser $actor, string $raw, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can add a number.');
+        }
+        $e164 = \Rts\Domain\Order\PhoneNumber::normalize(trim($raw));
+        if ($e164 === null || !\Rts\Domain\Order\PhoneNumber::isValid($e164)) {
+            return ActionResult::refused('That is not a Philippine mobile number. Type it like 0917 123 4567.');
+        }
+        $numbers = $this->app->currentGates()->recipientAllowlist;
+        if (in_array($e164, $numbers, true)) {
+            return ActionResult::ok(\Rts\Domain\Order\PhoneNumber::mask($e164) . ' is already on the list.');
+        }
+        if (count($numbers) >= GateSettings::MAX_STAFF_NUMBERS) {
+            return ActionResult::refused(sprintf('The list holds at most %d numbers. Remove one first.', GateSettings::MAX_STAFF_NUMBERS));
+        }
+        if ($this->app->customers->findByPhone($e164) !== null) {
+            return ActionResult::refused('That number belongs to a customer. Only test phones go on this list.');
+        }
+        $numbers[] = $e164;
+        $this->app->gateSettings->set(GateSettings::SMS_RECIPIENT_ALLOWLIST, implode(',', $numbers), 'staff:' . $actor->email, $now);
+        $masked = \Rts\Domain\Order\PhoneNumber::mask($e164);
+        $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', GateSettings::SMS_RECIPIENT_ALLOWLIST, 'Test phone added: ' . $masked, $now);
+
+        return ActionResult::ok($masked . ' added. In test mode, texts go to this phone.');
+    }
+
+    /** Removes a test phone. A supervisor may: it only narrows who texts reach. */
+    public function removeStaffNumber(StaffUser $actor, string $numberId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can remove a number.');
+        }
+        $numbers = $this->app->currentGates()->recipientAllowlist;
+        $keep = array_values(array_filter($numbers, static fn (string $n): bool => !hash_equals(self::numberId($n), $numberId)));
+        if (count($keep) === count($numbers)) {
+            return ActionResult::refused('That number is not on the list.');
+        }
+        $removed = array_values(array_diff($numbers, $keep))[0];
+        $this->app->gateSettings->set(GateSettings::SMS_RECIPIENT_ALLOWLIST, implode(',', $keep), 'staff:' . $actor->email, $now);
+        $masked = \Rts\Domain\Order\PhoneNumber::mask($removed);
+        $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', GateSettings::SMS_RECIPIENT_ALLOWLIST, 'Test phone removed: ' . $masked, $now);
+
+        return ActionResult::ok($masked . ' removed.');
+    }
+
+    /** A stand-in for a number in a form, so the page never carries it in full. */
+    public static function numberId(string $e164): string
+    {
+        return substr(hash('sha256', 'staff-phone:' . $e164), 0, 16);
+    }
+
+    private function currentSwitchValue(string $name): string
+    {
+        $gates = $this->app->currentGates();
+
+        return match ($name) {
+            GateSettings::SMS_ALLOW_SEND => $gates->smsAllowSend ? 'true' : 'false',
+            GateSettings::PANCAKE_ALLOW_READS => $gates->pancakeAllowReads ? 'true' : 'false',
+            GateSettings::SMS_RECIPIENT_SCOPE => $gates->smsToAllCustomers ? Gates::SCOPE_ALL_CUSTOMERS : Gates::SCOPE_ALLOWLIST,
+            default => '',
+        };
+    }
+
     // --- staff accounts ---------------------------------------------------
 
     public function addStaff(StaffUser $actor, string $email, string $roleName, string $password, int $now): ActionResult
@@ -462,7 +621,7 @@ final class StaffActions
         }
         $this->app->staffAudit->record($actor, 'ADD_STAFF', 'staff', $user->staffId, $user->email . ' as ' . $role->value, $now);
 
-        return ActionResult::ok(sprintf('Account created for %s. Give them the password privately; they can change it under "My account".', $user->email));
+        return ActionResult::ok(sprintf('Account created for %s. They can change the password under "My account".', $user->email));
     }
 
     public function updateStaff(StaffUser $actor, string $staffId, string $roleName, bool $active, int $now): ActionResult

@@ -39,6 +39,9 @@ foreach ($counts as $n) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F172A">
 <title><?= T::e($title) ?> · Velotix</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <style>
   /* Velotix design (velotix.de, read 2026-12-14): ink #0F172A, teal #00826F
      turning #00A88E on hover, borders #E2E8F0, light #F8FAFC, font Outfit.
@@ -270,7 +273,7 @@ foreach ($counts as $n) {
   @media (max-width: 759px) { .btn { min-height: 44px; white-space: normal; } .btn.small { min-height: 40px; } }
   form.inline { display: inline; margin: 0; }
   label.field { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink-3); margin-bottom: 5px; }
-  input[type=text], input[type=search], input[type=email], input[type=password], input[type=date], input[type=number], select, textarea {
+  input[type=text], input[type=tel], input[type=search], input[type=email], input[type=password], input[type=date], input[type=number], select, textarea {
     width: 100%; font: inherit; font-size: 15px; color: var(--text); background: #fff;
     border: 1.5px solid var(--line-2); border-radius: var(--radius-sm); padding: 9px 12px; min-height: 44px; }
   textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
@@ -349,6 +352,139 @@ foreach ($counts as $n) {
                       background: var(--teal); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
   .reply-box { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
   .pager { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); }
+  /* ---- safety switches ---- */
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .row-gap.between { justify-content: space-between; }
+  .grid-even { display: grid; gap: 16px; margin-bottom: 16px; }
+  .grid-even > * { min-width: 0; margin-bottom: 0; }
+  @media (min-width: 1000px) { .grid-even { grid-template-columns: 1fr 1fr; } }
+  .live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+  .live-pill .dot, .seen .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
+  .live-pill.on { background: var(--teal-soft); color: var(--teal-ink); }
+  .live-pill.off { background: var(--soft); color: var(--ink-3); }
+  .switch-grid { display: grid; gap: 16px; margin-bottom: 16px; }
+  @media (min-width: 900px) { .switch-grid { grid-template-columns: 1fr 1fr; } }
+  .switch-card { margin-bottom: 0; display: flex; flex-direction: column; gap: 12px; }
+  .switch-card.is-on { border-color: #99D5CA; }
+  .switch-top { display: flex; align-items: center; gap: 12px; }
+  .switch-top h2 { margin: 0; flex: 1; font-size: 17px; }
+  .switch-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--soft); color: var(--ink-3); flex: none; }
+  .is-on .switch-icon { background: var(--teal); color: #fff; }
+  .state-pill { font-size: 13px; font-weight: 700; padding: 4px 12px; border-radius: 999px; letter-spacing: .02em; }
+  .state-pill.on { background: var(--teal); color: #fff; }
+  .state-pill.off { background: var(--soft); color: var(--ink-3); border: 1px solid var(--line); }
+  .switch-text { color: var(--muted); margin: 0; }
+  .switch-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink-3); flex: 1 1 220px; }
+  .confirm input { margin-top: 3px; }
+  .switch-foot { font-size: 12.5px; color: var(--faint); }
+  .switch-card .switch-foot { border-top: 1px solid var(--line); padding-top: 10px; margin-top: auto; }
+  .options { display: grid; gap: 10px; margin-bottom: 10px; }
+  @media (min-width: 560px) { .options { grid-template-columns: 1fr 1fr; } }
+  .option { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); }
+  .option strong { display: block; color: var(--ink-3); font-weight: 600; }
+  .option span:not(.radio) { font-size: 13px; }
+  .option .radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-2); flex: none; margin-top: 2px; }
+  .option.chosen { border-color: var(--teal); background: var(--teal-soft); }
+  .option.chosen strong { color: var(--teal-ink); }
+  .option.chosen .radio { border: 5px solid var(--teal); background: #fff; }
+  .option.chosen.warnline { border-color: #F59E0B; background: var(--warn-soft); }
+  .option.chosen.warnline .radio { border-color: #D97706; }
+  .send-card { margin-bottom: 16px; }
+  .send-card .card-top { flex-wrap: wrap; }
+  .send-cols { display: grid; gap: 4px 28px; }
+  @media (min-width: 1000px) { .send-cols { grid-template-columns: 1.2fr 1fr; } .send-cols.one { grid-template-columns: 1fr; } }
+  .mode-switch { margin: 4px 0 0; }
+  .note-bad { display: flex; gap: 8px; align-items: center; background: var(--bad-soft); color: var(--bad); padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+  .sub-title .count-pill { margin-left: 4px; }
+  .tiles.five .k { display: block; }
+  @media (min-width: 1100px) { .tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .head-chips { margin-top: 10px; }
+  .head-chips .chip svg.i { width: 14px; height: 14px; }
+  .filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .filter-row .search-field input { min-height: 44px; font-size: 15px; }
+  .history { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; font-weight: 500; }
+  .h-ok { color: var(--ok); } .h-bad { color: var(--bad); } .h-mute { color: var(--faint); }
+  details.more.card { padding: 14px 18px; }
+  .sub-title { margin: 20px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .number-list, .device-list, .locked-list, .history-list { list-style: none; margin: 0; padding: 0; }
+  .number-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .number-list .num { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .number-list .num svg.i { color: var(--faint); }
+  .add-number { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .add-number input { flex: 1 1 180px; width: auto; }
+  .scope-back { margin-top: 14px; }
+  details.wide-open { margin-top: 16px; }
+  details.wide-open summary { cursor: pointer; font-weight: 600; color: var(--warn); font-size: 14px; }
+  .warn-box { margin-top: 10px; padding: 14px; border-radius: 12px; background: var(--warn-soft); color: #78350F; font-size: 13.5px; }
+  .warn-box ul { margin: 0 0 12px; padding-left: 18px; }
+  .warn-box input[type=text] { flex: 1 1 160px; width: auto; }
+  .device-list li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .device-list li:last-child { border-bottom: 0; }
+  .device-icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--soft); color: var(--faint); flex: none; }
+  .device-icon.online { background: var(--teal-soft); color: var(--teal); }
+  .device-main { flex: 1 1 180px; min-width: 0; }
+  .device-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  @media (max-width: 559px) { .device-side { align-items: flex-start; padding-left: 50px; } }
+  .seen { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--faint); }
+  .seen.online { color: var(--ok); }
+  .locked-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+  .locked-list li:last-child, .history-list li:last-child { border-bottom: 0; }
+  .locked-list li > span:first-of-type { flex: 1; }
+  .locked-list svg.i { color: var(--hint); }
+  .history-list li { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  /* ---- search ---- */
+  .side-search { position: relative; margin: 4px 0 6px; }
+  .side-search svg.i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--hint); width: 17px; height: 17px; pointer-events: none; }
+  .side-search input { width: 100%; background: var(--ink-2); border: 1px solid var(--ink-3); color: #fff; border-radius: var(--radius-sm);
+    padding: 9px 12px 9px 38px; font: inherit; font-size: 14px; min-height: 40px; }
+  .side-search input::placeholder { color: var(--hint); }
+  .side-search input:focus { outline: none; border-color: var(--teal-hover); background: var(--ink); }
+  .topbar .search-btn { margin-left: auto; display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 10px;
+    border: 1px solid var(--ink-3); color: #E2E8F0; }
+  .search-btn + .menu-btn { margin-left: 8px; }
+  .topbar .search-btn:hover { border-color: var(--teal-hover); color: #fff; }
+  @media (min-width: 1024px) { .topbar .search-btn { display: none; } }
+  .search-big { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .search-field { position: relative; flex: 1 1 260px; display: block; }
+  .search-field svg.i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+  .search-field input { width: 100%; padding-left: 42px !important; min-height: 46px; font-size: 16px; }
+  .result-list { list-style: none; margin: 0; padding: 0; }
+  .result-list a { display: flex; gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); color: var(--ink); }
+  .result-list li:last-child a { border-bottom: 0; }
+  .result-list a:hover { background: var(--soft); text-decoration: none; }
+  .result-list a > span { display: flex; flex-direction: column; }
+  .result-list svg.i { color: var(--faint); flex: none; }
+  .card-top.pad { padding: 16px 18px 4px; }
+  /* ---- automations ---- */
+  .auto-list { display: grid; gap: 12px; margin-bottom: 16px; }
+  .auto-card { margin-bottom: 0; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+  .auto-flow { display: flex; gap: 14px; align-items: flex-start; flex: 1 1 420px; min-width: 0; }
+  .auto-main { flex: 1; min-width: 0; }
+  .auto-when { font-weight: 600; font-size: 15.5px; }
+  .auto-then { display: flex; gap: 6px; align-items: center; color: var(--ink-3); margin-top: 2px; }
+  .auto-then svg.i { color: var(--teal); width: 16px; height: 16px; flex: none; }
+  .auto-rules { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .auto-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+  .auto-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .auto-card.is-off .auto-when, .auto-card.is-off .auto-then { color: var(--faint); }
+  @media (max-width: 759px) { .auto-side { align-items: flex-start; text-align: left; } .auto-flow { flex-wrap: wrap; } }
+  .toggle-row { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .toggle-row input { margin-top: 4px; }
+  .toggle-row > span { display: flex; flex-direction: column; }
+  .rule-list { list-style: none; margin: 0; padding: 0; }
+  .rule-list li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; font-size: 14px; }
+  .rule-list li svg.i { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--hint); }
+  .rule-list li.pass svg.i { color: var(--ok); }
+  .rule-list li.fail { color: var(--bad); }
+  .rule-list li.fail svg.i { color: var(--bad); }
+  .rule-grid { display: grid; gap: 6px 12px; }
+  @media (min-width: 640px) { .rule-grid { grid-template-columns: repeat(3, 1fr); grid-auto-flow: column; grid-template-rows: auto auto; } }
+  .store-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .store-pick legend { margin-bottom: 6px; }
+  .verdict { display: flex; gap: 8px; align-items: center; margin: 14px 0 8px; padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+  .verdict.yes { background: var(--ok-soft); color: var(--ok); }
+  .verdict.no { background: var(--warn-soft); color: var(--warn); }
 </style>
 </head>
 <body>
@@ -356,10 +492,16 @@ foreach ($counts as $n) {
 <input type="checkbox" id="nav-toggle" aria-label="Show the menu">
 <header class="topbar">
   <a class="logo" href="/" aria-label="Velotix: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="138" height="18"></a>
+  <a class="search-btn" href="/search" aria-label="Search"><?= T::icon('search') ?></a>
   <label class="menu-btn" for="nav-toggle"><?= T::icon('menu') ?> Menu<?php if ($waiting > 0): ?> <span class="count" title="Waiting for someone"><?= $waiting ?></span><?php endif; ?></label>
 </header>
 <nav class="sidebar" aria-label="Main">
   <div class="brandmark"><a href="/" aria-label="Velotix: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="153" height="20"></a></div>
+  <form class="side-search" method="get" action="/search" role="search">
+    <label class="sr-only" for="side-q">Search</label>
+    <?= T::icon('search') ?>
+    <input id="side-q" type="search" name="q" list="search-suggest" autocomplete="off" placeholder="Search everything" value="<?= T::e(($path === '/search') ? ($q ?? '') : '') ?>">
+  </form>
   <div class="group">Daily work</div>
   <?php foreach ($nav as [$href, $label, $count, $icon, $hint]): ?>
     <a href="<?= T::e($href) ?>" title="<?= T::e($hint) ?>"<?= $current($href) ?>><?= T::icon($icon) ?><?= T::e($label) ?><?php if ((int) $count > 0): ?><span class="count" title="<?= (int) $count ?> waiting"><?= (int) $count ?></span><?php endif; ?></a>
@@ -380,6 +522,11 @@ foreach ($counts as $n) {
     </div>
   <?php endif; ?>
 </nav>
+<datalist id="search-suggest">
+<?php foreach ($searchSuggestions ?? [] as $sug): ?>
+  <option value="<?= T::e($sug['value']) ?>" label="<?= T::e($sug['label']) ?>"></option>
+<?php endforeach; ?>
+</datalist>
 <main id="main">
 <?php if (!empty($flash)): ?>
   <div class="flash <?= $flash['ok'] ? 'ok' : 'err' ?>" role="status"><?= T::icon($flash['ok'] ? 'check' : 'alert') ?><span><?= T::e($flash['message']) ?></span></div>

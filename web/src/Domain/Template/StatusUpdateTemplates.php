@@ -47,7 +47,7 @@ final class StatusUpdateTemplates
      * The shipped text. The owner (2026-12-14): after Shipped the next update
      * comes from J&T's own text, not from this platform - so it says so.
      */
-    public const COURIER_RECEIVED_BODY = '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+    public const COURIER_RECEIVED_BODY = '{{store_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
         . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
         . 'at sagutin ang tawag ng rider. Hintayin lang po ang text ng J&T para sa susunod na update. Salamat po!';
 
@@ -60,7 +60,7 @@ final class StatusUpdateTemplates
      */
     public const SUPERSEDED = [
         // Shipped, before "wait for J&T's text" (2026-12-14).
-        '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+        '{{store_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
             . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
             . 'at sagutin ang tawag ng rider. Salamat po!' => self::COURIER_RECEIVED,
         // Cancelled, when it named a website (release cd360e7).
@@ -72,7 +72,7 @@ final class StatusUpdateTemplates
      * the shop website. Replaced the same day: no links in texts. Kept only so
      * `install` can recognise an unedited copy and reword it.
      */
-    public const CANCELLED_BODY_WITH_WEBSITE = '{{brand_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
+    public const CANCELLED_BODY_WITH_WEBSITE = '{{store_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
         . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang '
         . '{{website}}. Salamat po!';
 
@@ -109,11 +109,11 @@ final class StatusUpdateTemplates
             name: 'Confirmation request (sent by staff)',
             description: 'Sent when a staff member presses "Ask customer to confirm". A reply of OO or YES confirms the order and clears its risk.',
             language: 'fil-PH',
-            body: '{{brand_name}}: Hi {{customer_name}}, paki-confirm lang po ang order {{order_number}}: '
+            body: '{{store_name}}: Hi {{customer_name}}, paki-confirm lang po ang order {{order_number}}: '
                 . '{{item_summary}}, {{total_payable}} babayaran pagdating, ipapadala sa {{full_address}}. '
                 . 'Kung tama po lahat, mag-reply lang ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po!',
             variables: [
-                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
                 TemplateVariable::required('order_number', 'The order number the customer knows'),
                 TemplateVariable::required('item_summary', 'First item and how many more'),
@@ -138,7 +138,7 @@ final class StatusUpdateTemplates
             TemplateCategory::ORDER_PROCESSING,
             'Order confirmed (being prepared)',
             'Sent when Pancake confirms the order or starts preparing it - once per order.',
-            '{{brand_name}}: Hi {{customer_name}}, confirmed na po ang order {{order_number}} '
+            '{{store_name}}: Hi {{customer_name}}, confirmed na po ang order {{order_number}} '
                 . 'at inihahanda na namin. Mag-reply lang po dito kung may kailangang baguhin.',
             [],
             $nowMillis,
@@ -152,7 +152,7 @@ final class StatusUpdateTemplates
             TemplateCategory::ORDER_PACKED,
             'Order packed',
             'Sent when Pancake marks the order packed or waiting for pickup.',
-            '{{brand_name}}: Hi {{customer_name}}, naka-pack na po ang order {{order_number}} '
+            '{{store_name}}: Hi {{customer_name}}, naka-pack na po ang order {{order_number}} '
                 . 'at hinihintay na lang ang courier. Pakihanda po ang {{total_payable}} pagdating.',
             [TemplateVariable::required('total_payable', 'Cash due at the door, with currency')],
             $nowMillis,
@@ -183,7 +183,7 @@ final class StatusUpdateTemplates
             TemplateCategory::DELIVERED,
             'Delivered',
             'Sent when Pancake marks the order received or the cash collected.',
-            '{{brand_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
+            '{{store_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
                 . 'Salamat po sa pagbili! May tanong? Mag-reply lang po dito.',
             [],
             $nowMillis,
@@ -198,7 +198,7 @@ final class StatusUpdateTemplates
             'Order cancelled',
             'Sent once when Pancake marks the order cancelled - the last text the order gets. '
                 . 'Not sent to a customer who said they never placed the order.',
-            '{{brand_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
+            '{{store_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
                 . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, mag-reply lang po dito. '
                 . 'Salamat po!',
             [],
@@ -224,7 +224,7 @@ final class StatusUpdateTemplates
             language: 'fil-PH',
             body: $body,
             variables: array_merge([
-                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
                 TemplateVariable::required('order_number', 'The order number the customer knows'),
             ], $extra),

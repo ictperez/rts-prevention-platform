@@ -7,6 +7,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0F172A">
 <title>Sign in · Velotix</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <style>
   @font-face { font-family: "Outfit"; font-style: normal; font-weight: 300 800; font-display: swap;
                src: url("/assets/outfit-latin.woff2") format("woff2"); }

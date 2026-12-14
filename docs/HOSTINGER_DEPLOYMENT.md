@@ -728,3 +728,54 @@ counts texts by status. The coloured left edges on cards and the explanation lin
 page heading are gone; the Corrections page keeps one line saying nothing changes on an order
 until a person changes it in Pancake.
 
+
+### 10.8 Safety switches on the screen, search, customers, automations (2026-12-14)
+
+The owner: *"update safety switches so we can switch everything anytime"*, *"add a smart
+search ... so it suggests stored data already"*, *"in Customers, update the information"*,
+*"in SMS Templates, remove the version"*, *"improve Automations"*, *"Staff phone is just for
+testing ... if on test mode, that's where the staff phone number only would go"*, *"brand
+name should be changed to the store name"*, and a new favicon.
+
+What changed:
+
+- **Safety switches work from the screen.** *Sending texts* and *Reading orders from Pancake*
+  each have an On/Off switch. A setting made here is stored in the database and **replaces the
+  value in `.env`** until changed again; until then the screen says "From the setup file".
+  - Switching **on** is for an admin and needs the box ticked. Switching **off** is open to
+    supervisors too, so anyone senior can stop texts at once. Each change is in the activity
+    log with the person's name.
+  - Switching sending off also holds texts already waiting for the phone; they go when it is
+    switched on again, unless they have expired. Texts the platform refused while sending was
+    off are not sent later.
+- **How texts are sent.** Lists the SIMs that send (masked number, online or last seen, texts
+  waiting) and shows one of two modes:
+  - **Test mode**: texts go only to the test phones listed under it. An admin adds a test
+    phone; a supervisor can remove one. A number that belongs to a customer is refused.
+  - **Customers**: texts go to customers. Switching to it needs the word `CUSTOMERS` typed.
+    **Do not switch to it until SMART has answered in writing and the legal review is done
+    (§8).** Coming back to Test mode is one button.
+  - A new SIM is still added on the server (§4: `gateway:issue-code`, then
+    `gateway:activate`); it then appears in this list.
+- Pancake writes, courier bookings and AI actions are shown **locked off**: nothing behind
+  them is built, so they cannot be switched on.
+- **Search** on every screen (the box in the side bar; the magnifier on a phone). Typing
+  suggests stores, order numbers, customer names, products, cities and waybills already
+  stored; phone numbers are never suggested. An exact order number or waybill opens the order.
+- **Customers**: tabs (ordering now, at risk now, returned before, ordered 2+ times, asked not
+  to be texted), and a page per customer with orders, how many were received or returned,
+  amounts paid and still to collect, conversations and the last texts.
+- **SMS Templates** no longer show version numbers (each save is still kept). The store name
+  in a text is now written `{{store_name}}`; `install` renames `{{brand_name}}` in the saved
+  templates, keeping the rest of the wording.
+- **Automations** are listed in order-journey order with what each did in the last 30 days.
+  A supervisor can switch one on or off and add rules: order amount between two values, risk
+  level at most, complete address only, chosen stores. *Try it on an order* shows whether it
+  would send, rule by rule, and sends nothing.
+- A new tab icon (favicon).
+
+Install as in §10.2, backing up the database first (e.g. `rts-before-switches.sqlite`). After
+`install`, open **Safety switches** and check that it matches what you expect: with nothing
+changed on the screen, it shows the `.env` values.
+
+To undo a switch, use the screen. To undo the release, put the backup back (§10.5).

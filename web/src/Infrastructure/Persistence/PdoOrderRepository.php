@@ -171,8 +171,22 @@ final class PdoOrderRepository implements OrderRepository
         }
         if ($query->search !== '') {
             $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $query->search) . '%';
-            $parts = ["o.order_id LIKE ? ESCAPE '\\'", "o.pancake_order_id LIKE ? ESCAPE '\\'", "c.name LIKE ? ESCAPE '\\'", "o.waybill_no LIKE ? ESCAPE '\\'"];
-            array_push($args, $like, $like, $like, $like);
+            $parts = [
+                "o.order_id LIKE ? ESCAPE '\\'",
+                "o.pancake_order_id LIKE ? ESCAPE '\\'",
+                "c.name LIKE ? ESCAPE '\\'",
+                "o.waybill_no LIKE ? ESCAPE '\\'",
+                // What was ordered, and where it is going.
+                "o.items_json LIKE ? ESCAPE '\\'",
+                "o.city_municipality LIKE ? ESCAPE '\\'",
+                "o.province LIKE ? ESCAPE '\\'",
+                // The store, or the Facebook page/account the order came from.
+                "o.order_id IN (SELECT k.order_id FROM order_source_keys k
+                    LEFT JOIN store_source_keys sk ON sk.source_key = k.source_key
+                    LEFT JOIN stores s ON s.store_id = sk.store_id
+                    WHERE k.source_key LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\')",
+            ];
+            array_push($args, $like, $like, $like, $like, $like, $like, $like, $like, $like);
             $digits = preg_replace('/\D+/', '', $query->search) ?? '';
             if (strlen($digits) >= 4) {
                 // A phone number as staff type it: 0917..., 917..., or the last digits.

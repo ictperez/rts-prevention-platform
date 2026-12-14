@@ -38,6 +38,7 @@ final readonly class EvaluationContext
         ?Customer $customer,
         ?bool $awarenessIssued = null,
         ?bool $customerDeniedOrder = null,
+        ?string $storeId = null,
     ): self
     {
         $fields = [
@@ -63,6 +64,11 @@ final readonly class EvaluationContext
         // when unknown, so a condition on it is false, not a guess.
         if ($customerDeniedOrder !== null) {
             $fields['order.customer_denied_order'] = $customerDeniedOrder;
+        }
+        // The store the order's page is linked to; "" when it is linked to none,
+        // so a "only these stores" rule is false for it rather than unknown.
+        if ($storeId !== null) {
+            $fields['order.store_id'] = $storeId;
         }
 
         return new self($fields);

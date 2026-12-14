@@ -163,7 +163,7 @@ prioritise, in order: **order awareness · address accuracy · delivery readines
 ### 3.2 Illustrative shape — not final copy
 
 ```
-{{brand_name}}: Hi {{customer_name}}, your order {{order_no}} is confirmed.
+{{store_name}}: Hi {{customer_name}}, your order {{order_no}} is confirmed.
 {{item_summary}}
 Total on delivery: {{cod_total}}
 Deliver to: {{address_short}}
@@ -177,7 +177,7 @@ message and we'll update it. Details: {{review_url}}
 **Note the opening.** Under the MVP transport
 ([`SMS_GATEWAY_ARCHITECTURE.md`](SMS_GATEWAY_ARCHITECTURE.md)) the message
 arrives from an ordinary mobile number with no branded sender ID, so
-`{{brand_name}}` must be the **first thing in the body**. It is the only thing
+`{{store_name}}` (until 2026-12-14 `{{brand_name}}`) must be the **first thing in the body**. It is the only thing
 telling the customer this is not a scam.
 
 **This is a shape, not approved copy.** Final wording is owner-approved and

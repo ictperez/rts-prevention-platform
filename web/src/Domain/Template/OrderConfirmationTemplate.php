@@ -48,7 +48,7 @@ final class OrderConfirmationTemplate
      * step with its own text, and saying it first would make that text
      * meaningless.
      */
-    public const BODY = '{{brand_name}}: Hi {{customer_name}}, we received your order {{order_number}} '
+    public const BODY = '{{store_name}}: Hi {{customer_name}}, we received your order {{order_number}} '
         . '({{item_summary}}). Please prepare {{total_payable}} '
         . 'for payment on delivery to {{delivery_address}}. '
         . 'If everything is correct, no action is needed. '
@@ -59,7 +59,7 @@ final class OrderConfirmationTemplate
      * The version 1 default, which said "is confirmed". Kept only so that
      * `install` can recognise an unedited copy of it and upgrade it.
      */
-    public const BODY_V1 = '{{brand_name}}: Hi {{customer_name}}, your order {{order_number}} '
+    public const BODY_V1 = '{{store_name}}: Hi {{customer_name}}, your order {{order_number}} '
         . '({{item_summary}}) is confirmed. Please prepare {{total_payable}} '
         . 'for payment on delivery to {{delivery_address}}. '
         . 'If everything is correct, no action is needed. '
@@ -84,7 +84,7 @@ final class OrderConfirmationTemplate
             language: 'en-PH',
             body: self::BODY,
             variables: [
-                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
                 TemplateVariable::required('order_number', 'So they can refer to it when they reply'),
                 TemplateVariable::required('item_summary', 'What was ordered - truncated deterministically'),

@@ -24,7 +24,7 @@
       <select id="role" name="role"><?php foreach (StaffRole::cases() as $r): ?><option value="<?= T::e($r->value) ?>" <?= $r === StaffRole::AGENT ? 'selected' : '' ?>><?= T::e($r->label()) ?></option><?php endforeach; ?></select></div>
     <div><label class="field" for="pw">Starting password</label><input id="pw" type="password" name="password" minlength="<?= (int) $minLength ?>" required autocomplete="new-password"></div>
   </div>
-  <div class="row-gap"><span class="muted tiny">At least <?= (int) $minLength ?> characters. Tell them privately, not in a group chat; they can change it under "My account".</span>
+  <div class="row-gap"><span class="muted tiny">The password needs at least <?= (int) $minLength ?> characters. The person can change it later under "My account".</span>
     <button class="btn primary" type="submit" style="margin-left:auto">Add account</button></div>
 </form>
 

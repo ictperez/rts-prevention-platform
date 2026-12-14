@@ -16,19 +16,25 @@ declare(strict_types=1);
 // file there and arrives here instead. Only plain names of files that exist in
 // assets/, with a known type, are served.
 $assetPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+// Browsers ask for /favicon.ico on their own; answer with the PNG icon.
+if ($assetPath === '/favicon.ico') {
+    $assetPath = '/assets/favicon-32.png';
+}
 if (str_starts_with($assetPath, '/assets/')) {
-    $assetTypes = ['png' => 'image/png', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8'];
+    $assetTypes = ['png' => 'image/png', 'svg' => 'image/svg+xml', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8'];
     $assetName = substr($assetPath, strlen('/assets/'));
     $assetFile = __DIR__ . '/assets/' . $assetName;
     $assetType = $assetTypes[pathinfo($assetName, PATHINFO_EXTENSION)] ?? null;
     if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $assetName) === 1 && $assetType !== null && is_file($assetFile)) {
-        if (PHP_SAPI === 'cli-server') {
+        if (PHP_SAPI === 'cli-server' && str_starts_with((string) ($_SERVER['REQUEST_URI'] ?? ''), '/assets/')) {
             return false;
         }
         header('Content-Type: ' . $assetType);
         header('Content-Length: ' . (string) filesize($assetFile));
         header('Cache-Control: public, max-age=604800');
         header('X-Content-Type-Options: nosniff');
+        // An SVG opened on its own is a document: let it run nothing.
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
             readfile($assetFile);
         }

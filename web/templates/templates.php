@@ -14,8 +14,7 @@ $canEdit = isset($staffRole) && $staffRole->canConfigure(); ?>
       <div class="row-gap">
         <strong style="font-size:16px"><?= T::e($t->name) ?></strong>
         <span class="chip <?= $t->enabled ? 'ok' : 'mute' ?>" title="<?= $t->enabled ? 'Sent when its status is reached' : 'Never sent' ?>"><?= $t->enabled ? 'On' : 'Off' ?></span>
-        <span class="muted tiny">v<?= (int) $t->version ?> · <?= T::e($t->language) ?> · <?= T::e($t->category->value) ?>
-          · edited by <?= T::e($t->updatedBy) ?></span>
+        <span class="muted tiny">Last edited by <?= T::e(preg_replace('/^staff:/', '', $t->updatedBy)) ?></span>
         <?php if ($canEdit): ?><a class="btn small" style="margin-left:auto" href="/templates/<?= T::e($t->templateId) ?>"><?= T::icon('edit') ?>Edit wording</a><?php endif; ?>
       </div>
       <p class="muted small" style="margin:6px 0"><?= T::e($t->description) ?></p>

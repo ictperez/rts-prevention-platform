@@ -36,6 +36,21 @@ final class StaffAuditLog
         ]);
     }
 
+    /** @return list<array{at:int,email:string,detail:string}> */
+    public function recentForAction(string $action, int $limit = 20): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT at, staff_email, detail FROM staff_audit WHERE action = ? ORDER BY at DESC, audit_id DESC LIMIT ?',
+        );
+        $stmt->execute([$action, $limit]);
+
+        return array_map(static fn (array $r): array => [
+            'at' => (int) $r['at'],
+            'email' => (string) $r['staff_email'],
+            'detail' => (string) $r['detail'],
+        ], $stmt->fetchAll());
+    }
+
     /** @return list<array{at:int,email:string,action:string,resource_type:string,resource_id:string,detail:string}> */
     public function recent(int $limit = 200, ?string $resourceId = null): array
     {

@@ -53,6 +53,8 @@ explicit production release is authorized:
 
 - **No production credentials.** Sandbox/test accounts only.
 - **No real SMS sends.** `SMS_ALLOW_SEND=false` — messages go to a local outbox.
+  On the live site an admin can switch it on the Safety screen; to customers
+  only after the owner's written decision.
 - **No writes to real Pancake orders.** `PANCAKE_ALLOW_WRITES=false`.
 - **No real courier bookings.** `JNT_ALLOW_BOOKING=false`.
 - **No customer PII in the repository.** No CSV dumps, no screenshots with
@@ -229,6 +231,16 @@ platform's stored orders from a page name no longer used (Stores screen, or
 `orders:clear-source`): Pancake is untouched, orders with customer contact and
 all audit stay, and the sync does not bring cleared orders back. Owner steps:
 `docs/HOSTINGER_DEPLOYMENT.md` §10.7.
+
+**Owner controls (2026-12-14).** The Safety screen switches sending texts and
+reading Pancake on and off at any time (on: admin, with a confirmation; off:
+supervisor and up; every change logged). "How texts are sent" lists the SIMs
+and is either Test mode (only the test phones listed there) or Customers, which
+stays the owner's decision. A search box on every screen suggests stored data;
+customers have their own page with order history and returns; template screens
+show no version numbers and the store name variable is `{{store_name}}`;
+automations show recent results, take extra rules and can be tried on an order
+without sending. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.8.
 
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume

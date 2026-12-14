@@ -694,6 +694,17 @@ final class Database
             // Pancake orders staff cleared from the platform (their stored copy
             // was deleted on purpose). The sync skips them, so a later change in
             // Pancake does not bring them back.
+            // Safety switches set by an admin on the Safety screen. A row here
+            // replaces the .env value of the same name; no row means the .env
+            // value (or its safe default) applies. Changes are written to
+            // staff_audit as well, so this table only ever holds the current value.
+            'CREATE TABLE IF NOT EXISTS gate_settings (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS pancake_cleared_orders (
                 pancake_order_id TEXT PRIMARY KEY,
                 order_id TEXT NOT NULL,

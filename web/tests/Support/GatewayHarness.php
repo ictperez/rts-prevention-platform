@@ -53,6 +53,7 @@ final class GatewayHarness
     private GatewayHttp $http;
     private GatewayQueueTransport $transport;
     private SmsDispatcher $queueDispatcher;
+    private ?Gates $trafficGates = null;
 
     public function __construct(
         public readonly GatewayConfig $config = new GatewayConfig(),
@@ -87,6 +88,16 @@ final class GatewayHarness
     public function advanceSeconds(int $seconds): void
     {
         $this->now += $seconds * 1000;
+        $this->rebuild();
+    }
+
+    /**
+     * Gives the traffic API the gates the Safety screen would: null (the
+     * default) leaves the lease endpoint as it was before the switches existed.
+     */
+    public function useTrafficGates(?Gates $gates): void
+    {
+        $this->trafficGates = $gates;
         $this->rebuild();
     }
 
@@ -247,6 +258,7 @@ final class GatewayHarness
             $this->app->tasks,
             $clock,
             $this->config,
+            $this->trafficGates,
         );
         $this->http = new GatewayHttp(
             $this->api,

@@ -136,6 +136,21 @@ final class PdoAutomationRepository implements AutomationRepository
         ]);
     }
 
+    /** @return array<string,array<string,int>> automation id => outcome => runs since the given time */
+    public function outcomeCountsSince(int $sinceMillis): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT automation_id, outcome, COUNT(*) AS n FROM automation_runs WHERE started_at >= ? GROUP BY automation_id, outcome',
+        );
+        $stmt->execute([$sinceMillis]);
+        $counts = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $counts[(string) $r['automation_id']][(string) $r['outcome']] = (int) $r['n'];
+        }
+
+        return $counts;
+    }
+
     public function hasRunWithKey(string $idempotencyKey): bool
     {
         // Only a run that actually executed claims a key. A SKIPPED_DUPLICATE

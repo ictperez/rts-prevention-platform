@@ -47,7 +47,26 @@ final class AutomationEngine
         private readonly ConditionEvaluator $evaluator = new ConditionEvaluator(),
         private readonly ?MessageRepository $messages = null,
         private readonly ?\Rts\Domain\Repository\ConversationRepository $conversations = null,
+        private readonly ?\Rts\Domain\Repository\StoreRepository $stores = null,
     ) {
+    }
+
+    /** What an automation's rules read for this order: also used to test a rule on the screen. */
+    public function contextFor(Order $order): EvaluationContext
+    {
+        return EvaluationContext::forOrder(
+            $order,
+            $this->customers->find($order->customerId),
+            $this->awarenessIssued($order),
+            $this->customerDeniedOrder($order),
+            $this->stores === null ? null : ($this->stores->storeIdForOrder($order->orderId) ?? ''),
+        );
+    }
+
+    /** @return list<\Rts\Domain\Automation\ConditionResult> each rule of the automation, checked against this order */
+    public function check(Automation $automation, Order $order): array
+    {
+        return $this->evaluator->evaluateAll($automation->conditions, $this->contextFor($order))['results'] ?? [];
     }
 
     /**
@@ -62,12 +81,7 @@ final class AutomationEngine
         string $sourceEventId = '',
         string $correlationId = '',
     ): array {
-        $context = EvaluationContext::forOrder(
-            $order,
-            $this->customers->find($order->customerId),
-            $this->awarenessIssued($order),
-            $this->customerDeniedOrder($order),
-        );
+        $context = $this->contextFor($order);
         $correlationId = $correlationId !== '' ? $correlationId : 'corr_' . bin2hex(random_bytes(6));
 
         $runs = [];

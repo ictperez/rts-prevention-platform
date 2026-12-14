@@ -74,6 +74,16 @@ final class Template
         return $at->format($withYear ? 'M j, Y g:i A' : 'M j, g:i A');
     }
 
+    /** A day as staff in the Philippines read it: "Dec 14, 2026". */
+    public static function date(?int $millis): string
+    {
+        if ($millis === null || $millis <= 0) {
+            return '—';
+        }
+
+        return (new \DateTimeImmutable('@' . intdiv($millis, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('M j, Y');
+    }
+
     /** "5 min ago", "3 h ago", "2 d ago". */
     public static function ago(?int $millis, int $nowMillis): string
     {
@@ -132,6 +142,15 @@ final class Template
         return '<span class="risk r-' . self::e($level->value) . '">' . self::e(ucfirst(strtolower($level->value))) . '</span>';
     }
 
+    /** An amount as staff read it: "₱1,250" or "₱1,250.50". Pesos get the sign; other currencies their code. */
+    public static function money(float $amount, string $currency = 'PHP'): string
+    {
+        $decimals = abs($amount - round($amount)) < 0.005 ? 0 : 2;
+        $number = number_format($amount, $decimals);
+
+        return $currency === 'PHP' || $currency === '' ? '₱' . $number : $currency . ' ' . $number;
+    }
+
     /** A code such as IN_PROGRESS as words: "In progress". */
     public static function words(string $code): string
     {
@@ -180,6 +199,9 @@ final class Template
             'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
             'back' => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
             'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+            'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+            'download' => '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+            'power' => '<path d="M12 3v9"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/>',
         ];
         $path = $paths[$name] ?? '';
 

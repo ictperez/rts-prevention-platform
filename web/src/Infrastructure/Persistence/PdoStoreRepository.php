@@ -164,6 +164,20 @@ final class PdoStoreRepository implements StoreRepository
         return is_string($name) && $name !== '' ? $name : null;
     }
 
+    public function storeIdForOrder(string $orderId): ?string
+    {
+        $stmt = $this->db->pdo->prepare(
+            'SELECT s.store_id FROM order_source_keys k
+             JOIN store_source_keys sk ON sk.source_key = k.source_key
+             JOIN stores s ON s.store_id = sk.store_id
+             WHERE k.order_id = ? ORDER BY s.name LIMIT 1',
+        );
+        $stmt->execute([$orderId]);
+        $id = $stmt->fetchColumn();
+
+        return is_string($id) && $id !== '' ? $id : null;
+    }
+
     /** The store of an order, as SQL: shared with the order search. */
     public const STORE_NAME_SQL = 'SELECT s.name FROM order_source_keys k
         JOIN store_source_keys sk ON sk.source_key = k.source_key

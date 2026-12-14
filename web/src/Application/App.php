@@ -112,10 +112,21 @@ final class App
     public readonly StaffAuditLog $staffAudit;
     public readonly \Rts\Infrastructure\Persistence\SourceOrderPurge $sourcePurge;
     public readonly StaffActions $staffActions;
+    public readonly SmartSearch $search;
+    public readonly \Rts\Infrastructure\Persistence\CustomerDirectory $customerDirectory;
+
+    /**
+     * The gates in force: the ones given, with any switch an admin set on the
+     * Safety screen laid over them ({@see GateSettings}).
+     */
+    public readonly Gates $gates;
+    public readonly GateSettings $gateSettings;
+    /** The gates as configured before any stored switch: kept to re-apply them. */
+    private readonly Gates $configuredGates;
 
     public function __construct(
         public readonly Database $db,
-        public readonly Gates $gates,
+        Gates $gates,
         public readonly SmsTransport $transport,
         ?RiskWeights $weights = null,
         ?Clock $clock = null,
@@ -126,6 +137,10 @@ final class App
         // instant it is about, so the HTTP layer stays as reproducible as the
         // domain beneath it.
         $this->clock = $clock ?? Clock::system();
+        $this->gateSettings = new GateSettings($db);
+        $this->configuredGates = $gates;
+        $gates = $this->gateSettings->apply($gates);
+        $this->gates = $gates;
         $this->orders = new PdoOrderRepository($db);
         $this->customers = new PdoCustomerRepository($db);
         $this->messages = new PdoMessageRepository($db);
@@ -163,6 +178,7 @@ final class App
             new \Rts\Domain\Automation\ConditionEvaluator(),
             $this->messages,
             $this->conversations,
+            $this->stores,
         );
         $this->orderService = new OrderService(
             $this->orders,
@@ -238,11 +254,14 @@ final class App
             $this->tasks,
             $this->clock,
             $config,
+            $gates,
         );
         $this->staff = new PdoStaffRepository($db);
         $this->staffAuth = new StaffAuth($this->staff, $this->clock, $staffSessionTtlSeconds);
         $this->staffAudit = new StaffAuditLog($db);
         $this->sourcePurge = new \Rts\Infrastructure\Persistence\SourceOrderPurge($db);
+        $this->search = new SmartSearch($this);
+        $this->customerDirectory = new \Rts\Infrastructure\Persistence\CustomerDirectory($db);
         $this->staffActions = new StaffActions($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,
@@ -311,6 +330,8 @@ final class App
         $db->pdo->exec('PRAGMA busy_timeout = 5000');
         $db->migrate();
         $clock = Clock::system();
+        // Switches an admin set on the Safety screen replace the .env values.
+        $env = (new GateSettings($db))->overlay($env);
 
         return new self(
             $db,
@@ -349,7 +370,23 @@ final class App
             new \Rts\Domain\Automation\ConditionEvaluator(),
             $this->messages,
             $this->conversations,
+            $this->stores,
         );
+    }
+
+    /**
+     * The gates as they stand now, switches stored since this request began
+     * included. What the Safety screen shows; sending itself uses $gates.
+     */
+    public function currentGates(): Gates
+    {
+        return $this->gateSettings->apply($this->configuredGates);
+    }
+
+    /** GATEWAY when texts go to the phone gateway, FAKE when this installation sends nothing. */
+    public function currentTransport(): string
+    {
+        return $this->transport instanceof \Rts\Infrastructure\Sms\GatewayQueueTransport ? 'GATEWAY' : 'FAKE';
     }
 
     public function router(): Router

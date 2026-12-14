@@ -262,7 +262,7 @@ final class StaffActionsTest extends TestCase
         $id = OrderConfirmationTemplate::default(self::NOW)->templateId;
         $agent = $this->signedIn(StaffRole::AGENT);
         $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
-        $good = '{{brand_name}}: Hi {{customer_name}}, natanggap na po namin ang order {{order_number}} ({{item_summary}}). PHP {{total_payable}} pagdating. Reply lang po kung may mali.';
+        $good = '{{store_name}}: Hi {{customer_name}}, natanggap na po namin ang order {{order_number}} ({{item_summary}}). PHP {{total_payable}} pagdating. Reply lang po kung may mali.';
 
         self::assertFalse($this->post(self::NOW + self::HOUR, $agent, "/templates/$id", ['body' => $good, 'enabled' => '1'])['ok']);
         self::assertFalse($this->post(self::NOW + self::HOUR, $supervisor, "/templates/$id", ['body' => $good . ' See www.example.com', 'enabled' => '1'])['ok'], 'no links');
@@ -321,8 +321,9 @@ final class StaffActionsTest extends TestCase
 
         $screen = $this->app(self::NOW)->router()->dispatch('GET', '/orders', [], $supervisor + ['QUERY_STRING' => 'store=' . $storeId]);
         self::assertSame(200, $screen['status']);
-        self::assertStringContainsString('ord_b', $screen['body']);
-        self::assertStringNotContainsString('ord_a', $screen['body']);
+        self::assertStringContainsString('href="/orders/ord_b"', $screen['body']);
+        // ord_a may be offered as a search suggestion, but it is not listed.
+        self::assertStringNotContainsString('href="/orders/ord_a"', $screen['body']);
     }
 
     #[Test]

@@ -11,12 +11,12 @@ $body = $draft ?? $template->body; ?>
     <?= T::csrf() ?>
     <label class="field" for="body">Wording</label>
     <textarea id="body" name="body" rows="7"><?= T::e($body) ?></textarea>
-    <p class="muted tiny" style="margin-top:6px">Write variables in double braces exactly as listed. Start with <code>{{brand_name}}</code>: the customer sees a mobile number, not a sender name.
+    <p class="muted tiny" style="margin-top:6px">Write variables in double braces exactly as listed. Start with <code>{{store_name}}</code>, the name of the store the order came from: customers see only a mobile number.
       No links or web addresses. Up to <?= (int) $template->maxLength ?> characters after filling in.</p>
     <label class="check" style="margin:6px 0 12px"><input type="checkbox" name="enabled" value="1" <?= $template->enabled ? 'checked' : '' ?>> On (sent when its status is reached)</label>
     <div class="row-gap">
       <button class="btn" type="submit" name="do" value="preview">Check preview</button>
-      <button class="btn primary" type="submit" name="do" value="save">Save as version <?= (int) $template->version + 1 ?></button>
+      <button class="btn primary" type="submit" name="do" value="save">Save</button>
       <a class="btn" href="/templates">Cancel</a>
     </div>
   </form>

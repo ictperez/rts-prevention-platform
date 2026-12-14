@@ -177,7 +177,6 @@ foreach ($reasons as $r) {
           <div class="bubble out <?= $held ? 'held' : '' ?>">
             <?= T::e($m['body']) ?>
             <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
-              <?php if (($m['template_id'] ?? null) !== null): ?> · <?= T::e($m['template_id']) ?> v<?= T::e($m['template_version']) ?><?php endif; ?>
               · <?= (int) $m['segments'] ?> part(s)</div>
           </div>
         <?php endforeach; ?>

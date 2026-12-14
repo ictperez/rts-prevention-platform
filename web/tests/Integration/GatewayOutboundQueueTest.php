@@ -95,6 +95,24 @@ final class GatewayOutboundQueueTest extends TestCase
     }
 
     #[Test]
+    public function switching_sending_off_holds_what_is_already_queued(): void
+    {
+        $harness = new GatewayHarness();
+        $harness->enqueue(to: '+639990000001', body: 'Kitchen Co: order 10432 confirmed.');
+
+        // Sending switched off on the Safety screen: the phone is given nothing.
+        $harness->useTrafficGates(Gates::allClosed());
+        $held = $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers());
+        self::assertSame(200, $held->status);
+        self::assertSame([], $held->body['messages']);
+
+        // Switched on again, the same message is handed out.
+        $harness->useTrafficGates(Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true']));
+        $lease = $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers());
+        self::assertCount(1, $lease->body['messages']);
+    }
+
+    #[Test]
     public function an_empty_queue_answers_with_the_idle_poll_interval(): void
     {
         $harness = new GatewayHarness();

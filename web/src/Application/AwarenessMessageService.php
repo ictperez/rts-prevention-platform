@@ -66,6 +66,8 @@ final class AwarenessMessageService
         }
 
         $render = $this->renderer->render($template, [
+            'store_name' => $this->stores?->storeNameForOrder($order->orderId) ?? $this->brandName,
+            // The old name, until `install` has renamed it in stored templates.
             'brand_name' => $this->stores?->storeNameForOrder($order->orderId) ?? $this->brandName,
             'customer_name' => $customer->name,
             'order_number' => $order->pancakeOrderId ?? $order->orderId,

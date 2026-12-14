@@ -9,6 +9,7 @@ use Rts\Domain\Order\RiskLevel;
 use Rts\Infrastructure\Http\Response;
 use Rts\Infrastructure\Http\Router;
 use Rts\Infrastructure\Http\Template;
+use Rts\Infrastructure\Persistence\CustomerDirectory;
 
 /**
  * The operator screens and their buttons.
@@ -91,6 +92,8 @@ final class Controllers
                 'navCounts' => $this->navCounts(),
                 'flash' => $this->flashFrom($server, $current['session']->csrfToken),
                 'now' => $this->now(),
+                // The search box's suggestions: stored data, never a phone number.
+                'searchSuggestions' => ($server['REQUEST_METHOD'] ?? 'GET') === 'GET' ? $this->app->search->suggestions() : [],
             ]);
             try {
                 $response = $handler($params, $body, $server, $rawBody);
@@ -175,14 +178,17 @@ final class Controllers
         $router->get('/orders', $staff($this->orders(...)));
         $router->get('/orders/{orderId}', $staff($this->order(...)));
         $router->get('/customers', $staff($this->customers(...)));
+        $router->get('/customers/{customerId}', $staff($this->customer(...)));
         $router->get('/messages', $staff($this->messages(...)));
         $router->get('/templates', $staff($this->templatesScreen(...)));
         $router->get('/automations', $staff($this->automations(...)));
+        $router->get('/automations/{automationId}', $staff($this->automationEdit(...)));
         $router->get('/interventions', $staff($this->interventions(...)));
         $router->get('/conversations', $staff($this->conversations(...)));
         $router->get('/conversations/{conversationId}', $staff($this->conversation(...)));
         $router->get('/changes', $staff($this->changes(...)));
         $router->get('/safety', $staff($this->safety(...)));
+        $router->get('/search', $staff($this->searchScreen(...)));
         $router->get('/stores', $staff($this->storesScreen(...)));
         $router->get('/stores/clear', $staff($this->clearSourceScreen(...)));
         $router->get('/staff', $staff($this->staffScreen(...)));
@@ -202,6 +208,9 @@ final class Controllers
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
         $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
         $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
+        $router->post('/automations/{automationId}', $act($this->postAutomation(...)));
+        $router->post('/safety', $act($this->postSafetySwitch(...)));
+        $router->post('/safety/numbers', $act($this->postSafetyNumber(...)));
         $router->post('/stores', $act($this->postStore(...)));
         $router->post('/stores/link', $act($this->postLinkSource(...)));
         $router->post('/stores/clear', $act($this->postClearSource(...)));
@@ -338,10 +347,51 @@ final class Controllers
         ]));
     }
 
-    private function customers(): array
+    /** @param array<string,mixed> $server */
+    private function customers(array $params = [], array $body = [], array $server = []): array
     {
+        $q = $this->queryOf($server);
+        $filter = is_string($q['show'] ?? null) ? $q['show'] : '';
+        $search = is_string($q['q'] ?? null) ? mb_substr(trim($q['q']), 0, 100) : '';
+        $page = max(1, (int) (is_string($q['page'] ?? null) ? $q['page'] : 1));
+
         return Response::html(Template::page('customers', 'Customers', [
-            'customers' => $this->app->customers->all(300),
+            'list' => $this->app->customerDirectory->list($filter, $search, $page),
+            'filter' => array_key_exists($filter, CustomerDirectory::FILTERS) ? $filter : '',
+            'search' => $search,
+            'page' => $page,
+        ]));
+    }
+
+    private function customer(array $params): array
+    {
+        $id = (string) ($params['customerId'] ?? '');
+        $stats = $this->app->customerDirectory->one($id);
+        $customer = $this->app->customers->find($id);
+        if ($stats === null || $customer === null) {
+            return Response::html(Template::page('not_found', 'Customer not found', ['path' => '/customers/' . $id]), 404);
+        }
+        $orders = $this->app->orders->forCustomer($id, 100);
+        $storeNames = [];
+        foreach ($orders as $o) {
+            $name = $this->app->stores->storeNameForOrder($o->orderId);
+            if ($name !== null) {
+                $storeNames[$o->orderId] = $name;
+            }
+        }
+        $conversations = array_values(array_filter(
+            $this->app->conversations->recent(500),
+            static fn ($c): bool => $c->customerId === $id,
+        ));
+
+        return Response::html(Template::page('customer', $customer->name, [
+            'customer' => $customer,
+            'stats' => $stats,
+            'orders' => $orders,
+            'storeNames' => $storeNames,
+            'texts' => $this->app->messages->outboxForCustomer($id, 30),
+            'conversations' => $conversations,
+            'canAct' => $this->actor()->role->canAct(),
         ]));
     }
 
@@ -385,10 +435,81 @@ final class Controllers
 
     private function automations(): array
     {
+        // In the order an order lives through them, not alphabetically.
+        $journey = array_flip(array_keys(AutomationRules::WHEN));
+        $automations = $this->app->automations->all();
+        usort($automations, static fn ($x, $y): int => [$journey[$x->trigger->value] ?? 99, $x->priority, $x->automationId]
+            <=> [$journey[$y->trigger->value] ?? 99, $y->priority, $y->automationId]);
+
         return Response::html(Template::page('automations', 'Automations', [
-            'automations' => $this->app->automations->all(),
-            'runs' => $this->app->automations->recentRuns(50),
+            'automations' => $automations,
+            'runs' => $this->app->automations->recentRuns(30),
+            'counts' => $this->app->automations->outcomeCountsSince($this->now() - 30 * 86_400_000),
+            'templateNames' => $this->templateNames(),
+            'storeNames' => $this->storeNames(),
+            'canEdit' => $this->actor()->role->canConfigure(),
         ]));
+    }
+
+    /** @param array<string,mixed> $server */
+    private function automationEdit(array $params, array $body = [], array $server = []): array
+    {
+        $a = $this->app->automations->find((string) ($params['automationId'] ?? ''));
+        if ($a === null) {
+            return Response::html(Template::page('not_found', 'Automation not found', ['path' => '/automations/' . ($params['automationId'] ?? '')]), 404);
+        }
+        // "Try it on an order": every rule checked against a real order, nothing sent.
+        $raw = $this->queryOf($server)['test'] ?? '';
+        $testQuery = is_string($raw) ? mb_substr(trim($raw), 0, 60) : '';
+        $test = null;
+        if ($testQuery !== '') {
+            $orderId = $this->app->search->exactOrder($testQuery);
+            $order = $orderId === null ? null : $this->app->orders->find($orderId);
+            $test = $order === null
+                ? ['found' => false]
+                : ['found' => true, 'order' => $order, 'results' => $this->app->engine->check($a, $order)];
+        }
+
+        return Response::html(Template::page('automation_edit', $a->name, [
+            'automation' => $a,
+            'form' => AutomationRules::formFrom($a->conditions),
+            'stores' => $this->app->stores->all(),
+            'templateNames' => $this->templateNames(),
+            'storeNames' => $this->storeNames(),
+            'canEdit' => $this->actor()->role->canConfigure(),
+            'testQuery' => $testQuery,
+            'test' => $test,
+        ]));
+    }
+
+    private function postAutomation(array $params, array $body): array
+    {
+        $id = (string) ($params['automationId'] ?? '');
+        $result = $this->app->staffActions->saveAutomation($this->actor(), $id, $body, $this->now());
+
+        return $this->back($body, '/automations/' . rawurlencode($id), $result);
+    }
+
+    /** @return array<string,string> template category => the name staff know it by */
+    private function templateNames(): array
+    {
+        $names = [];
+        foreach ($this->app->templates->all() as $t) {
+            $names[$t->category->value] ??= $t->name;
+        }
+
+        return $names;
+    }
+
+    /** @return array<string,string> store id => name */
+    private function storeNames(): array
+    {
+        $names = [];
+        foreach ($this->app->stores->all() as $s) {
+            $names[$s->storeId] = $s->name;
+        }
+
+        return $names;
     }
 
     /**
@@ -874,13 +995,89 @@ final class Controllers
         };
     }
 
+    /** @param array<string,mixed> $server */
+    private function searchScreen(array $params = [], array $body = [], array $server = []): array
+    {
+        $raw = $this->queryOf($server)['q'] ?? '';
+        $q = is_string($raw) ? mb_substr(trim($raw), 0, SmartSearch::MAX_QUERY) : '';
+        // An exact order number or J&T tracking number goes straight to the order.
+        $exact = $this->app->search->exactOrder($q);
+        if ($exact !== null) {
+            return ['status' => 302, 'body' => '', 'headers' => ['Location' => '/orders/' . rawurlencode($exact)] + self::STAFF_HEADERS];
+        }
+
+        return Response::html(Template::page('search', $q === '' ? 'Search' : 'Search: ' . $q, [
+            'q' => $q,
+            'found' => $this->app->search->find($q),
+        ]));
+    }
+
     private function safety(): array
     {
-        return Response::html(Template::page('safety', 'Safety gates', [
-            'gates' => $this->app->gates->toArray(),
-            'transport' => $this->app->sms->transportName(),
-            'recipientScope' => $this->app->gates->recipientScopeSummary(),
+        $gates = $this->app->currentGates();
+        $role = $this->actor()->role;
+        $numbers = array_map(static fn (string $n): array => [
+            'id' => StaffActions::numberId($n),
+            'masked' => \Rts\Domain\Order\PhoneNumber::mask($n),
+        ], $gates->recipientAllowlist);
+        $now = $this->now();
+        $outstanding = $this->app->gatewayQueue->outstandingCountsByDevice($now);
+        $devices = array_map(static function ($d) use ($outstanding, $now): array {
+            $seen = $d->lastHeartbeatAtMillis;
+            return [
+                'label' => $d->label,
+                'status' => $d->deviceStatus->value,
+                'number' => \Rts\Domain\Order\PhoneNumber::mask($d->registeredMsisdn),
+                'carrier' => (string) ($d->lastCarrierName ?? ''),
+                'app' => $d->appVersion,
+                'android' => $d->androidVersion,
+                'lastSeen' => $seen,
+                // The phone checks in every minute or two while it is running.
+                'online' => $seen !== null && $now - $seen < 10 * 60 * 1000,
+                'waiting' => (int) ($outstanding[$d->deviceId] ?? 0),
+            ];
+        }, $this->app->gateway->devices(20));
+
+        return Response::html(Template::page('safety', 'Safety switches', [
+            'gates' => $gates->toArray(),
+            'sendingOn' => $gates->smsAllowSend,
+            'readsOn' => $gates->pancakeAllowReads,
+            'allCustomers' => $gates->smsToAllCustomers,
+            'numbers' => $numbers,
+            'transport' => $this->app->currentTransport(),
+            'stored' => $this->app->gateSettings->stored(),
+            'messageCounts' => $this->app->messages->countsByStatus(),
+            'devices' => $devices,
+            'history' => $this->app->staffAudit->recentForAction('SAFETY_SWITCH', 12),
+            'canClose' => $role->canConfigure(),
+            'canOpen' => $role->canAdminister(),
+            'now' => $now,
         ]));
+    }
+
+    private function postSafetySwitch(array $params, array $body): array
+    {
+        $name = is_string($body['switch'] ?? null) ? $body['switch'] : '';
+        $value = is_string($body['value'] ?? null) ? $body['value'] : '';
+        // Texting customers is confirmed by typing it, not by a tick.
+        $confirmed = $name === GateSettings::SMS_RECIPIENT_SCOPE
+            ? strtoupper(trim((string) ($body['confirm_text'] ?? ''))) === 'CUSTOMERS'
+            : ($body['confirm'] ?? '') === 'yes';
+        $result = $this->app->staffActions->setSafetySwitch($this->actor(), $name, $value, $confirmed, $this->now());
+        if (!$result->ok && $name === GateSettings::SMS_RECIPIENT_SCOPE && !$confirmed && $value === Gates::SCOPE_ALL_CUSTOMERS) {
+            $result = ActionResult::refused('Nothing changed. Type CUSTOMERS in the box to confirm.');
+        }
+
+        return $this->redirect('/safety', $result);
+    }
+
+    private function postSafetyNumber(array $params, array $body): array
+    {
+        $result = is_string($body['remove'] ?? null)
+            ? $this->app->staffActions->removeStaffNumber($this->actor(), $body['remove'], $this->now())
+            : $this->app->staffActions->addStaffNumber($this->actor(), mb_substr((string) ($body['number'] ?? ''), 0, 40), $this->now());
+
+        return $this->redirect('/safety', $result);
     }
 
     /**

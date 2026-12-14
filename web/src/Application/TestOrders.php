@@ -40,6 +40,7 @@ final class TestOrders
      */
     public function installDefaults(int $nowMillis): void
     {
+        $this->renameBrandToStore($nowMillis);
         $awareness = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
         if ($awareness === null) {
             $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
@@ -87,6 +88,34 @@ final class TestOrders
                     $nowMillis, 'system',
                 ));
             }
+        }
+    }
+
+    /**
+     * `{{brand_name}}` became `{{store_name}}` (owner, 2026-12-14: "brand name
+     * should be changed to the store name"). Every stored template that still
+     * uses the old name gets the new one, as a new version; nothing else in
+     * the wording changes, edited wording included.
+     */
+    private function renameBrandToStore(int $nowMillis): void
+    {
+        foreach ($this->app->templates->all() as $t) {
+            $declares = array_filter($t->variables, static fn ($v): bool => $v->name === 'brand_name') !== [];
+            if (!$declares && !str_contains($t->body, '{{brand_name}}')) {
+                continue;
+            }
+            $variables = array_map(
+                static fn ($v) => $v->name === 'brand_name'
+                    ? new \Rts\Domain\Template\TemplateVariable('store_name', $v->required, 'The store name, first in the text: customers see only a mobile number, not a sender name')
+                    : $v,
+                $t->variables,
+            );
+            $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+                $t->templateId, $t->category, $t->name, $t->description, $t->language,
+                str_replace('{{brand_name}}', '{{store_name}}', $t->body), array_values($variables),
+                $t->messageClass, $t->expectedReplyContext, $t->enabled, $t->maxLength,
+                $t->version + 1, $t->createdAtMillis, $nowMillis, $t->updatedBy,
+            ));
         }
     }
 

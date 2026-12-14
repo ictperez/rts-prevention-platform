@@ -274,7 +274,7 @@ final class AwarenessMessageTest extends TestCase
     {
         $app = $this->app();
         $edited = OrderConfirmationTemplate::default(self::NOW)->withBody(
-            '{{brand_name}}: {{customer_name}} {{order_number}} {{item_summary}} {{total_payable}} '
+            '{{store_name}}: {{customer_name}} {{order_number}} {{item_summary}} {{total_payable}} '
             . '{{delivery_address}} {{support_contact}}',
             'operator',
             self::NOW,
@@ -296,7 +296,7 @@ final class AwarenessMessageTest extends TestCase
         $original = $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
 
         $edited = $original->withBody(
-            '{{brand_name}}: {{customer_name}}, order {{order_number}} - {{item_summary}}, '
+            '{{store_name}}: {{customer_name}}, order {{order_number}} - {{item_summary}}, '
             . 'pay {{total_payable}} at {{delivery_address}}. No action needed if correct, '
             . 'or reply here. Help: {{support_contact}}',
             'operator@velotix',

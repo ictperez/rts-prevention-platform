@@ -14,7 +14,7 @@ final class StatusUpdateTemplatesTest extends TestCase
 {
     /** Synthetic values, at the long end of what a real order carries. */
     private const VALUES = [
-        'brand_name' => 'VELOTIX',
+        'store_name' => 'VELOTIX',
         'customer_name' => 'Maria Synthetic Dela Cruz',
         'order_number' => '1284567',
         'total_payable' => 'PHP 1,299.00',
@@ -76,7 +76,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function a_template_with_a_link_never_renders(): void
     {
         foreach (['bisitahin ang shop.example.ph', 'see https://example.org/x', 'www.example.org', 'go to example.COM/sale'] as $link) {
-            $template = StatusUpdateTemplates::delivered(0)->withBody('{{brand_name}}: {{customer_name}} {{order_number}} ' . $link, 'test', 1);
+            $template = StatusUpdateTemplates::delivered(0)->withBody('{{store_name}}: {{customer_name}} {{order_number}} ' . $link, 'test', 1);
 
             $render = (new TemplateRenderer())->render($template, self::VALUES);
 

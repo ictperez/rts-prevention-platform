@@ -43,6 +43,9 @@ interface StoreRepository
 
     public function storeNameForOrder(string $orderId): ?string;
 
+    /** The id of the store an order's page/account is linked to, if any. */
+    public function storeIdForOrder(string $orderId): ?string;
+
     /**
      * Source values seen on orders and not yet tied to a store, most common
      * first.

@@ -241,7 +241,7 @@ final class WebRoutesTest extends TestCase
         self::assertStringContainsString('customer_name', $body);
         self::assertStringContainsString('ORDER_DETAILS_CONFIRMATION', $body);
         // The placeholders are shown as text, not rendered into the page.
-        self::assertStringContainsString('{{brand_name}}', $body);
+        self::assertStringContainsString('{{store_name}}', $body);
     }
 
     #[Test]
