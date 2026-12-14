@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Application;
+
+/** What one Pancake sync run did. Counts and order ids only: no customer data. */
+final class PancakeSyncReport
+{
+    public int $listed = 0;
+    public int $fetched = 0;
+    public int $unchanged = 0;
+    public int $outsideWindow = 0;
+    public int $newWithAwareness = 0;
+    public int $importedAsHistory = 0;
+    public int $refreshed = 0;
+    public int $statusChanges = 0;
+    /** @var array<string,list<string>> Pancake order id => reasons */
+    public array $refused = [];
+    public ?string $stoppedBecause = null;
+    public ?int $cursorAdvancedTo = null;
+
+    /** @param list<string> $reasons */
+    public function refuse(string $pancakeOrderId, array $reasons): void
+    {
+        $this->refused[$pancakeOrderId] = $reasons;
+    }
+
+    public function completed(): bool
+    {
+        return $this->cursorAdvancedTo !== null;
+    }
+
+    /** @return list<string> */
+    public function lines(): array
+    {
+        $lines = [sprintf(
+            'listed %d, fetched %d, unchanged %d, new (awareness path) %d, history %d, refreshed %d, status changes %d',
+            $this->listed,
+            $this->fetched,
+            $this->unchanged,
+            $this->newWithAwareness,
+            $this->importedAsHistory,
+            $this->refreshed,
+            $this->statusChanges,
+        )];
+        if ($this->outsideWindow > 0) {
+            $lines[] = sprintf('ignored %d old order(s) outside the requested window', $this->outsideWindow);
+        }
+        foreach ($this->refused as $id => $reasons) {
+            $lines[] = sprintf('REFUSED Pancake order %s: %s', $id, implode('; ', $reasons));
+        }
+        $lines[] = $this->stoppedBecause !== null
+            ? 'STOPPED: ' . $this->stoppedBecause
+            : sprintf('done; cursor now %s UTC', gmdate('Y-m-d H:i:s', (int) $this->cursorAdvancedTo));
+
+        return $lines;
+    }
+}

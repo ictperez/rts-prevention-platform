@@ -672,6 +672,25 @@ final class Database
             'CREATE INDEX IF NOT EXISTS idx_staff_attempts_ip
              ON staff_login_attempts (ip_hash, attempted_at)',
 
+            // Small named values an integration keeps between runs: the
+            // Pancake sync cursor and the moment from which new orders get the
+            // awareness SMS.
+            'CREATE TABLE IF NOT EXISTS integration_state (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )',
+
+            // What the platform last saw of each Pancake order, so a sync can
+            // skip an order that has not changed and record a status once.
+            'CREATE TABLE IF NOT EXISTS pancake_orders (
+                pancake_order_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                last_status INTEGER NOT NULL,
+                last_updated_at INTEGER NOT NULL,
+                last_synced_at INTEGER NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,
