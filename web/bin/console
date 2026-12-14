@@ -43,6 +43,10 @@ switch ($command) {
         // A fresh installation: schema plus the default template and
         // automation, and nothing else. No demo orders on a live database.
         (new \Rts\Application\TestOrders($app))->installDefaults($now);
+        // Store sources are the account/page name since 2026-12-14.
+        if (($cleaned = $app->stores->normalizeLegacyKeys()) > 0) {
+            echo "store sources: older kinds (order source ids, UTM, ads) cleared; account names kept as page names\n";
+        }
         echo "schema applied, default template and automation present\n";
         break;
 
@@ -307,7 +311,7 @@ switch ($command) {
         Pancake POS (read-only; every command needs PANCAKE_ALLOW_READS=true):
           pancake:shops   list the shops the API key can read, to find PANCAKE_SHOP_ID
           pancake:sources [order id ...]  read-only: where orders come from (store/landing)
-          pancake:stores-backfill [max]  read-only: record where already-synced orders came from, for the Stores screen
+          pancake:stores-backfill [max]  read-only: record the account/page name of already-synced orders, for the Stores screen
           pancake:probe [days]
                           read a few recent orders and show status, amounts and currency
                           (phone masked, no names or addresses) to check against the POS
@@ -936,10 +940,11 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
             case 'pancake:stores-backfill':
                 $r = $sync->backfillSourceKeys(max(1, min(1000, (int) ($args[0] ?? 200))));
                 printf(
-                    "checked %d order(s): sources recorded for %d, %d could not be read, %d left for another run\n",
-                    $r['checked'], $r['recorded'], $r['failed'], $r['remaining'],
+                    "checked %d order(s): %d now have their page name, %d have a page Pancake gives no name for,\n"
+                    . "%d have no page at all, %d could not be read, %d left for another run\n",
+                    $r['checked'], $r['named'], $r['unnamed'], $r['none'], $r['failed'], $r['remaining'],
                 );
-                echo "now open Stores in the platform and link each source to its store\n";
+                echo "now open Stores in the platform and link each page to its store\n";
 
                 return $r['failed'] === 0 ? 0 : 1;
 

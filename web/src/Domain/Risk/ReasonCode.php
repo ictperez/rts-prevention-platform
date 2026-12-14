@@ -75,6 +75,36 @@ enum ReasonCode: string
         };
     }
 
+    /**
+     * What a person working the order should do about this signal, in plain
+     * words. Shown on the order screen under "What to do next". Empty for the
+     * risk-reducing signals: there is nothing to do about good news.
+     *
+     * The platform never writes to Pancake (PANCAKE_ALLOW_WRITES is closed),
+     * so a step that changes the order says to do it in Pancake.
+     */
+    public function nextStep(): string
+    {
+        return match ($this) {
+            self::NOT_CONFIRMED => 'Ask the customer to confirm. A reply of OO or YES clears this.',
+            self::INVALID_PHONE => 'Call the number. If it is wrong, reach the customer through the page they ordered from and fix the number in Pancake.',
+            self::INCOMPLETE_ADDRESS => 'Get the missing part of the address before the order is packed, then correct it in Pancake.',
+            self::ADDRESS_UNCLEAR => 'Ask the customer to confirm, or call for a landmark or house number. A confirmation clears this.',
+            self::ADDRESS_CORRECTION_PENDING => 'Open Corrections and decide on the new address before the order ships.',
+            self::CONTACT_CORRECTION_PENDING => 'Open Corrections and decide on the new contact number.',
+            self::RECIPIENT_CORRECTION_PENDING => 'Open Corrections and decide on the new recipient.',
+            self::ACTIVE_REVIEW_UNANSWERED => 'The customer did not answer our text. Call them.',
+            self::CANCELLATION_REQUESTED => 'Hold the order before it ships, then cancel it in Pancake. A cancelled order costs less than a return.',
+            self::DID_NOT_ORDER => 'Do not ship. Check whether it is a duplicate or a mistaken order, then cancel it in Pancake.',
+            self::CUSTOMER_UNAVAILABLE => 'Agree a delivery day with the customer and tell J&T.',
+            self::DELIVERY_FAILED_ONCE => 'Contact the customer today, before the next delivery attempt.',
+            self::DELIVERY_FAILED_REPEAT => 'Last chance: call the customer now. Without contact the parcel will come back.',
+            self::COMMS_INDICATE_DIFFICULTY => 'Read the customer\'s message in the conversation and reply.',
+            self::NO_RESPONSE_TO_CRITICAL => 'The customer has not answered a delivery text. Call them.',
+            default => '',
+        };
+    }
+
     /** Which signals this one cancels outright (§10.5.6 - resolved, not offset). */
     public function clears(): array
     {

@@ -280,13 +280,13 @@ final class StaffActionsTest extends TestCase
     #[Test]
     public function linking_a_source_to_a_store_puts_the_store_name_in_the_next_text(): void
     {
-        $this->app(self::NOW)->stores->recordSourceKeys('ord_1', ['page_id:10001']);
+        $this->app(self::NOW)->stores->setOrderSource('ord_1', 'page:Home Haven PH');
         $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
 
         self::assertTrue($this->post(self::NOW, $supervisor, '/stores', ['name' => 'Home Haven'])['ok']);
         self::assertFalse($this->post(self::NOW, $supervisor, '/stores', ['name' => 'shop.ph'])['ok'], 'a dotted name would put a web address in every text');
         $storeId = $this->app(self::NOW)->stores->all()[0]->storeId;
-        self::assertTrue($this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page_id:10001', 'store_id' => $storeId])['ok']);
+        self::assertTrue($this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page:Home Haven PH', 'store_id' => $storeId])['ok']);
 
         $this->order();
 
@@ -297,14 +297,14 @@ final class StaffActionsTest extends TestCase
     #[Test]
     public function orders_can_be_filtered_by_store_and_status_and_sorted_like_pancake(): void
     {
-        $this->app(self::NOW)->stores->recordSourceKeys('ord_b', ['page_id:2']);
+        $this->app(self::NOW)->stores->setOrderSource('ord_b', 'page:Home Haven PH');
         $this->order('ord_a', '500.00', self::NOW);
         $this->order('ord_b', '3000.00', self::NOW + self::HOUR);
         $this->order('ord_c', '1200.00', self::NOW + 2 * self::HOUR, addressLine: 'n/a');
         $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
         $this->post(self::NOW, $supervisor, '/stores', ['name' => 'Home Haven']);
         $storeId = $this->app(self::NOW)->stores->all()[0]->storeId;
-        $this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page_id:2', 'store_id' => $storeId]);
+        $this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page:Home Haven PH', 'store_id' => $storeId]);
         $orders = $this->app(self::NOW)->orders;
         $ids = static fn (array $result): array => array_map(static fn (Order $o): string => $o->orderId, $result['orders']);
 

@@ -32,4 +32,9 @@ Options -Indexes
 <IfModule mod_headers.c>
     Header always set Strict-Transport-Security "max-age=31536000"
     Header always set X-Content-Type-Options "nosniff"
+
+    # The font and logo of the staff screens change only with a release.
+    <FilesMatch "\.(woff2|png)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
 </IfModule>

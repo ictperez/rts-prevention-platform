@@ -10,6 +10,16 @@ declare(strict_types=1);
  * a directory rather than a rule.
  */
 
+// Under PHP's built-in development server, files under assets/ (the staff
+// screens' font and logo) are served as they are, as .htaccess does on the
+// host. Nothing else in public/ is a static file.
+if (PHP_SAPI === 'cli-server') {
+    $file = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    if (str_starts_with($file, '/assets/') && !str_contains($file, '..') && is_file(__DIR__ . $file)) {
+        return false;
+    }
+}
+
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Rts\Application\App;

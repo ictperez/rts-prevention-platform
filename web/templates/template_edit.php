@@ -1,7 +1,8 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 $body = $draft ?? $template->body; ?>
+<div class="crumb"><a href="/templates"><?= T::icon('back') ?>All SMS templates</a></div>
 <div class="page-head">
-  <div><div class="muted small"><a href="/templates">← SMS templates</a></div>
+  <div><span class="eyebrow">Edit template</span>
   <h1><?= T::e($template->name) ?></h1></div>
   <p class="sub"><?= T::e($template->description) ?></p>
 </div>
@@ -9,13 +10,13 @@ $body = $draft ?? $template->body; ?>
 <div class="grid2">
   <form class="card" method="post" action="/templates/<?= T::e($template->templateId) ?>">
     <?= T::csrf() ?>
-    <label class="field" for="body">Text</label>
+    <label class="field" for="body">Wording</label>
     <textarea id="body" name="body" rows="7"><?= T::e($body) ?></textarea>
     <p class="muted tiny" style="margin-top:6px">Write variables in double braces exactly as listed. Start with <code>{{brand_name}}</code>: the customer sees a mobile number, not a sender name.
       No links or web addresses. Up to <?= (int) $template->maxLength ?> characters after filling in.</p>
     <label class="check" style="margin:6px 0 12px"><input type="checkbox" name="enabled" value="1" <?= $template->enabled ? 'checked' : '' ?>> On (sent when its status is reached)</label>
     <div class="row-gap">
-      <button class="btn" type="submit" name="do" value="preview">Preview</button>
+      <button class="btn" type="submit" name="do" value="preview">Check preview</button>
       <button class="btn primary" type="submit" name="do" value="save">Save as version <?= (int) $template->version + 1 ?></button>
       <a class="btn" href="/templates">Cancel</a>
     </div>

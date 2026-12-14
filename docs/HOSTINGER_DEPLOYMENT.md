@@ -565,7 +565,7 @@ on conversations, accounts for several operators, and screens that work on a pho
   digits or waybill, filters for store, risk and date, "needs attention only", and sorting by
   newest, oldest, risk, amount, store or last update. Fifty per page.
 - **Stores.** A Stores screen lists the sources seen on orders, most common first; a supervisor
-  links each to a store. A store name may hold letters, digits, spaces and `&'_-` only: a dot
+  links each to a store. (Since §10.6 a source is the page or account name only.) A store name may hold letters, digits, spaces and `&'_-` only: a dot
   would put a web address in every text.
 - **Templates.** A supervisor edits a template's wording on its own screen, sees a preview with
   sample values and the SMS part count, and saves. A save is a new version (who and when is
@@ -628,4 +628,43 @@ cp ~/rts-data/rts-before-slice11.sqlite ~/rts-data/rts.sqlite
 ```
 
 then unzip the previous release over `~/rts-app`. The new tables are ignored by the old release.
+
+### 10.6 Revision after the owner's feedback (2026-12-14)
+
+The owner, on release `289f5ef`: *"Source should just be Account/page name. layout is cropped.
+should be responsive and in full screen. make it more user-friendly and best in ux practices.
+easily understandable but don't lessen the functions"*, and *"you can refer to our main website
+for the color scheme and design"* (velotix.de).
+
+What changed:
+
+- **Store source = page name.** Each order now records one source: the Facebook page or account
+  name Pancake gives (`account_name`, else the page's name from Pancake's page list). The other
+  kinds shown before (order source, UTM, ads, ids) are gone. `install` clears them once; a store
+  linked to an account name stays linked, a store linked to a page id moves to that page's name,
+  and **every other link has to be made again** on Stores, now as one row per page.
+- **Velotix look.** Ink and teal from velotix.de, its Outfit font and its logo. The font and logo
+  are files in `public/assets/`, served by this site; the screens still load nothing from
+  anywhere else and still run no script.
+- **Full screen.** No fixed page width: the screens use the whole window on a wide monitor,
+  tabs wrap instead of hiding off the edge, wide tables scroll inside their card on a tablet and
+  turn into cards on a phone. Checked at 1920, 1366, 1024, 820 and 390 pixels wide.
+- **Plain language.** Each order opens with **What to do next**: one step per reason it is
+  flagged, most serious first, above the buttons. The dashboard opens with a to-do list. Codes
+  are shown as words (the codes are still there, small, for whoever needs them). Filters show
+  as removable chips; risk can be filtered by several levels at once. Short help notes explain
+  stores, roles, text statuses and the safety switches. Messages is now **Texts sent** and
+  Safety gates **Safety switches**. Nothing was removed.
+
+Install it as in §10.2 (back up the database first, with a new name such as
+`rts-before-pages.sqlite`), then name the orders already synced and link the pages:
+
+```
+cd ~/rts-app && php bin/console pancake:stores-backfill
+```
+
+Run it again while it says some are left. Then open **Stores**, and for each row under **Pages
+not linked to a store** pick the store and press **Link**. A row that reads "Page 1234 (Pancake
+gives no name)" is a page Pancake has no name for; open one of its orders in Pancake to see
+which store it is.
 

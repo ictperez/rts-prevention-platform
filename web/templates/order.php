@@ -1,4 +1,4 @@
-<?php use Rts\Infrastructure\Http\Template as T; use Rts\Domain\Order\AddressCheck;
+<?php use Rts\Infrastructure\Http\Template as T; use Rts\Domain\Risk\ReasonCode;
 $canAct = isset($staffRole) && $staffRole->canAct();
 $open = !$order->lifecycleState->isTerminal();
 $elevated = in_array($order->riskLevel->value, ['MEDIUM', 'HIGH', 'CRITICAL'], true);
@@ -8,88 +8,107 @@ foreach ($outbox as $m) {
     if (str_starts_with((string) $m['message_id'], 'msg_CONFIRM_')) { $lastConfirmRequest = $m; break; }
 }
 $openCases = array_values(array_filter($interventions, static fn ($i): bool => $i->isOpen()));
-$back = '/orders/' . $order->orderId; ?>
+$back = '/orders/' . $order->orderId;
+$reasons = $assessment?->reasons ?? [];
+// One plain step per reason, most serious first (reasons arrive sorted by points).
+$steps = [];
+foreach ($reasons as $r) {
+    $step = ReasonCode::tryFrom((string) $r['code'])?->nextStep() ?? '';
+    if ($step !== '' && !in_array($step, $steps, true)) {
+        $steps[] = $step;
+    }
+}
+$line = match ($order->riskLevel->value) { 'CRITICAL', 'HIGH' => 'badline', 'MEDIUM' => 'warnline', default => 'accent' }; ?>
+<div class="crumb"><a href="/orders"><?= T::icon('back') ?>All orders</a></div>
 <div class="page-head">
   <div>
-    <div class="muted small"><a href="/orders">← Orders</a></div>
+    <span class="eyebrow"><?= $storeName !== null ? T::e($storeName) : 'Order' ?></span>
     <h1>Order <?= T::e($order->pancakeOrderId ?? $order->orderId) ?></h1>
   </div>
   <p class="sub row-gap">
-    <span class="chip <?= T::statusTone($order->lifecycleState) ?>"><?= T::e(T::status($order->lifecycleState)) ?></span>
-    <?= T::risk($order->riskLevel) ?> <span class="muted small">score <?= T::e(number_format($order->riskScore, 1)) ?></span>
-    <?php if ($storeName !== null): ?><span class="chip info"><?= T::e($storeName) ?></span><?php endif; ?>
-    <span class="state"><?= T::e($order->lifecycleState->value) ?></span>
+    <span class="chip <?= T::statusTone($order->lifecycleState) ?>" title="Status in Pancake"><?= T::e(T::status($order->lifecycleState)) ?></span>
+    <span title="Risk that this order comes back (score <?= T::e(number_format($order->riskScore, 1)) ?>)"><?= T::risk($order->riskLevel) ?> risk</span>
+    <span><?= T::e($customer?->name ?? '') ?></span>
+    <span class="muted">·</span>
+    <strong><?= T::e($order->totalPayable()) ?></strong> <span class="muted">to collect</span>
   </p>
 </div>
 
-<?php if ($canAct && $open): ?>
-<div class="card">
-  <h2>Actions</h2>
-  <?php if ($elevated): ?>
-    <p class="small">This order is flagged <strong><?= T::e(strtolower($order->riskLevel->value)) ?></strong>. Ask the customer to confirm.
-       A reply of <strong>OO</strong> or <strong>YES</strong> marks it confirmed and brings the risk back to None.</p>
+<div class="card <?= $line ?>">
+  <h2>What to do next</h2>
+  <?php if (!$open): ?>
+    <p class="muted">Nothing. This order is finished (<?= T::e(strtolower(T::status($order->lifecycleState))) ?>).</p>
+  <?php elseif ($steps === []): ?>
+    <p class="muted">Nothing right now. The order is not flagged. If something looks off, you can still ask the customer to confirm.</p>
   <?php else: ?>
-    <p class="small muted">Not flagged. You can still ask the customer to confirm if something looks off.</p>
+    <ol class="steps">
+      <?php foreach ($steps as $step): ?><li><?= T::e($step) ?></li><?php endforeach; ?>
+    </ol>
   <?php endif; ?>
-  <div class="row-gap">
-    <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
-      <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-      <button class="btn <?= $elevated ? 'primary' : '' ?>" type="submit">📩 Ask customer to confirm (SMS)</button>
-    </form>
-    <?php if ($conversation !== null): ?>
-      <a class="btn" href="/conversations/<?= T::e($conversation->conversationId) ?>">💬 Open conversation</a>
-    <?php endif; ?>
-  </div>
-  <?php if ($lastConfirmRequest !== null): ?>
-    <p class="muted small" style="margin-top:8px">Last confirmation request: <?= T::e(T::time((int) $lastConfirmRequest['created_at'])) ?>
-      · <?= T::e(strtolower((string) $lastConfirmRequest['status'])) ?></p>
-  <?php endif; ?>
-  <?php if (!$sending): ?>
-    <p class="muted small" style="margin-top:8px">Sending is closed on the server, so a text you send now waits in the outbox.</p>
-  <?php endif; ?>
-  <details class="more">
-    <summary>The customer confirmed by call or another way</summary>
-    <div>
-      <form method="post" action="/orders/<?= T::e($order->orderId) ?>/record-confirmation" class="row-gap">
+
+  <?php if ($canAct && $open): ?>
+    <div class="row-gap" style="margin-top:6px">
+      <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
         <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-        <select name="how" style="max-width:220px">
-          <option value="call">On a phone call</option>
-          <option value="sms">By text (to a staff phone)</option>
-          <option value="chat">By chat (Messenger etc.)</option>
-          <option value="other">Other</option>
-        </select>
-        <button class="btn good" type="submit">✓ Record confirmation</button>
+        <button class="btn <?= $elevated ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
       </form>
-      <p class="muted tiny" style="margin:8px 0 0">Recorded with your name. Brings the risk back to None, except when the customer said
-        they did not order, asked to cancel, a correction is waiting, or the address is missing a part.</p>
+      <?php if ($conversation !== null): ?>
+        <a class="btn" href="/conversations/<?= T::e($conversation->conversationId) ?>"><?= T::icon('chat') ?>Open conversation</a>
+      <?php endif; ?>
+      <?php foreach ($reasons as $r): if (str_ends_with((string) $r['code'], '_CORRECTION_PENDING')): ?>
+        <a class="btn" href="/changes"><?= T::icon('edit') ?>Open corrections</a>
+      <?php break; endif; endforeach; ?>
     </div>
-  </details>
+    <p class="help" style="margin:10px 0 0">The text asks the customer to reply <strong>OO</strong> or <strong>YES</strong>; that reply brings the risk back to None.
+      At most 3 per order, 12 hours apart.
+      <?php if ($lastConfirmRequest !== null): ?>Last asked <?= T::e(T::time((int) $lastConfirmRequest['created_at'])) ?> (<?= T::e(strtolower((string) $lastConfirmRequest['status'])) ?>).<?php endif; ?>
+      <?php if (!$sending): ?><br><strong>Sending is switched off on the server,</strong> so a text you send now waits in the outbox.<?php endif; ?></p>
+    <details class="more">
+      <summary>The customer already confirmed by phone or chat</summary>
+      <div>
+        <form method="post" action="/orders/<?= T::e($order->orderId) ?>/record-confirmation" class="row-gap">
+          <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
+          <label for="how" style="font-weight:600">How?</label>
+          <select id="how" name="how" style="max-width:240px">
+            <option value="call">On a phone call</option>
+            <option value="sms">By text (to a staff phone)</option>
+            <option value="chat">By chat (Messenger etc.)</option>
+            <option value="other">Other</option>
+          </select>
+          <button class="btn good" type="submit"><?= T::icon('check') ?>Record confirmation</button>
+        </form>
+        <p class="muted tiny" style="margin:8px 0 0">Saved with your name. Brings the risk back to None, except when the customer said
+          they did not order, asked to cancel, a correction is waiting, or the address is missing a part.</p>
+      </div>
+    </details>
+  <?php elseif ($open): ?>
+    <p class="muted small" style="margin-top:8px">Your account can look but not act. An admin can change your role on Staff accounts.</p>
+  <?php endif; ?>
 </div>
-<?php endif; ?>
 
 <div class="grid2">
   <div>
     <div class="card">
-      <h2>Why this order is scored as it is</h2>
-      <p class="muted small">Derived from this order's own data: address, contact number, delivery receipts, customer replies and its timeline.</p>
-      <?php if ($assessment === null || $assessment->reasons === []): ?>
-        <p class="muted">No active risk signals.</p>
+      <h2>Why it is flagged</h2>
+      <?php if ($reasons === []): ?>
+        <p class="muted">Nothing is raising the risk of this order.</p>
       <?php else: ?>
         <ul class="reasons">
-          <?php foreach ($assessment->reasons as $r): ?>
+          <?php foreach ($reasons as $r): ?>
             <li><strong><?= T::e($r['explain']) ?></strong>
               <?php if (($r['detail'] ?? '') !== ''): ?><div class="muted small"><?= T::e($r['detail']) ?></div><?php endif; ?>
-              <span class="muted tiny mono"><?= T::e($r['code']) ?> · +<?= T::e($r['points']) ?></span></li>
+              <span class="muted tiny" title="Reason code and how much it adds to the risk score"><span class="mono"><?= T::e($r['code']) ?></span> · +<?= T::e($r['points']) ?> points</span></li>
           <?php endforeach; ?>
         </ul>
-        <p class="muted tiny" style="margin-top:10px">Model <code><?= T::e($assessment->modelVersion) ?></code> · placeholder weights, not yet calibrated.</p>
       <?php endif; ?>
+      <p class="muted tiny" style="margin:10px 0 0">Based only on this order: its address, contact number, delivery reports, the customer's replies and its timeline.
+        <?php if ($assessment !== null): ?>Score <?= T::e(number_format($order->riskScore, 1)) ?>, model <code><?= T::e($assessment->modelVersion) ?></code> (weights not yet calibrated).<?php endif; ?></p>
     </div>
 
     <div class="card">
       <h2>Address check</h2>
       <?php if ($addressFindings === []): ?>
-        <p class="small"><span class="chip ok">✓ Looks findable</span> Street line, barangay, city and province are all there.</p>
+        <p class="small"><span class="chip ok"><?= T::icon('check') ?>Looks findable</span> Street line, barangay, city and province are all there.</p>
       <?php else: ?>
         <ul class="reasons">
           <?php foreach ($addressFindings as $f): ?>
@@ -105,9 +124,9 @@ $back = '/orders/' . $order->orderId; ?>
     <h2>Order details</h2>
     <dl class="kv">
       <dt>Customer</dt><dd><?= T::e($customer?->name ?? $order->customerId) ?>
-        <?php if ($customer !== null): ?><span class="muted"><?= T::e($customer->maskedPhone()) ?></span>
-          <?php if ($customer->suppressed): ?><span class="chip bad">opted out</span><?php endif; ?><?php endif; ?></dd>
-      <dt>Pay on delivery</dt><dd><strong><?= T::e($order->totalPayable()) ?></strong></dd>
+        <?php if ($customer !== null): ?><div class="muted"><?= T::e($customer->maskedPhone()) ?></div>
+          <?php if ($customer->suppressed): ?><span class="chip bad" title="The customer asked not to be texted">opted out of texts</span><?php endif; ?><?php endif; ?></dd>
+      <dt>To collect (COD)</dt><dd><strong><?= T::e($order->totalPayable()) ?></strong></dd>
       <dt>Items</dt><dd><?php foreach ($order->items as $item): ?><div><?= (int) $item['qty'] ?> × <?= T::e($item['name']) ?></div><?php endforeach; ?>
         <?php if ($order->items === []): ?><span class="muted">none recorded</span><?php endif; ?></dd>
       <dt>Street line</dt><dd><?= T::e($order->addressLine !== '' ? $order->addressLine : '—') ?></dd>
@@ -116,29 +135,31 @@ $back = '/orders/' . $order->orderId; ?>
       <dt>Province</dt><dd><?= T::e($order->province !== '' ? $order->province : '—') ?></dd>
       <dt>J&amp;T waybill</dt><dd><?= T::e($order->waybillNo ?? 'not shipped yet') ?></dd>
       <dt>Placed</dt><dd><?= T::e(T::time($order->createdAtMillis, true)) ?></dd>
-      <dt>Store</dt><dd><?= $storeName !== null ? T::e($storeName) : '<span class="muted">not linked</span>' ?>
-        <?php if ($sourceKeys !== []): ?><div class="muted tiny mono"><?= T::e(implode(' · ', $sourceKeys)) ?></div><?php endif; ?></dd>
+      <dt>Store</dt><dd><?= $storeName !== null ? T::e($storeName) : '<span class="muted">not linked yet</span>' ?>
+        <?php if ($sourceKeys !== []): ?><div class="muted tiny">Page: <?= T::e(implode(', ', array_map(T::source(...), $sourceKeys))) ?></div><?php endif; ?>
+        <?php if ($storeName === null && $sourceKeys !== []): ?><div class="tiny"><a href="/stores">Link this page to a store</a></div><?php endif; ?></dd>
+      <dt>Status code</dt><dd class="state"><?= T::e($order->lifecycleState->value) ?></dd>
       <dt>Platform id</dt><dd class="mono"><?= T::e($order->orderId) ?></dd>
     </dl>
   </div>
 </div>
 
-<?php if ($openCases !== [] || $interventions !== []): ?>
+<?php if ($interventions !== []): ?>
 <div class="card">
-  <h2>Cases</h2>
+  <h2>Cases <span class="muted small"><?= count($openCases) ?> open</span></h2>
   <?php foreach ($interventions as $i): ?>
-    <div style="border-top:1px solid var(--line); padding:10px 0">
-      <div class="row-gap"><strong class="state"><?= T::e($i->type->value) ?></strong>
-        <span class="pill o-<?= $i->isOpen() ? 'FAILED' : 'SUCCESS' ?>"><?= T::e($i->status->value) ?></span>
-        <span class="muted small">opened <?= T::e(T::time($i->createdAtMillis)) ?> at <?= T::e($i->riskLevelAtCreation->value) ?></span></div>
-      <div class="muted small"><?= T::e($i->classificationIntent ?? implode(', ', array_map('strval', $i->triggerReasons))) ?>
+    <div style="border-top:1px solid var(--line); padding:12px 0">
+      <div class="row-gap"><strong><?= T::e($i->type->describe()) ?></strong>
+        <span class="pill o-<?= $i->isOpen() ? 'FAILED' : 'SUCCESS' ?>"><?= T::e(T::words($i->status->value)) ?></span></div>
+      <div class="muted small">Opened <?= T::e(T::time($i->createdAtMillis)) ?> at <?= T::e(strtolower($i->riskLevelAtCreation->value)) ?> risk ·
+        <?= T::e($i->classificationIntent !== null ? T::words($i->classificationIntent) : implode(', ', array_map(static fn ($r): string => T::words((string) $r), $i->triggerReasons))) ?>
         <?php if ($i->outcome !== ''): ?> · outcome: <?= T::e($i->outcome) ?><?php endif; ?></div>
       <?php if ($canAct && $i->isOpen()): ?>
         <form method="post" action="/interventions/<?= T::e($i->interventionId) ?>/close" class="row-gap" style="margin-top:8px">
           <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-          <input type="text" name="note" placeholder="What happened (optional)" style="max-width:320px">
-          <button class="btn small good" name="outcome" value="resolved">Resolved</button>
-          <button class="btn small danger" name="outcome" value="failed">Not resolved</button>
+          <input type="text" name="note" placeholder="What happened (optional)" aria-label="What happened" style="max-width:340px">
+          <button class="btn small good" name="outcome" value="resolved"><?= T::icon('check') ?>Done, sorted</button>
+          <button class="btn small danger" name="outcome" value="failed">Could not sort it</button>
         </form>
       <?php endif; ?>
     </div>
@@ -150,18 +171,19 @@ $back = '/orders/' . $order->orderId; ?>
   <details class="section" open>
     <summary>Texts to the customer (<?= count($outbox) ?>)</summary>
     <?php if ($outbox === []): ?>
-      <p class="muted">No texts for this order.</p>
+      <p class="muted">No texts for this order yet.</p>
     <?php else: ?>
       <div class="thread">
         <?php foreach (array_reverse($outbox) as $m): $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); ?>
           <div class="bubble out <?= $held ? 'held' : '' ?>">
             <?= T::e($m['body']) ?>
-            <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(strtolower((string) $m['status'])) ?>
+            <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
               <?php if (($m['template_id'] ?? null) !== null): ?> · <?= T::e($m['template_id']) ?> v<?= T::e($m['template_version']) ?><?php endif; ?>
               · <?= (int) $m['segments'] ?> part(s)</div>
           </div>
         <?php endforeach; ?>
       </div>
+      <p class="muted tiny" style="margin:10px 0 0">A dashed bubble is a text that has not left, or will not leave, the phone gateway.</p>
     <?php endif; ?>
   </details>
 </div>
@@ -172,14 +194,14 @@ $back = '/orders/' . $order->orderId; ?>
     <?php if ($events === []): ?>
       <p class="muted">No events recorded.</p>
     <?php else: ?>
-      <table class="rtable">
+      <div class="table-wrap"><table class="rtable">
         <tr class="head"><th>When</th><th>What</th><th>Detail</th><th>By</th></tr>
         <?php foreach ($events as $e): ?>
           <tr><td class="muted small"><?= T::e(T::time($e->occurredAtMillis)) ?></td>
             <td class="state"><?= T::e($e->type) ?></td><td class="small"><?= T::e($e->detail) ?></td>
             <td class="muted small"><?= T::e($e->source === 'STAFF' ? $e->actor : $e->source) ?></td></tr>
         <?php endforeach; ?>
-      </table>
+      </table></div>
     <?php endif; ?>
   </details>
 </div>
@@ -187,16 +209,16 @@ $back = '/orders/' . $order->orderId; ?>
 <div class="card">
   <details class="section">
     <summary>Automation runs (<?= count($runs) ?>)</summary>
-    <p class="muted small">Why this order was, or was not, texted.</p>
+    <p class="muted small">Why this order was, or was not, texted automatically.</p>
     <?php if ($runs === []): ?>
       <p class="muted">No automation has run against this order.</p>
     <?php else: ?>
-      <table class="rtable">
+      <div class="table-wrap"><table class="rtable">
         <tr class="head"><th>When</th><th>Outcome</th><th>Automation</th><th>Detail</th></tr>
         <?php foreach ($runs as $run): ?>
           <tr>
             <td class="muted small"><?= T::e(T::time($run->startedAtMillis)) ?></td>
-            <td><span class="pill o-<?= T::e($run->outcome->value) ?>"><?= T::e($run->outcome->value) ?></span></td>
+            <td><span class="pill o-<?= T::e($run->outcome->value) ?>"><?= T::e(T::words($run->outcome->value)) ?></span></td>
             <td class="state"><?= T::e($run->automationId) ?> v<?= (int) $run->automationVersion ?> · <?= T::e($run->trigger->value) ?></td>
             <td>
               <?php foreach ($run->conditionResults as $c): ?><div class="state"><?= T::e($c->describe()) ?></div><?php endforeach; ?>
@@ -205,7 +227,7 @@ $back = '/orders/' . $order->orderId; ?>
             </td>
           </tr>
         <?php endforeach; ?>
-      </table>
+      </table></div>
     <?php endif; ?>
   </details>
 </div>

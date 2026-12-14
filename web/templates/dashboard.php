@@ -1,49 +1,78 @@
 <?php use Rts\Infrastructure\Http\Template as T;
-$sending = !empty($gates['SMS_ALLOW_SEND']); ?>
+$sending = !empty($gates['SMS_ALLOW_SEND']);
+$chats = (int) ($navCounts['conversations'] ?? 0);
+$cases = (int) ($navCounts['cases'] ?? 0);
+$changes = (int) ($navCounts['changes'] ?? 0);
+$highCritical = (int) (($riskCounts['CRITICAL'] ?? 0) + ($riskCounts['HIGH'] ?? 0));
+$todo = [];
+if ($chats > 0) { $todo[] = ['/conversations', 'chat', $chats . ' customer' . ($chats === 1 ? ' is' : 's are') . ' waiting for a reply', 'Answer them']; }
+if ($changes > 0) { $todo[] = ['/changes', 'edit', $changes . ' correction' . ($changes === 1 ? '' : 's') . ' to decide', 'Review']; }
+if ($cases > 0) { $todo[] = ['/interventions', 'flag', $cases . ' open case' . ($cases === 1 ? '' : 's') . ' on at-risk orders', 'Follow up']; }
+if ($atRiskTotal > 0) { $todo[] = ['/orders?attention=1&sort=risk', 'alert', $atRiskTotal . ' open order' . ($atRiskTotal === 1 ? '' : 's') . ' at Medium risk or above', 'Check them']; }
+$hour = (int) (new \DateTimeImmutable('@' . intdiv((int) $now, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('G');
+$greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening'); ?>
 <div class="page-head">
-  <h1>Dashboard</h1>
-  <p class="sub">Orders likely to come back, and why. Risk is recalculated from each order's own data on every change.</p>
+  <div>
+    <span class="eyebrow"><?= T::e($greeting) ?></span>
+    <h1>Today's work</h1>
+  </div>
+  <p class="sub">Orders likely to come back to us (RTS), and what to do about each one. The risk of every order is worked out again whenever something changes.</p>
 </div>
 
 <div class="notice <?= $sending ? 'warn' : 'okay' ?>">
-  <strong>SMS sending is <?= $sending ? 'OPEN' : 'CLOSED' ?>.</strong>
+  <?= T::icon($sending ? 'alert' : 'shield') ?>
+  <strong>Texts are <?= $sending ? 'being sent' : 'not being sent' ?>.</strong>
   <?php if ($sending): ?>
-    Texts can leave the phone gateway. Who they can reach: <?= T::e($recipientScope) ?>
+    The phone gateway sends them. Who they can reach: <?= T::e($recipientScope) ?>
   <?php else: ?>
-    Texts are saved in the outbox and not sent.
+    Every text waits in the outbox until the owner switches sending on.
   <?php endif; ?>
-  <span class="muted small">Transport: <?= T::e($transport) ?></span>
+  <a class="small" href="/safety">Safety switches</a>
+</div>
+
+<div class="card <?= $todo === [] ? 'accent' : 'warnline' ?>">
+  <h2>Your to-do</h2>
+  <?php if ($todo === []): ?>
+    <p class="muted" style="margin:0"><?= T::icon('check') ?> All clear. No customer is waiting and no open order is flagged.</p>
+  <?php else: ?>
+    <div class="table-wrap"><table class="click">
+      <?php foreach ($todo as [$href, $icon, $text, $cta]): ?>
+        <tr><td style="padding-left:0"><?= T::icon($icon) ?> <a class="row" href="<?= T::e($href) ?>"><?= T::e($text) ?></a></td>
+          <td style="text-align:right;padding-right:0;white-space:nowrap"><span class="btn small"><?= T::e($cta) ?> <?= T::icon('arrow') ?></span></td></tr>
+      <?php endforeach; ?>
+    </table></div>
+  <?php endif; ?>
 </div>
 
 <div class="tiles">
   <a class="tile <?= $atRiskTotal > 0 ? 'alert' : '' ?>" href="/orders?attention=1&amp;sort=risk">
-    <div class="n"><?= (int) $atRiskTotal ?></div><div class="k">Orders needing attention</div></a>
+    <div class="n"><?= (int) $atRiskTotal ?></div><div class="k">Orders needing attention</div><span class="go">See them →</span></a>
   <a class="tile" href="/orders?risk%5B0%5D=CRITICAL&amp;risk%5B1%5D=HIGH&amp;sort=risk">
-    <div class="n"><?= (int) (($riskCounts['CRITICAL'] ?? 0) + ($riskCounts['HIGH'] ?? 0)) ?></div><div class="k">High or critical risk</div></a>
+    <div class="n"><?= $highCritical ?></div><div class="k">High or critical risk</div><span class="go">See them →</span></a>
   <a class="tile" href="/conversations">
-    <div class="n"><?= (int) ($navCounts['conversations'] ?? 0) ?></div><div class="k">Chats waiting for a reply</div></a>
+    <div class="n"><?= $chats ?></div><div class="k">Chats waiting for a reply</div><span class="go">Open chats →</span></a>
   <a class="tile" href="/orders">
-    <div class="n"><?= (int) $recentTotal ?></div><div class="k">Orders since yesterday</div></a>
+    <div class="n"><?= (int) $recentTotal ?></div><div class="k">Orders since yesterday</div><span class="go">All orders →</span></a>
 </div>
 
 <div class="grid2">
   <div class="card flush">
-    <h2>Needs attention <span class="muted small">risk Medium or above, still open</span></h2>
+    <h2>Needs attention <span class="muted small">open orders at Medium risk or above, worst first</span></h2>
     <?php if ($atRisk === []): ?>
-      <div class="empty">Nothing at Medium risk or above. 🎉</div>
+      <div class="empty"><strong>Nothing flagged</strong>No open order is at Medium risk or above.</div>
     <?php else: ?>
-      <table class="rtable">
-        <tr class="head"><th>Order</th><th>Risk</th><th>Status</th><th>COD</th></tr>
+      <div class="table-wrap"><table class="rtable click">
+        <tr class="head"><th>Order</th><th>Risk</th><th>Status</th><th>To collect</th></tr>
         <?php foreach ($atRisk as $o): ?>
           <tr>
             <td class="lead"><a class="row" href="/orders/<?= T::e($o->orderId) ?>"><?= T::e($o->pancakeOrderId ?? $o->orderId) ?></a>
-              <div class="muted tiny"><?= T::e($customers[$o->customerId] ?? '') ?> · <span class="mono"><?= T::e($o->orderId) ?></span></div></td>
-            <td data-label="Risk"><?= T::risk($o->riskLevel) ?> <span class="muted tiny"><?= T::e(number_format($o->riskScore, 0)) ?></span></td>
+              <div class="muted tiny"><?= T::e($customers[$o->customerId] ?? '') ?></div></td>
+            <td data-label="Risk"><?= T::risk($o->riskLevel) ?></td>
             <td data-label="Status"><span class="chip <?= T::statusTone($o->lifecycleState) ?>"><?= T::e(T::status($o->lifecycleState)) ?></span></td>
-            <td data-label="COD"><?= T::e($o->totalPayable()) ?></td>
+            <td data-label="To collect"><?= T::e($o->totalPayable()) ?></td>
           </tr>
         <?php endforeach; ?>
-      </table>
+      </table></div>
       <?php if ($atRiskTotal > count($atRisk)): ?>
         <div class="pager"><span class="muted small">Showing <?= count($atRisk) ?> of <?= (int) $atRiskTotal ?></span>
           <a class="btn small" href="/orders?attention=1&amp;sort=risk">See all</a></div>
@@ -55,9 +84,9 @@ $sending = !empty($gates['SMS_ALLOW_SEND']); ?>
     <div class="card flush">
       <h2>Chats waiting for you</h2>
       <?php if ($conversations === []): ?>
-        <div class="empty">No customer is waiting for a reply.</div>
+        <div class="empty"><strong>No one waiting</strong>Customer replies that need a person show up here.</div>
       <?php else: ?>
-        <table class="rtable">
+        <table class="rtable click">
           <?php foreach ($conversations as $c): ?>
             <tr><td class="lead"><a class="row" href="/conversations/<?= T::e($c->conversationId) ?>"><?= T::e($customers[$c->customerId] ?? 'Customer') ?></a>
               <div class="muted tiny">last message <?= T::e(T::ago($c->lastInboundAtMillis ?? $c->updatedAtMillis, $now)) ?></div></td></tr>
@@ -67,23 +96,24 @@ $sending = !empty($gates['SMS_ALLOW_SEND']); ?>
     </div>
 
     <div class="card">
-      <h2>Orders by risk</h2>
+      <h2>All orders by risk</h2>
       <div class="row-gap">
         <?php foreach (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'] as $level): ?>
-          <a href="/orders?risk%5B0%5D=<?= T::e($level) ?>"><span class="risk r-<?= T::e($level) ?>"><?= T::e(ucfirst(strtolower($level))) ?> · <?= (int) ($riskCounts[$level] ?? 0) ?></span></a>
+          <a href="/orders?risk%5B0%5D=<?= T::e($level) ?>" title="Show these orders"><span class="risk r-<?= T::e($level) ?>"><?= T::e(T::words($level)) ?> · <?= (int) ($riskCounts[$level] ?? 0) ?></span></a>
         <?php endforeach; ?>
       </div>
       <hr>
-      <h2>Outbox</h2>
+      <h2>Texts by status</h2>
       <?php if ($messageCounts === []): ?>
-        <p class="muted small">Nothing queued.</p>
+        <p class="muted small">No texts yet.</p>
       <?php else: ?>
         <div class="row-gap">
           <?php foreach ($messageCounts as $status => $n): ?>
-            <span class="chip"><?= T::e(ucfirst(strtolower(str_replace('_', ' ', $status)))) ?> · <?= (int) $n ?></span>
+            <a href="/messages" class="chip"><?= T::e(T::words((string) $status)) ?> · <?= (int) $n ?></a>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
+      <p class="muted tiny" style="margin:10px 0 0">Sent through: <?= T::e($transport) ?></p>
     </div>
   </div>
 </div>

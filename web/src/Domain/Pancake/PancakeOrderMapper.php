@@ -113,43 +113,79 @@ final class PancakeOrderMapper
     }
 
     /** @return list<array{sku:string,name:string,qty:int,unitPrice:string}> */
-    /**
-     * Fields that may say which store or landing page an order came from.
-     * Undocumented which one does (§14.3); all are kept, and staff decide.
-     */
-    public const SOURCE_FIELDS = [
-        'order_sources', 'order_sources_name', 'page_id', 'account', 'account_name',
-        'ads_source', 'p_utm_source', 'p_utm_campaign',
-    ];
+    /** The prefix of a source named by its account/page. */
+    public const PAGE_KEY = 'page:';
+    /** The prefix of a page Pancake gave no name for: its id, so it can still be linked. */
+    public const PAGE_ID_KEY = 'page_id:';
 
     /**
-     * The order's source values as "field:value" pairs.
+     * Where the order came from, as its account/page name (owner,
+     * 2026-12-14: "Source should just be Account/page name").
      *
-     * Scalars only, trimmed and bounded. Nothing about the customer: none of
-     * these fields carries a name, phone or address.
+     * Which order field names the store is not documented (U18). The order's
+     * `account_name` is used when present; otherwise its `page_id` is looked
+     * up in the shop's order-source list, whose page entries carry the page
+     * name (documented). A page with no name anywhere is kept by id, so it can
+     * still be linked. Nothing about the customer is read.
      *
      * @param array<string,mixed> $raw
-     * @return list<string>
+     * @param array<string,string> $pageNames page id => page name, from {@see self::pageNames()}
      */
-    public static function sourceKeys(array $raw): array
+    public static function sourceKey(array $raw, array $pageNames = []): ?string
     {
-        $keys = [];
-        foreach (self::SOURCE_FIELDS as $field) {
-            $value = $raw[$field] ?? null;
-            if (is_int($value)) {
-                $value = (string) $value;
-            }
-            if (!is_string($value)) {
-                continue;
-            }
-            $value = trim((string) preg_replace('/\s+/u', ' ', $value));
-            if ($value === '' || preg_match('~^https?://~i', $value) === 1) {
-                continue;
-            }
-            $keys[] = $field . ':' . mb_substr($value, 0, 80);
+        $name = self::sourceText($raw['account_name'] ?? null);
+        $pageId = self::sourceText($raw['page_id'] ?? null);
+        if ($name === null && $pageId !== null) {
+            $name = self::sourceText($pageNames[$pageId] ?? null);
+        }
+        if ($name !== null) {
+            return self::PAGE_KEY . $name;
         }
 
-        return $keys;
+        return $pageId !== null ? self::PAGE_ID_KEY . $pageId : null;
+    }
+
+    /** True when {@see self::sourceKey()} would need the page-name list. */
+    public static function needsPageNames(array $raw): bool
+    {
+        return self::sourceText($raw['account_name'] ?? null) === null && self::sourceText($raw['page_id'] ?? null) !== null;
+    }
+
+    /**
+     * Page id => page name, from `GET order_source`.
+     *
+     * @param list<array{id:string,name:string,alias_name:string,parent_id:string,link:string}> $sources
+     * @return array<string,string>
+     */
+    public static function pageNames(array $sources): array
+    {
+        $names = [];
+        foreach ($sources as $source) {
+            $id = self::sourceText($source['id'] ?? null);
+            $name = self::sourceText($source['name'] ?? null);
+            if ($id !== null && $name !== null) {
+                $names[$id] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    /** A bounded, single-line scalar, never a web address. */
+    private static function sourceText(mixed $value): ?string
+    {
+        if (is_int($value)) {
+            $value = (string) $value;
+        }
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+        if ($value === '' || preg_match('~^https?://~i', $value) === 1) {
+            return null;
+        }
+
+        return mb_substr($value, 0, 80);
     }
 
     private static function items(mixed $raw, int $divisor): array

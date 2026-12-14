@@ -8,8 +8,21 @@ use Rts\Domain\Store\Store;
 
 interface StoreRepository
 {
-    /** @param list<string> $sourceKeys "field:value" pairs read from Pancake */
-    public function recordSourceKeys(string $orderId, array $sourceKeys): void;
+    /**
+     * Sets where an order came from: one source per order, "page:<name>" or,
+     * for a page Pancake gives no name for, "page_id:<id>". When a page id
+     * gains a name, a store link on the id moves to the name.
+     */
+    public function setOrderSource(string $orderId, string $sourceKey): void;
+
+    /**
+     * One-time clean-up of the source kinds recorded before 2026-12-14
+     * (order source ids, UTM values, ad sources): account names become page
+     * names, page ids stay, the rest is dropped with its links.
+     *
+     * @return int rows removed or rewritten
+     */
+    public function normalizeLegacyKeys(): int;
 
     /** @return list<string> */
     public function sourceKeysForOrder(string $orderId): array;

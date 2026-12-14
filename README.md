@@ -215,6 +215,14 @@ the texts; templates edited in the platform; conversation buttons and staff
 replies; Viewer/Agent/Supervisor/Admin accounts with an activity log; a phone
 layout. Owner steps: [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §10.
 
+**Slice 11 revision (owner's feedback, 2026-12-14).** A store's source is now
+just the Facebook page or account name; older source kinds are cleared once on
+`install`. The staff screens take the Velotix look (palette, Outfit font and
+logo, all served from this site), use the full width of the screen at every
+size, and speak plain language: a "What to do next" list on each order, a
+to-do on the dashboard, filter chips, help notes and icons. No function was
+removed. Owner steps: §10.6.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

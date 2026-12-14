@@ -44,7 +44,9 @@ final class Controllers
      * Headers on every staff page. No caching (a shared computer's back
      * button must not show an order book after sign-out), no framing, no
      * referrer beyond this site, and a CSP that permits no script at all -
-     * the operator screens have none.
+     * the operator screens have none. Fonts and images may come from this
+     * site only (the Velotix font and logo in public/assets); nothing is
+     * loaded from anywhere else.
      */
     private const STAFF_HEADERS = [
         'Content-Type' => 'text/html; charset=utf-8',
@@ -54,7 +56,8 @@ final class Controllers
         'X-Frame-Options' => 'DENY',
         'X-Robots-Tag' => 'noindex, nofollow, noarchive',
         'Content-Security-Policy' =>
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; "
+            . "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     ];
 
     /** @var array{user:\Rts\Domain\Staff\StaffUser,session:\Rts\Domain\Staff\StaffSession}|null */

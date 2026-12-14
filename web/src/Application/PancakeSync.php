@@ -133,40 +133,63 @@ final class PancakeSync
 
     /** @param array<string,mixed> $summary one item of the list response */
     /**
-     * Reads, once, where each already-imported order came from (slice 11).
+     * Records the account/page name of orders synced before it was kept.
      *
-     * Orders synced before the Stores screen existed have no source keys, so
-     * no store can be linked to them. This re-reads each such order (GET only)
-     * and records the keys; nothing else about the order is touched. Bounded
-     * per run and paced well under Pancake's documented read limit.
+     * An order with no source is re-read (GET only); an order known only by
+     * its page id is named from the shop's order-source list, without reading
+     * the order again. When a page id gains a name, a store link on the id
+     * moves to the name. Nothing else about the order is touched. Bounded per
+     * run and paced well under Pancake's documented read limit.
      *
-     * @return array{checked:int,recorded:int,failed:int,remaining:int}
+     * @return array{checked:int,named:int,unnamed:int,none:int,failed:int,remaining:int}
      */
     public function backfillSourceKeys(int $limit = 200, int $pauseMicros = 150_000): array
     {
+        $this->app->stores->normalizeLegacyKeys();
+        $this->pageNames = null;   // read the page list fresh for this run
         $rows = $this->app->db->pdo->query(
-            "SELECT o.order_id, o.pancake_order_id FROM orders o
+            "SELECT o.order_id, o.pancake_order_id,
+                    (SELECT k.source_key FROM order_source_keys k WHERE k.order_id = o.order_id LIMIT 1) AS source_key
+             FROM orders o
              WHERE o.pancake_order_id IS NOT NULL AND o.pancake_order_id <> ''
-               AND NOT EXISTS (SELECT 1 FROM order_source_keys k WHERE k.order_id = o.order_id)
+               AND NOT EXISTS (SELECT 1 FROM order_source_keys k WHERE k.order_id = o.order_id AND k.source_key LIKE 'page:%')
              ORDER BY o.created_at DESC",
         )->fetchAll(\PDO::FETCH_ASSOC);
 
-        $result = ['checked' => 0, 'recorded' => 0, 'failed' => 0, 'remaining' => 0];
+        $result = ['checked' => 0, 'named' => 0, 'unnamed' => 0, 'none' => 0, 'failed' => 0, 'remaining' => 0];
         foreach ($rows as $i => $row) {
             if ($i >= $limit) {
                 $result['remaining'] = count($rows) - $limit;
                 break;
             }
             $result['checked']++;
+            $orderId = (string) $row['order_id'];
+            $known = is_string($row['source_key']) ? $row['source_key'] : null;
+
+            if ($known !== null && str_starts_with($known, PancakeOrderMapper::PAGE_ID_KEY)) {
+                // Named from the list, or still unnamed: reading the order again would not help.
+                $name = $this->pageNames()[substr($known, strlen(PancakeOrderMapper::PAGE_ID_KEY))] ?? null;
+                if ($name !== null) {
+                    $this->app->stores->setOrderSource($orderId, PancakeOrderMapper::PAGE_KEY . $name);
+                    $result['named']++;
+                } else {
+                    $result['unnamed']++;
+                }
+                continue;
+            }
+
             try {
-                $keys = PancakeOrderMapper::sourceKeys($this->client->order((string) $row['pancake_order_id']));
+                $raw = $this->client->order((string) $row['pancake_order_id']);
             } catch (\Rts\Infrastructure\Pancake\PancakeApiException) {
                 $result['failed']++;
                 continue;
             }
-            if ($keys !== []) {
-                $this->app->stores->recordSourceKeys((string) $row['order_id'], $keys);
-                $result['recorded']++;
+            $key = $this->sourceKeyFor($raw);
+            if ($key === null) {
+                $result['none']++;
+            } else {
+                $this->app->stores->setOrderSource($orderId, $key);
+                $result[str_starts_with($key, PancakeOrderMapper::PAGE_KEY) ? 'named' : 'unnamed']++;
             }
             if ($pauseMicros > 0) {
                 usleep($pauseMicros);
@@ -174,6 +197,30 @@ final class PancakeSync
         }
 
         return $result;
+    }
+
+    /** @var array<string,string>|null page id => page name, read once per run */
+    private ?array $pageNames = null;
+
+    /** @return array<string,string> */
+    private function pageNames(): array
+    {
+        if ($this->pageNames === null) {
+            try {
+                $this->pageNames = PancakeOrderMapper::pageNames($this->client->orderSources());
+            } catch (\Rts\Infrastructure\Pancake\PancakeApiException) {
+                // Not fatal: the page is kept by id and named on a later run.
+                $this->pageNames = [];
+            }
+        }
+
+        return $this->pageNames;
+    }
+
+    /** @param array<string,mixed> $raw */
+    private function sourceKeyFor(array $raw): ?string
+    {
+        return PancakeOrderMapper::sourceKey($raw, PancakeOrderMapper::needsPageNames($raw) ? $this->pageNames() : []);
     }
 
     private function handle(array $summary, int $cutoffMillis, int $windowStart, int $nowMillis, PancakeSyncReport $report): void
@@ -207,7 +254,10 @@ final class PancakeSync
 
         // Where the order came from, before anything can text the customer:
         // the store name leads the text.
-        $this->app->stores->recordSourceKeys(self::orderIdFor($mapped), PancakeOrderMapper::sourceKeys($raw));
+        $source = $this->sourceKeyFor($raw);
+        if ($source !== null) {
+            $this->app->stores->setOrderSource(self::orderIdFor($mapped), $source);
+        }
 
         // Defence in depth: if Pancake ignored the date filter, an old,
         // unchanged order must not be treated as news.

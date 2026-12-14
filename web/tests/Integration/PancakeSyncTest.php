@@ -123,25 +123,80 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
-    public function the_store_backfill_reads_sources_for_orders_synced_before_stores_existed(): void
+    public function the_source_of_an_order_is_its_account_or_page_name(): void
     {
         $this->boot($this->readsOpen());
         $this->sync->start(self::START);
-        $this->shop->put(FakePancakeClient::syntheticOrder(3001, '09000000101', self::utc(self::NOW - 600_000), ['page_id' => '10001']));
-        $this->sync->run(self::NOW);
-        self::assertSame(['page_id:10001'], $this->app->stores->sourceKeysForOrder('ord_pk_3001'), 'a sync records them');
+        $at = self::utc(self::NOW - 600_000);
+        $this->shop->sources = [['id' => '10002', 'name' => 'Velotix Bikes PH', 'alias_name' => '', 'parent_id' => '', 'link' => '']];
+        $this->shop->put(FakePancakeClient::syntheticOrder(3001, '09000000101', $at, ['account_name' => 'Home Haven', 'page_id' => '10001', 'order_sources' => -1, 'p_utm_source' => 'fb']));
+        $this->shop->put(FakePancakeClient::syntheticOrder(3002, '09000000102', $at, ['page_id' => '10002']));
+        $this->shop->put(FakePancakeClient::syntheticOrder(3003, '09000000103', $at, ['page_id' => '10003']));
+        $this->shop->put(FakePancakeClient::syntheticOrder(3004, '09000000104', $at));
 
-        // An order imported by an earlier release has none.
-        $this->app->db->pdo->exec('DELETE FROM order_source_keys');
+        $this->sync->run(self::NOW);
+
+        $stores = $this->app->stores;
+        self::assertSame(['page:Home Haven'], $stores->sourceKeysForOrder('ord_pk_3001'), 'the account name, nothing else');
+        self::assertSame(['page:Velotix Bikes PH'], $stores->sourceKeysForOrder('ord_pk_3002'), 'named from the order-source list');
+        self::assertSame(['page_id:10003'], $stores->sourceKeysForOrder('ord_pk_3003'), 'no name anywhere: kept by id so it can be linked');
+        self::assertSame([], $stores->sourceKeysForOrder('ord_pk_3004'));
+    }
+
+    #[Test]
+    public function the_backfill_names_pages_and_moves_store_links_from_page_ids_to_names(): void
+    {
+        $this->boot($this->readsOpen());
+        $this->sync->start(self::START);
+        $at = self::utc(self::NOW - 600_000);
+        $this->shop->put(FakePancakeClient::syntheticOrder(3001, '09000000101', $at, ['account_name' => 'Home Haven']));
+        $this->shop->put(FakePancakeClient::syntheticOrder(3003, '09000000103', $at, ['page_id' => '10003']));
+        $this->sync->run(self::NOW);
+        $stores = $this->app->stores;
+        $stores->save(new \Rts\Domain\Store\Store('sto_1', 'Velotix', [], self::NOW, self::NOW, 'test'));
+        $stores->assignKey('page_id:10003', 'sto_1');
+
+        // An order imported by an earlier release has no source; the page now has a name in Pancake.
+        $this->app->db->pdo->exec("DELETE FROM order_source_keys WHERE order_id = 'ord_pk_3001'");
+        $this->shop->sources = [['id' => '10003', 'name' => 'Velotix Bikes PH', 'alias_name' => '', 'parent_id' => '', 'link' => '']];
         $this->shop->calls = 0;
 
         $first = $this->sync->backfillSourceKeys(pauseMicros: 0);
         $second = $this->sync->backfillSourceKeys(pauseMicros: 0);
 
-        self::assertSame(['checked' => 1, 'recorded' => 1, 'failed' => 0, 'remaining' => 0], $first);
-        self::assertSame(['page_id:10001'], $this->app->stores->sourceKeysForOrder('ord_pk_3001'));
-        self::assertSame(0, $second['checked'], 'an order with sources is not read again');
-        self::assertSame(1, $this->shop->calls, 'one GET per order, nothing else');
+        self::assertSame(['checked' => 2, 'named' => 2, 'unnamed' => 0, 'none' => 0, 'failed' => 0, 'remaining' => 0], $first);
+        self::assertSame(['page:Home Haven'], $stores->sourceKeysForOrder('ord_pk_3001'));
+        self::assertSame(['page:Velotix Bikes PH'], $stores->sourceKeysForOrder('ord_pk_3003'));
+        self::assertSame('Velotix', $stores->storeNameForOrder('ord_pk_3003'), 'the link moved from the page id to its name');
+        self::assertSame(['page:Velotix Bikes PH'], $stores->find('sto_1')->sourceKeys, 'and the bare id is gone');
+        self::assertSame(0, $second['checked'], 'a named order is not read again');
+        self::assertSame(2, $this->shop->calls, 'one order read, one source list read');
+    }
+
+    #[Test]
+    public function sources_recorded_by_the_earlier_release_are_cleaned_up_once(): void
+    {
+        $this->boot($this->readsOpen());
+        $pdo = $this->app->db->pdo;
+        $pdo->exec("INSERT INTO order_source_keys (order_id, source_key) VALUES
+            ('ord_a', 'order_sources:-1'), ('ord_a', 'account_name:Home Haven'), ('ord_a', 'page_id:10001'),
+            ('ord_b', 'order_sources:-1'), ('ord_b', 'p_utm_source:fb'), ('ord_c', 'page_id:10009')");
+        $stores = $this->app->stores;
+        $stores->save(new \Rts\Domain\Store\Store('sto_1', 'Home Haven', [], self::NOW, self::NOW, 'test'));
+        $stores->save(new \Rts\Domain\Store\Store('sto_2', 'Other', [], self::NOW, self::NOW, 'test'));
+        $stores->assignKey('page_id:10001', 'sto_1');
+        $stores->assignKey('order_sources:-1', 'sto_2');
+        $stores->assignKey('page_id:10009', 'sto_2');
+
+        self::assertGreaterThan(0, $stores->normalizeLegacyKeys());
+        self::assertSame(0, $stores->normalizeLegacyKeys(), 'once');
+
+        self::assertSame(['page:Home Haven'], $stores->sourceKeysForOrder('ord_a'));
+        self::assertSame([], $stores->sourceKeysForOrder('ord_b'), 'order source ids and UTM values are not stores');
+        self::assertSame(['page_id:10009'], $stores->sourceKeysForOrder('ord_c'));
+        self::assertSame('Home Haven', $stores->storeNameForOrder('ord_a'), 'the page-id link carried to the name');
+        self::assertSame('Other', $stores->storeNameForOrder('ord_c'), 'an unnamed page keeps its link');
+        self::assertSame(['page_id:10009'], $stores->find('sto_2')->sourceKeys, 'the order-source link is dropped');
     }
 
     #[Test]

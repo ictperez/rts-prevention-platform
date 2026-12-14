@@ -1,8 +1,11 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 $canEdit = isset($staffRole) && $staffRole->canConfigure(); ?>
 <div class="page-head">
-  <h1>SMS templates</h1>
-  <p class="sub">What customers receive. Each edit is saved as a new version, so a text sent last month can still be explained.
+  <div>
+    <span class="eyebrow">Setup</span>
+    <h1>SMS templates</h1>
+  </div>
+  <p class="sub">The wording customers receive, one template per order status. Each edit is saved as a new version, so a text sent last month can still be explained.
     <?= $canEdit ? '' : 'Supervisors and admins can edit.' ?></p>
 </div>
 
@@ -12,15 +15,15 @@ $canEdit = isset($staffRole) && $staffRole->canConfigure(); ?>
   <?php foreach ($templates as $t): $p = $previews[$t->templateId] ?? null; ?>
     <div class="card">
       <div class="row-gap">
-        <strong><?= T::e($t->name) ?></strong>
-        <span class="chip <?= $t->enabled ? 'ok' : 'mute' ?>"><?= $t->enabled ? 'On' : 'Off' ?></span>
+        <strong style="font-size:16px"><?= T::e($t->name) ?></strong>
+        <span class="chip <?= $t->enabled ? 'ok' : 'mute' ?>" title="<?= $t->enabled ? 'Sent when its status is reached' : 'Never sent' ?>"><?= $t->enabled ? 'On' : 'Off' ?></span>
         <span class="muted tiny">v<?= (int) $t->version ?> · <?= T::e($t->language) ?> · <?= T::e($t->category->value) ?>
           · edited by <?= T::e($t->updatedBy) ?></span>
-        <?php if ($canEdit): ?><a class="btn small" style="margin-left:auto" href="/templates/<?= T::e($t->templateId) ?>">Edit</a><?php endif; ?>
+        <?php if ($canEdit): ?><a class="btn small" style="margin-left:auto" href="/templates/<?= T::e($t->templateId) ?>"><?= T::icon('edit') ?>Edit wording</a><?php endif; ?>
       </div>
       <p class="muted small" style="margin:6px 0"><?= T::e($t->description) ?></p>
       <?php if ($p !== null && $p['ok']): ?>
-        <div class="bubble out" style="max-width:100%"><?= T::e($p['body']) ?><div class="meta">example · <?= (int) $p['segments'] ?> part(s)</div></div>
+        <div class="bubble out" style="max-width:100%"><?= T::e($p['body']) ?><div class="meta">Example with a sample order · <?= (int) $p['segments'] ?> SMS part(s)</div></div>
       <?php endif; ?>
       <details class="more"><summary>Template text and variables</summary>
         <div>

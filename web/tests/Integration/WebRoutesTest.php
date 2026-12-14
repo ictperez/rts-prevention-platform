@@ -106,8 +106,40 @@ final class WebRoutesTest extends TestCase
         // capable of messaging a customer right now.
         $body = $this->get('/')['body'];
 
-        self::assertStringContainsString('SMS sending is CLOSED', $body);
+        self::assertStringContainsString('Texts are not being sent', $body);
         self::assertStringContainsString('FAKE', $body);
+    }
+
+    #[Test]
+    public function staff_screens_load_fonts_and_images_from_this_site_only(): void
+    {
+        // The Velotix font and logo are served from public/assets. The CSP
+        // lets the staff screens load fonts and images from this site and
+        // nowhere else, and still no script at all.
+        $response = $this->get('/');
+        $csp = $response['headers']['Content-Security-Policy'];
+
+        self::assertStringContainsString("default-src 'none'", $csp);
+        self::assertStringContainsString("font-src 'self'", $csp);
+        self::assertStringContainsString("img-src 'self'", $csp);
+        self::assertStringNotContainsString('script-src', $csp);
+        self::assertStringNotContainsString('<script', $response['body']);
+        self::assertStringNotContainsString('https://', $response['body']);
+        self::assertStringContainsString('/assets/outfit-latin.woff2', $response['body']);
+        foreach (['outfit-latin.woff2', 'velotix-logo-ink.png', 'velotix-logo-white.png', 'OFL-Outfit.txt'] as $asset) {
+            self::assertFileExists(__DIR__ . '/../../public/assets/' . $asset);
+        }
+    }
+
+    #[Test]
+    public function every_staff_screen_renders_for_a_signed_in_person(): void
+    {
+        foreach (['/', '/orders', '/orders/ord_1', '/conversations', '/interventions',
+            '/changes', '/customers', '/messages', '/templates', '/stores', '/automations', '/safety'] as $path) {
+            $response = $this->get($path);
+            self::assertSame(200, $response['status'], $path);
+            self::assertStringContainsString('aria-current="page"', $response['body'], "$path marks where you are");
+        }
     }
 
     #[Test]
@@ -115,7 +147,8 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/orders/ord_1')['body'];
 
-        self::assertStringContainsString('Why this order is scored as it is', $body);
+        self::assertStringContainsString('Why it is flagged', $body);
+        self::assertStringContainsString('What to do next', $body);
         self::assertStringContainsString('IN_TRANSIT', $body);
     }
 
@@ -141,7 +174,8 @@ final class WebRoutesTest extends TestCase
 
         $body = $this->get('/orders/ord_gap')['body'];
 
-        self::assertStringContainsString('Derived from this order', $body);
+        self::assertStringContainsString('Based only on this order', $body);
+        self::assertStringContainsString('Get the missing part of the address', $body, 'the next step says what to do');
         self::assertStringContainsString('barangay', $body);
         self::assertStringContainsString('province', $body);
     }
@@ -215,7 +249,7 @@ final class WebRoutesTest extends TestCase
 
         self::assertStringContainsString('CANCELLATION_REQUEST', $body);
         self::assertStringContainsString('CANCEL', $body);
-        self::assertStringContainsString('Refused', $body);
+        self::assertStringContainsString('Not done automatically, because', $body);
         self::assertStringContainsString('NOT cancelled', $body);
     }
 
@@ -225,8 +259,8 @@ final class WebRoutesTest extends TestCase
         $body = $this->get('/interventions')['body'];
 
         // A fragment short enough to survive the template's line wrapping.
-        self::assertStringContainsString('It never, by itself, permits', $body);
-        self::assertStringContainsString('gated, human-approved and audited', $body);
+        self::assertStringContainsString('It never, by itself, allows an action', $body);
+        self::assertStringContainsString('needs a person\'s approval and is recorded', $body);
     }
 
     #[Test]
@@ -261,7 +295,7 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/changes')['body'];
 
-        self::assertStringContainsString('proposal', $body);
+        self::assertStringContainsString('never a change', $body);
         self::assertStringContainsString('nothing on an order changes until a person approves', $body);
     }
 
