@@ -56,8 +56,18 @@ final class TestOrders
         }
         // Added only when missing: an administrator's edit is never overwritten.
         foreach (\Rts\Domain\Template\StatusUpdateTemplates::all($nowMillis) as $template) {
-            if ($this->app->templates->find($template->templateId) === null) {
+            $stored = $this->app->templates->find($template->templateId);
+            if ($stored === null) {
                 $this->app->templates->save($template);
+            } elseif ($stored->body === \Rts\Domain\Template\StatusUpdateTemplates::CANCELLED_BODY_WITH_WEBSITE) {
+                // The unedited first cancelled text named a website. Reword it
+                // as a new version, with its variables, so it renders.
+                $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+                    $stored->templateId, $stored->category, $template->name, $template->description,
+                    $stored->language, $template->body, $template->variables, $stored->messageClass,
+                    $stored->expectedReplyContext, $stored->enabled, $stored->maxLength,
+                    $stored->version + 1, $stored->createdAtMillis, $nowMillis, 'system',
+                ));
             }
         }
         foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {

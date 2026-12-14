@@ -79,6 +79,28 @@ final class StatusUpdateTemplatesTest extends TestCase
     }
 
     #[Test]
+    public function install_rewords_the_first_cancelled_text_that_named_a_website(): void
+    {
+        $db = \Rts\Infrastructure\Persistence\Database::inMemory();
+        $db->migrate();
+        $app = new \Rts\Application\App($db, \Rts\Application\Gates::allClosed(), new \Rts\Infrastructure\Sms\FakeSmsTransport(0));
+        $new = StatusUpdateTemplates::cancelled(0);
+        $app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+            $new->templateId, $new->category, $new->name, $new->description, $new->language,
+            StatusUpdateTemplates::CANCELLED_BODY_WITH_WEBSITE,
+            array_merge($new->variables, [\Rts\Domain\Template\TemplateVariable::required('website', 'old')]),
+            $new->messageClass, $new->expectedReplyContext, true, $new->maxLength, 1, 0, 0, 'system',
+        ));
+
+        (new \Rts\Application\TestOrders($app))->installDefaults(1000);
+        $stored = $app->templates->find(StatusUpdateTemplates::CANCELLED);
+
+        self::assertSame($new->body, $stored->body);
+        self::assertSame(2, $stored->version);
+        self::assertTrue((new TemplateRenderer())->render($stored, self::VALUES)->ok);
+    }
+
+    #[Test]
     public function the_shipped_text_is_not_sent_without_a_tracking_number(): void
     {
         $values = self::VALUES;

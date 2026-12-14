@@ -43,6 +43,15 @@ final class StatusUpdateTemplates
     public const DELIVERED = 'tpl_delivered_fil_ph';
     public const CANCELLED = 'tpl_order_cancelled_fil_ph';
 
+    /**
+     * The first cancelled wording (release cd360e7, 2026-12-14), which named
+     * the shop website. Replaced the same day: no links in texts. Kept only so
+     * `install` can recognise an unedited copy and reword it.
+     */
+    public const CANCELLED_BODY_WITH_WEBSITE = '{{brand_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
+        . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang '
+        . '{{website}}. Salamat po!';
+
     /** @return list<SmsTemplate> */
     public static function all(int $nowMillis): array
     {
