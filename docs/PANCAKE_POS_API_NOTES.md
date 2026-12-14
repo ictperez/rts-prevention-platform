@@ -6,6 +6,7 @@
 | **Source** | Pancake POS Open API, `https://pos.pancake.vn/developers/api/en` (reached from `api-docs.pancake.vn` → `docs.pancake.biz/pos/api/` → that page) |
 | **Status** | **Documented, not yet verified against the owner's shop.** Nothing here has been called. No API key exists in this project |
 | **Re-read** | 2026-12-14, for slice 10: list and single-order endpoints, fields, currency unit, errors |
+| **Observed on the owner's shop** | 2026-12-14, read-only, via `pancake:probe`: a shop API key is accepted on `/shops/{SHOP_ID}/orders` and the single-order call, but `GET /shops` answered **403, error 105** with the same key (listing shops appears to need an account key; the shop id was taken from the POS URL instead). `order_currency` was `PHP` and `cod` matched the POS screen in whole pesos. The 7-day window returned the same orders whether sent as seconds or milliseconds, all updated inside the window |
 | **Implemented** | Slice 10, read-only: `web/src/Infrastructure/Pancake/`, `web/src/Domain/Pancake/`, `web/src/Application/PancakeSync.php`. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9 |
 
 The owner pointed to `https://docs.pancake.biz/pancake/st-f12/st-p1`. That page documents the
