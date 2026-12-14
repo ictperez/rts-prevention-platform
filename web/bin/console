@@ -725,7 +725,7 @@ function doctor(App $app, string $appRoot): void
                 : 'Pancake sync not started yet - pancake:start, after pancake:probe',
         );
         if ($cursor !== null && time() - (int) $cursor > 900) {
-            $line('WARN', 'no complete Pancake pass in the last 15 minutes - is the cron job running?');
+            $line('WARN', 'no complete Pancake pass in the last 15 minutes. Check the cron job in hPanel (Advanced, Cron Jobs), or run pancake:sync -v to see why');
         }
     } else {
         $line('INFO', 'PANCAKE_ALLOW_READS closed: Pancake is not being read');
