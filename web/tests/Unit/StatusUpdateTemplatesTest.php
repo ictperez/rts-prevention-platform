@@ -20,7 +20,6 @@ final class StatusUpdateTemplatesTest extends TestCase
         'total_payable' => 'PHP 1,299.00',
         'tracking_number' => '900000000001',
         'support_contact' => 'reply HELP',
-        'website' => 'shop.example.ph',
     ];
 
     #[Test]
@@ -42,24 +41,40 @@ final class StatusUpdateTemplatesTest extends TestCase
     }
 
     #[Test]
-    public function the_cancelled_text_is_not_sent_without_a_website(): void
+    public function no_default_template_carries_a_link(): void
     {
-        $values = self::VALUES;
-        unset($values['website']);
-
-        $render = (new TemplateRenderer())->render(StatusUpdateTemplates::cancelled(0), $values);
-
-        self::assertFalse($render->ok);
-        self::assertContains('website', $render->missingVariables);
+        $all = array_merge(
+            StatusUpdateTemplates::all(0),
+            [\Rts\Domain\Template\OrderConfirmationTemplate::default(0)],
+        );
+        foreach ($all as $template) {
+            self::assertFalse(TemplateRenderer::containsLink($template->body, true), $template->templateId);
+        }
     }
 
     #[Test]
-    public function a_website_setting_is_used_only_when_it_looks_like_one(): void
+    public function a_template_with_a_link_never_renders(): void
     {
-        self::assertSame('shop.example.ph', \Rts\Application\App::cleanWebsite(' shop.example.ph '));
-        self::assertSame('https://example.ph/shop', \Rts\Application\App::cleanWebsite('https://example.ph/shop'));
-        foreach (['', 'not a site', 'javascript:alert(1)', 'example', 'https://ex ample.ph', str_repeat('a', 60) . '.ph'] as $bad) {
-            self::assertSame('', \Rts\Application\App::cleanWebsite($bad), $bad);
+        foreach (['bisitahin ang shop.example.ph', 'see https://example.org/x', 'www.example.org', 'go to example.COM/sale'] as $link) {
+            $template = StatusUpdateTemplates::delivered(0)->withBody('{{brand_name}}: {{customer_name}} {{order_number}} ' . $link, 'test', 1);
+
+            $render = (new TemplateRenderer())->render($template, self::VALUES);
+
+            self::assertFalse($render->ok, $link);
+            self::assertStringContainsString('link', $render->failureReason);
+        }
+    }
+
+    #[Test]
+    public function a_link_arriving_in_order_data_stops_the_text_but_ordinary_names_do_not(): void
+    {
+        $values = self::VALUES;
+        $values['customer_name'] = 'see https://example.org';
+        self::assertFalse((new TemplateRenderer())->render(StatusUpdateTemplates::delivered(0), $values)->ok);
+
+        foreach (['Ma. Cristina Reyes', 'Ma.Co Santos', 'J.R. dela Cruz'] as $name) {
+            $values['customer_name'] = $name;
+            self::assertTrue((new TemplateRenderer())->render(StatusUpdateTemplates::delivered(0), $values)->ok, $name);
         }
     }
 

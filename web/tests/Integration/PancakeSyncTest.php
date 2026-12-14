@@ -38,12 +38,12 @@ final class PancakeSyncTest extends TestCase
     private FakePancakeClient $shop;
     private PancakeSync $sync;
 
-    private function boot(array $env, string $website = 'shop.example.ph'): void
+    private function boot(array $env): void
     {
         $db = Database::inMemory();
         $db->migrate();
         $this->transport = new FakeSmsTransport(self::NOW);
-        $this->app = new App($db, Gates::fromEnvironment($env), $this->transport, null, Clock::fixedAt(self::NOW), null, 8 * 3600, $website);
+        $this->app = new App($db, Gates::fromEnvironment($env), $this->transport, null, Clock::fixedAt(self::NOW));
         (new TestOrders($this->app))->installDefaults(self::START);
         $this->shop = new FakePancakeClient();
         $this->sync = new PancakeSync($this->app, $this->shop, new PancakeStateStore($db));
@@ -349,7 +349,8 @@ final class PancakeSyncTest extends TestCase
         $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3101'), 'body', 'message_id');
         $closing = $bodies['msg_ORDER_CANCELLED_ord_pk_3101'];
         self::assertStringContainsString('na-cancel na po ang order 3101', $closing);
-        self::assertStringContainsString('shop.example.ph', $closing);
+        self::assertStringContainsString('umorder ulit, mag-reply lang po dito', $closing);
+        self::assertFalse(\Rts\Domain\Template\TemplateRenderer::containsLink($closing, true), 'no link in any text');
 
         // Un-cancelled and shipped in Pancake afterwards: recorded, not texted.
         $this->moveTo(3101, '09000000901', $inserted, 2, self::NOW + 180_000, ['partner' => ['extend_code' => 'JT900101']]);
@@ -390,19 +391,6 @@ final class PancakeSyncTest extends TestCase
         $this->moveTo(3103, '09000000901', self::utc(self::NOW - 600_000), 6, self::NOW);
 
         self::assertSame([], $this->outboxByCategory('ord_pk_3103'));
-    }
-
-    #[Test]
-    public function without_a_website_there_is_no_closing_text(): void
-    {
-        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]), '');
-        $this->sync->start(self::START);
-        $inserted = self::utc(self::NOW - 600_000);
-        $this->moveTo(3104, '09000000901', $inserted, 0, self::NOW);
-        $this->moveTo(3104, '09000000901', $inserted, 6, self::NOW + 60_000);
-
-        self::assertSame(LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_3104')->lifecycleState);
-        self::assertSame(['ORDER_CONFIRMATION' => 'SENT'], $this->outboxByCategory('ord_pk_3104'));
     }
 
     #[Test]

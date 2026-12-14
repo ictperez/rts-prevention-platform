@@ -10,7 +10,7 @@ changes.
 | **Document version** | 1.4 |
 | **Last updated** | 2026-12-14 |
 | **Repository state** | Specification and architecture docs (`docs/`), the Android SMS gateway (`android-gateway/`), the Kotlin cloud bootstrap kept as a contract oracle (`cloud/`), and the RTS web application and gateway backend (`web/`). |
-| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** Taglish texts on Confirmed/being prepared, Packed, Shipped (with the J&T tracking number) and Delivered, only for orders that got the awareness text; same send gates. The first text says "we received your order". **Cancelled (D7 decided):** `ORDER_CANCELLED` is terminal; waiting texts are stopped and one closing text invites the customer back via `BRAND_WEBSITE`. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. Do not start a further slice until told to. |
+| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** Taglish texts on Confirmed/being prepared, Packed, Shipped (with the J&T tracking number) and Delivered, only for orders that got the awareness text; same send gates. The first text says "we received your order". **Cancelled (D7 decided):** `ORDER_CANCELLED` is terminal; waiting texts are stopped and one closing text invites the customer to reply if they want to order again. **No links in any text** (owner, 2026-12-14), enforced by the renderer. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. Do not start a further slice until told to. |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
 > (v0.1, 2026-08-22). Nothing was dropped: the safety rules, gate-flag table,
@@ -410,7 +410,9 @@ containing, at minimum:
 - the **delivery address** in abbreviated form;
 - the statement that **if everything is correct, no action is needed**;
 - an **invitation to reply to the SMS**;
-- a secure link to review and correct the details;
+- ~~a secure link to review and correct the details;~~ **not in the text:
+  the owner ruled out links in SMS (2026-12-14, §7.4).** Corrections are
+  made by replying;
 - how to get help.
 
 > **The customer must be able to recognise the order without clicking
@@ -532,6 +534,11 @@ Respect frequency caps (§7.5) and opt-outs (§13) absolutely.
   readiness and successful receipt**.
 - **A link is never a critical dependency.** Every correction path must work by
   plain-text SMS reply alone.
+- **No links in any text** (owner, 2026-12-14). Not a URL, not `www.`, not a
+  bare web address. The renderer refuses a template whose wording contains
+  one, and a rendered text with a URL arriving in order data. The review form
+  (§17) stays reachable only by means other than SMS until the owner decides
+  otherwise.
 - Enforce a configured maximum length; log segment count and estimated cost.
   Truncate item lists deterministically (e.g. first item + "and N more"), never
   mid-word or mid-URL.
@@ -1556,7 +1563,7 @@ is worse than none.
 | D4 | Whether J&T tracking is read via Pancake or directly | **OPEN** | §15 architecture |
 | D5 | Where the backend API for the WebCake form is hosted | **OPEN** for the form. For the **gateway backend**: the PHP web application itself at `https://rts.velotix.eu` (Hostinger, D2), superseding the Cloud Run recommendation in ADR-001 §2. The device trusts the system CA store only, so the publicly trusted certificate Hostinger issues is mandatory | §17 |
 | D6 | Which AI model/provider backs the VA | **OPEN** | §18 |
-| D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? | **RESOLVED 2026-12-14 by the owner: yes, terminal.** Pancake Canceled (6) maps to it; it stops further texts and sends one closing Taglish text that invites the customer back via the shop website (`BRAND_WEBSITE`). That forward-looking sentence is the owner's wording; whether it makes the message promotional under Philippine rules is for the §13 review **before customers are reached** | — |
+| D7 | Cancellation modelling — is `ORDER_CANCELLED` a lifecycle state? | **RESOLVED 2026-12-14 by the owner: yes, terminal.** Pancake Canceled (6) maps to it; it stops further texts and sends one closing Taglish text that invites the customer to reply if they want to order again (no link: owner's rule, §7.4). That forward-looking sentence is the owner's wording; whether it makes the message promotional under Philippine rules is for the §13 review **before customers are reached** | — |
 | D8 | Language coverage for intent classification beyond English/Filipino | **OPEN** | §9.3 |
 | D9 | Holdout/control cohort design for attribution | **OPEN** | §2.2 |
 | D10 | May prior RTS history trigger active review (`ORDER_REVIEW_REQUIRED`)? *(History-based signals need fairness review before use — §10.3)* | **OPEN** | §6.6 trigger list |

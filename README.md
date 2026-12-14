@@ -198,8 +198,8 @@ syncing (2026-12-14).** What remains is the owner's, in
 4. End-to-end test: a Pancake order addressed to the staff phone.
    Since 2026-12-14 the customer is also texted (Taglish) on Confirmed,
    Packed, Shipped and Delivered (§9.8); re-run the test one status per sync.
-   A cancelled order (D7, decided) gets one closing text naming the shop
-   website and nothing after it; set `BRAND_WEBSITE` in `.env` (§9.9).
+   A cancelled order (D7, decided) gets one closing text inviting a reply
+   to order again, and nothing after it. No text ever carries a link (§9.9).
 5. **Send the SMART enquiry** ([`docs/SMART_VERIFICATION_CHECKLIST.md`](docs/SMART_VERIFICATION_CHECKLIST.md)).
    Customers are reached only after its answer and the owner's decision to
    widen `SMS_RECIPIENT_SCOPE`.

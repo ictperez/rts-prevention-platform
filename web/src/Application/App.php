@@ -115,8 +115,6 @@ final class App
         ?Clock $clock = null,
         ?GatewayConfig $gatewayConfig = null,
         int $staffSessionTtlSeconds = 8 * 3600,
-        /** BRAND_WEBSITE: named in the cancelled text. Empty: that text is not sent. */
-        string $brandWebsite = '',
     ) {
         // The system clock unless a caller supplies one - a test supplies the
         // instant it is about, so the HTTP layer stays as reproducible as the
@@ -134,12 +132,7 @@ final class App
         // The awareness service is built before the order service, which fires
         // it: what to say is decided before anything can ask for it to be said.
         $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms);
-        $this->messaging = new MessagingService(
-            $this->templates,
-            $this->customers,
-            $this->sms,
-            website: self::cleanWebsite($brandWebsite),
-        );
+        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms);
         // Built before the engine, which reads a customer's denial of an
         // order from it.
         $this->conversations = new PdoConversationRepository($db);
@@ -316,24 +309,9 @@ final class App
             $clock,
             null,
             Environment::positiveInt($env, 'STAFF_SESSION_TTL_SECONDS', 8 * 3600),
-            (string) ($env['BRAND_WEBSITE'] ?? ''),
         );
     }
 
-    /**
-     * BRAND_WEBSITE as it may appear in a text: a bare host and optional path,
-     * at most 60 characters, plain ASCII. Anything else is treated as unset,
-     * so the cancelled text is not sent rather than sent with a broken link.
-     */
-    public static function cleanWebsite(string $raw): string
-    {
-        $value = trim($raw);
-
-        return preg_match('#^(https?://)?[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[A-Za-z0-9._~/-]*)?$#', $value) === 1
-            && strlen($value) <= 60
-            ? $value
-            : '';
-    }
 
     /** The local development wiring: SQLite on disk, fake transport, gates closed. */
     public static function forLocalDevelopment(string $databasePath): self

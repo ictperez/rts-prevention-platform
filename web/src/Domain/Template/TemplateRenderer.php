@@ -42,6 +42,13 @@ final class TemplateRenderer
             return RenderResult::failed($template, 'template is disabled');
         }
 
+        // No links in a text, ever (owner, 2026-12-14). The fixed wording is
+        // checked for anything a phone would turn into a link, including a
+        // bare web address; a template that carries one never renders.
+        if (self::containsLink((string) preg_replace('/\{\{\s*[a-z0-9_]+\s*\}\}/i', ' ', $template->body), true)) {
+            return RenderResult::failed($template, 'template contains a link - links are not allowed in texts');
+        }
+
         // Every placeholder in the body must be declared. An undeclared one is
         // a template defect, and rendering it would emit a literal brace.
         $undeclared = array_values(array_filter(
@@ -100,6 +107,13 @@ final class TemplateRenderer
             return RenderResult::failed($template, 'unresolved placeholder survived rendering');
         }
 
+        // And the finished text, for a link arriving inside order data. Only
+        // unmistakable links here (a scheme or www.): a customer name such as
+        // "Ma.Co" must not cost them their text.
+        if (self::containsLink($body, false)) {
+            return RenderResult::failed($template, 'rendered text contains a link - links are not allowed in texts');
+        }
+
         $segments = $this->counter->count($body);
 
         if ($template->maxLength > 0 && mb_strlen($body) > $template->maxLength) {
@@ -114,6 +128,20 @@ final class TemplateRenderer
         }
 
         return RenderResult::rendered($body, $segments, $template);
+    }
+
+    /**
+     * Whether text contains a link. `$bareDomains` also catches an address
+     * with no scheme ("shop.example.ph"), which phones link all the same.
+     */
+    public static function containsLink(string $text, bool $bareDomains): bool
+    {
+        if (preg_match('~(?:[a-z][a-z0-9+.-]*://|\bwww\.)~i', $text) === 1) {
+            return true;
+        }
+
+        return $bareDomains
+            && preg_match('~\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:ph|com|net|org|eu|shop|store|online|site|co|io|me|app|link|ly|gl|to|page)\b~i', $text) === 1;
     }
 
     /**

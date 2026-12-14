@@ -21,10 +21,11 @@ namespace Rts\Domain\Template;
  *  - **Delivered** (`DELIVERED`): closure, fewer disputes.
  *  - **Cancelled** (`ORDER_CANCELLED`, D7, owner 2026-12-14): the last text
  *    an order gets. The customer is not left expecting a parcel, and the
- *    owner's wording invites them back through the shop's website. That
- *    sentence is the one part of any text here that looks forward to a future
- *    purchase; whether it changes how the message is classified under
- *    Philippine rules is for the §13 review before customers are reached.
+ *    owner's wording invites them to order again by replying - no link, as
+ *    for every text. That sentence is the one part of any text here that
+ *    looks forward to a future purchase; whether it changes how the message
+ *    is classified under Philippine rules is for the §13 review before
+ *    customers are reached.
  *
  * Shared rules, as for the awareness message (§7.4): the brand leads the body,
  * because the SIM's number carries no sender ID; cancellation is not
@@ -122,12 +123,11 @@ final class StatusUpdateTemplates
             TemplateCategory::ORDER_CANCELLED,
             'Order cancelled',
             'Sent once when Pancake marks the order cancelled - the last text the order gets. '
-                . 'Not sent without a configured website (BRAND_WEBSITE), nor to a customer who said '
-                . 'they never placed the order.',
+                . 'Not sent to a customer who said they never placed the order.',
             '{{brand_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
-                . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang '
-                . '{{website}}. Salamat po!',
-            [TemplateVariable::required('website', 'The shop website, from BRAND_WEBSITE')],
+                . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, mag-reply lang po dito. '
+                . 'Salamat po!',
+            [],
             $nowMillis,
         );
     }

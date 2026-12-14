@@ -482,18 +482,15 @@ What happens when Pancake shows **Canceled (6)**:
    has already picked up is left alone: it may be on its way.
 3. The order's review link is switched off.
 4. One closing text, Taglish: *"[Brand]: Hi [name], na-cancel na po ang order [no.]. Kung
-   magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang [website].
-   Salamat po!"* Only for orders that got the first text, never to a customer who replied that
+   magbago ang isip ninyo o gusto ninyong umorder ulit, mag-reply lang po dito. Salamat po!"* Only for orders that got the first text, never to a customer who replied that
    they did not place the order, and the same send gates apply.
 
-**Set the website first.** The closing text needs `BRAND_WEBSITE` in `.env` (for example
-`BRAND_WEBSITE=shop.example.ph`). Without it, cancelled orders get no closing text; `doctor`
-warns. CHECK before customers are reached:
+**No links in any text** (owner, 2026-12-14). A first version named the shop website; it was
+replaced the same day with "mag-reply lang po dito". The renderer now refuses any template whose
+wording contains a link or web address. CHECK before customers are reached:
 
 - **§13:** the "order again" sentence looks forward to a future purchase. Whether that makes the
   message promotional under Philippine rules (and so needs marketing consent) is unverified.
-- **U17:** SMART's filters reportedly flag links sent to many unfamiliar numbers. A bare web
-  address in the text may count as a link.
 
 Opt-out now also stops texts waiting in the phone gateway's queue, not only in the outbox (the
 same mechanism as cancellation; before this, a text already queued for the phone could still be
