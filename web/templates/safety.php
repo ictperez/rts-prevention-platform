@@ -1,8 +1,10 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
-<h1>Safety gates</h1>
-<p class="sub">Every outbound side effect sits behind a flag that defaults to the safe value and fails closed.</p>
+<div class="page-head">
+  <h1>Safety gates</h1>
+  <p class="sub">Every outbound side effect sits behind a flag that defaults to the safe value and fails closed.</p>
+</div>
 <div class="card">
-  <table>
+  <table class="rtable">
     <tr><th>Gate</th><th>State</th><th>Guards</th></tr>
     <?php
     $guards = [

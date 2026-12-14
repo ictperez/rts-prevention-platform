@@ -280,7 +280,9 @@ final class SignalDerivationFromStoredDataTest extends TestCase
 
         $derived = $this->app->risk->deriveSignals($order, self::NOW);
         $byHand = [
-            new Signal(ReasonCode::INVALID_PHONE, $order->createdAtMillis),
+            // A malformed number is observed at evaluation time: it is wrong
+            // until corrected, so it does not decay (2026-12-14).
+            new Signal(ReasonCode::INVALID_PHONE, self::NOW),
             new Signal(ReasonCode::DELIVERY_FAILED_ONCE, self::NOW),
         ];
 

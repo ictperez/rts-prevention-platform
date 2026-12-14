@@ -123,6 +123,28 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
+    public function the_store_backfill_reads_sources_for_orders_synced_before_stores_existed(): void
+    {
+        $this->boot($this->readsOpen());
+        $this->sync->start(self::START);
+        $this->shop->put(FakePancakeClient::syntheticOrder(3001, '09000000101', self::utc(self::NOW - 600_000), ['page_id' => '10001']));
+        $this->sync->run(self::NOW);
+        self::assertSame(['page_id:10001'], $this->app->stores->sourceKeysForOrder('ord_pk_3001'), 'a sync records them');
+
+        // An order imported by an earlier release has none.
+        $this->app->db->pdo->exec('DELETE FROM order_source_keys');
+        $this->shop->calls = 0;
+
+        $first = $this->sync->backfillSourceKeys(pauseMicros: 0);
+        $second = $this->sync->backfillSourceKeys(pauseMicros: 0);
+
+        self::assertSame(['checked' => 1, 'recorded' => 1, 'failed' => 0, 'remaining' => 0], $first);
+        self::assertSame(['page_id:10001'], $this->app->stores->sourceKeysForOrder('ord_pk_3001'));
+        self::assertSame(0, $second['checked'], 'an order with sources is not read again');
+        self::assertSame(1, $this->shop->calls, 'one GET per order, nothing else');
+    }
+
+    #[Test]
     public function an_order_placed_before_the_start_is_history_and_fires_nothing(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));

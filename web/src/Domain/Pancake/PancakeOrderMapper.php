@@ -113,6 +113,45 @@ final class PancakeOrderMapper
     }
 
     /** @return list<array{sku:string,name:string,qty:int,unitPrice:string}> */
+    /**
+     * Fields that may say which store or landing page an order came from.
+     * Undocumented which one does (§14.3); all are kept, and staff decide.
+     */
+    public const SOURCE_FIELDS = [
+        'order_sources', 'order_sources_name', 'page_id', 'account', 'account_name',
+        'ads_source', 'p_utm_source', 'p_utm_campaign',
+    ];
+
+    /**
+     * The order's source values as "field:value" pairs.
+     *
+     * Scalars only, trimmed and bounded. Nothing about the customer: none of
+     * these fields carries a name, phone or address.
+     *
+     * @param array<string,mixed> $raw
+     * @return list<string>
+     */
+    public static function sourceKeys(array $raw): array
+    {
+        $keys = [];
+        foreach (self::SOURCE_FIELDS as $field) {
+            $value = $raw[$field] ?? null;
+            if (is_int($value)) {
+                $value = (string) $value;
+            }
+            if (!is_string($value)) {
+                continue;
+            }
+            $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+            if ($value === '' || preg_match('~^https?://~i', $value) === 1) {
+                continue;
+            }
+            $keys[] = $field . ':' . mb_substr($value, 0, 80);
+        }
+
+        return $keys;
+    }
+
     private static function items(mixed $raw, int $divisor): array
     {
         if (!is_array($raw)) {

@@ -1,0 +1,341 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Tests\Integration;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Rts\Application\App;
+use Rts\Application\Clock;
+use Rts\Application\Gates;
+use Rts\Domain\Automation\DefaultAutomations;
+use Rts\Domain\Messaging\InboundMessage;
+use Rts\Domain\Order\Customer;
+use Rts\Domain\Order\LifecycleState;
+use Rts\Domain\Order\Order;
+use Rts\Domain\Order\OrderQuery;
+use Rts\Domain\Order\RiskLevel;
+use Rts\Domain\Staff\StaffRole;
+use Rts\Domain\Template\OrderConfirmationTemplate;
+use Rts\Domain\Template\StatusUpdateTemplates;
+use Rts\Infrastructure\Persistence\Database;
+use Rts\Infrastructure\Sms\FakeSmsTransport;
+
+/**
+ * The staff buttons (slice 11), driven through the real router so sign-in,
+ * same-origin, CSRF and the role check are all on the path.
+ *
+ * The first test is the owner's request end to end: a high-risk order, a
+ * staff member presses "Ask customer to confirm", the customer texts OO, and
+ * the risk goes back to None.
+ */
+final class StaffActionsTest extends TestCase
+{
+    private const NOW = 1_700_000_000_000;
+    private const HOUR = 3_600_000;
+    private const PASSWORD = 'correct horse battery';
+    private const PHONE = '+639000000101';
+    private const ORIGIN = ['HTTP_HOST' => 'rts.example.test', 'HTTP_ORIGIN' => 'https://rts.example.test', 'REMOTE_ADDR' => '192.0.2.10'];
+
+    private Database $db;
+
+    protected function setUp(): void
+    {
+        $this->db = Database::inMemory();
+        $this->db->migrate();
+        $app = $this->app(self::NOW);
+        $app->templates->save(OrderConfirmationTemplate::default(self::NOW));
+        foreach (StatusUpdateTemplates::all(self::NOW) as $template) {
+            $app->templates->save($template);
+        }
+        $app->automations->save(DefaultAutomations::awarenessOnOrderCreated(self::NOW));
+        $app->customers->save(new Customer('cus_1', 'Maria Santos', self::PHONE));
+    }
+
+    /** One App per moment: the clock is fixed, the database is shared. */
+    private function app(int $now, ?Gates $gates = null): App
+    {
+        return new App($this->db, $gates ?? Gates::allClosed(), new FakeSmsTransport($now), null, Clock::fixedAt($now));
+    }
+
+    /** @return array<string,string> server values carrying a signed-in session of the given role */
+    private function signedIn(StaffRole $role, string $email = 'agent@example.test', int $at = self::NOW): array
+    {
+        $app = $this->app($at);
+        $app->staffAuth->setPassword($email, self::PASSWORD, $role);
+        $response = $app->router()->dispatch('POST', '/login', ['email' => $email, 'password' => self::PASSWORD], self::ORIGIN);
+        self::assertSame(302, $response['status']);
+
+        return self::ORIGIN + ['HTTP_COOKIE' => explode(';', $response['headers']['Set-Cookie'])[0]];
+    }
+
+    private function csrf(array $server): string
+    {
+        $hash = hash('sha256', explode('=', $server['HTTP_COOKIE'], 2)[1]);
+        $statement = $this->db->pdo->prepare('SELECT csrf_token FROM staff_sessions WHERE session_hash = ?');
+        $statement->execute([$hash]);
+
+        return (string) $statement->fetchColumn();
+    }
+
+    /** @return array{status:int,ok:?bool,message:string,location:string} */
+    private function post(int $now, array $server, string $path, array $body = [], ?Gates $gates = null): array
+    {
+        $response = $this->app($now, $gates)->router()->dispatch('POST', $path, $body + ['csrf' => $this->csrf($server)], $server);
+        $location = $response['headers']['Location'] ?? '';
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+        return [
+            'status' => $response['status'],
+            'ok' => isset($query['fok']) ? $query['fok'] === '1' : null,
+            'message' => (string) ($query['flash'] ?? ''),
+            'location' => $location,
+        ];
+    }
+
+    private function order(string $orderId = 'ord_1', string $amount = '1250.00', int $createdAt = self::NOW, string $addressLine = 'Blk 5 Lot 12 Rizal Street'): Order
+    {
+        $order = new Order(
+            orderId: $orderId,
+            customerId: 'cus_1',
+            lifecycleState: LifecycleState::ORDER_CREATED,
+            riskLevel: RiskLevel::NONE,
+            codAmount: $amount,
+            currency: 'PHP',
+            addressLine: $addressLine,
+            barangay: 'Poblacion',
+            cityMunicipality: 'Makati',
+            province: 'Metro Manila',
+            createdAtMillis: $createdAt,
+            items: [['sku' => 'S1', 'name' => 'Earbuds', 'qty' => 1, 'unitPrice' => $amount]],
+        );
+        $app = $this->app($createdAt);
+        $app->orderService->recordNewOrder($order, $createdAt, 'intake_' . $orderId);
+        // The Pancake sync assesses each order it imports; so does this helper.
+        $app->risk->assess($app->orders->find($orderId), $createdAt);
+
+        return $order;
+    }
+
+    private function inbound(string $body, int $at, ?Gates $gates = null): void
+    {
+        $this->app($at, $gates)->inbound->process(new InboundMessage('dmsg_' . bin2hex(random_bytes(6)), self::PHONE, $body, $at), $at);
+    }
+
+    private function risk(string $orderId = 'ord_1'): RiskLevel
+    {
+        return $this->app(self::NOW)->orders->find($orderId)->riskLevel;
+    }
+
+    #[Test]
+    public function asking_a_high_risk_customer_to_confirm_and_getting_oo_brings_the_risk_to_none(): void
+    {
+        // Sending open to this one test number only, so the question really
+        // reaches the handset: a reply is read against what was *sent*.
+        $open = Gates::withSmsSendingOpenToAllowlistForTests([self::PHONE]);
+        $this->order();
+        $this->inbound('wala po ako sa bahay bukas', self::NOW + self::HOUR, $open);
+        self::assertContains($this->risk(), [RiskLevel::HIGH, RiskLevel::CRITICAL], 'unavailability makes the order high risk');
+
+        $agent = $this->signedIn(StaffRole::AGENT);
+        $result = $this->post(self::NOW + 2 * self::HOUR, $agent, '/orders/ord_1/request-confirmation', [], $open);
+
+        self::assertSame(303, $result['status']);
+        self::assertTrue($result['ok'], $result['message']);
+        $sent = $this->db->pdo->query("SELECT body, status, expected_reply_context FROM sms_outbox WHERE message_id LIKE 'msg_CONFIRM_ord_1_%'")->fetch(\PDO::FETCH_ASSOC);
+        self::assertIsArray($sent);
+        self::assertSame('ORDER_DETAILS_CONFIRMATION', $sent['expected_reply_context']);
+        self::assertStringContainsString('mag-reply lang ng OO o YES', $sent['body']);
+        self::assertStringNotContainsString('http', $sent['body']);
+
+        $this->inbound('OO po', self::NOW + 3 * self::HOUR, $open);
+
+        self::assertSame(RiskLevel::NONE, $this->risk(), 'the confirmation cleared what was observed before it');
+    }
+
+    #[Test]
+    public function with_sending_closed_the_request_waits_in_the_outbox_and_an_oo_reply_proves_nothing(): void
+    {
+        $this->order();
+        $this->inbound('wala po ako sa bahay bukas', self::NOW + self::HOUR);
+        $agent = $this->signedIn(StaffRole::AGENT);
+
+        $result = $this->post(self::NOW + 2 * self::HOUR, $agent, '/orders/ord_1/request-confirmation');
+        $this->inbound('OO po', self::NOW + 3 * self::HOUR);
+
+        self::assertTrue($result['ok']);
+        self::assertStringContainsString('NOT sent', $result['message']);
+        self::assertNotSame(RiskLevel::NONE, $this->risk(), 'a YES to a question the customer never received confirms nothing');
+    }
+
+    #[Test]
+    public function a_failure_after_the_confirmation_still_counts(): void
+    {
+        $this->order();
+        $agent = $this->signedIn(StaffRole::AGENT);
+        $this->post(self::NOW + self::HOUR, $agent, '/orders/ord_1/record-confirmation', ['how' => 'call']);
+        self::assertSame(RiskLevel::NONE, $this->risk());
+
+        $this->inbound('wala po ako sa bahay bukas', self::NOW + 2 * self::HOUR);
+
+        self::assertNotSame(RiskLevel::NONE, $this->risk(), 'a confirmation clears the past, never the future');
+    }
+
+    #[Test]
+    public function a_viewer_can_look_but_cannot_press_a_button(): void
+    {
+        $this->order();
+        $viewer = $this->signedIn(StaffRole::VIEWER, 'viewer@example.test');
+
+        self::assertSame(200, $this->app(self::NOW)->router()->dispatch('GET', '/orders/ord_1', [], $viewer)['status']);
+        $result = $this->post(self::NOW + self::HOUR, $viewer, '/orders/ord_1/request-confirmation');
+
+        self::assertFalse($result['ok']);
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE message_id LIKE 'msg_CONFIRM_%'")->fetchColumn());
+    }
+
+    #[Test]
+    public function a_button_without_the_session_csrf_token_or_from_another_site_is_refused(): void
+    {
+        $this->order();
+        $agent = $this->signedIn(StaffRole::AGENT);
+        $router = $this->app(self::NOW + self::HOUR)->router();
+
+        $forged = $router->dispatch('POST', '/orders/ord_1/request-confirmation', ['csrf' => 'forged'], $agent);
+        $crossSite = $router->dispatch(
+            'POST',
+            '/orders/ord_1/request-confirmation',
+            ['csrf' => $this->csrf($agent)],
+            ['HTTP_ORIGIN' => 'https://evil.example'] + $agent,
+        );
+
+        self::assertSame(403, $forged['status']);
+        self::assertSame(403, $crossSite['status']);
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE message_id LIKE 'msg_CONFIRM_%'")->fetchColumn());
+    }
+
+    #[Test]
+    public function confirmation_requests_are_spaced_and_capped_and_every_press_is_audited(): void
+    {
+        $this->order();
+        $agent = $this->signedIn(StaffRole::AGENT);
+
+        self::assertTrue($this->post(self::NOW + self::HOUR, $agent, '/orders/ord_1/request-confirmation')['ok']);
+        self::assertFalse($this->post(self::NOW + 2 * self::HOUR, $agent, '/orders/ord_1/request-confirmation')['ok'], 'too soon after the last one');
+
+        // A session lasts eight hours, so each later press signs in again.
+        $gap = 13 * self::HOUR;
+        foreach ([1 => true, 2 => true, 3 => false] as $n => $expected) {
+            $at = self::NOW + self::HOUR + $n * $gap;
+            $result = $this->post($at, $this->signedIn(StaffRole::AGENT, at: $at), '/orders/ord_1/request-confirmation');
+            self::assertSame($expected, $result['ok'], $n === 3 ? 'three per order at most' : $result['message']);
+        }
+
+        $rows = $this->db->pdo->query("SELECT staff_email, resource_id FROM staff_audit WHERE action = 'REQUEST_CONFIRMATION' ORDER BY at")->fetchAll(\PDO::FETCH_ASSOC);
+        self::assertCount(3, $rows, 'one audit row per text actually queued');
+        self::assertSame('agent@example.test', $rows[0]['staff_email']);
+        self::assertSame('ord_1', $rows[0]['resource_id']);
+    }
+
+    #[Test]
+    public function a_staff_reply_is_queued_behind_the_gates_and_may_not_carry_a_link(): void
+    {
+        $this->order();
+        $this->inbound('nasaan na po', self::NOW + self::HOUR);
+        $conversationId = (string) $this->db->pdo->query('SELECT conversation_id FROM conversations')->fetchColumn();
+        $agent = $this->signedIn(StaffRole::AGENT);
+
+        $link = $this->post(self::NOW + 2 * self::HOUR, $agent, "/conversations/$conversationId/reply", ['text' => 'Track here: www.example.com']);
+        $plain = $this->post(self::NOW + 2 * self::HOUR, $agent, "/conversations/$conversationId/reply", ['text' => 'Papunta na po bukas.']);
+
+        self::assertFalse($link['ok']);
+        self::assertTrue($plain['ok'], $plain['message']);
+        $bodies = $this->db->pdo->query("SELECT body FROM sms_outbox WHERE message_id LIKE 'msg_STAFF_%'")->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertCount(1, $bodies);
+        self::assertSame('VELOTIX: Papunta na po bukas.', $bodies[0]);
+    }
+
+    #[Test]
+    public function only_a_supervisor_may_edit_a_template_and_a_broken_edit_is_refused(): void
+    {
+        $id = OrderConfirmationTemplate::default(self::NOW)->templateId;
+        $agent = $this->signedIn(StaffRole::AGENT);
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $good = '{{brand_name}}: Hi {{customer_name}}, natanggap na po namin ang order {{order_number}} ({{item_summary}}). PHP {{total_payable}} pagdating. Reply lang po kung may mali.';
+
+        self::assertFalse($this->post(self::NOW + self::HOUR, $agent, "/templates/$id", ['body' => $good, 'enabled' => '1'])['ok']);
+        self::assertFalse($this->post(self::NOW + self::HOUR, $supervisor, "/templates/$id", ['body' => $good . ' See www.example.com', 'enabled' => '1'])['ok'], 'no links');
+        self::assertFalse($this->post(self::NOW + self::HOUR, $supervisor, "/templates/$id", ['body' => 'Hi {{nickname}}', 'enabled' => '1'])['ok'], 'unknown variable');
+
+        $saved = $this->post(self::NOW + self::HOUR, $supervisor, "/templates/$id", ['body' => $good, 'enabled' => '1']);
+
+        self::assertTrue($saved['ok'], $saved['message']);
+        $template = $this->app(self::NOW)->templates->find($id);
+        self::assertSame($good, $template->body);
+        self::assertSame(2, $template->version, 'an edit is a new version');
+        self::assertSame('lead@example.test', $template->updatedBy);
+    }
+
+    #[Test]
+    public function linking_a_source_to_a_store_puts_the_store_name_in_the_next_text(): void
+    {
+        $this->app(self::NOW)->stores->recordSourceKeys('ord_1', ['page_id:10001']);
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+
+        self::assertTrue($this->post(self::NOW, $supervisor, '/stores', ['name' => 'Home Haven'])['ok']);
+        self::assertFalse($this->post(self::NOW, $supervisor, '/stores', ['name' => 'shop.ph'])['ok'], 'a dotted name would put a web address in every text');
+        $storeId = $this->app(self::NOW)->stores->all()[0]->storeId;
+        self::assertTrue($this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page_id:10001', 'store_id' => $storeId])['ok']);
+
+        $this->order();
+
+        $body = (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE order_id = 'ord_1' ORDER BY created_at LIMIT 1")->fetchColumn();
+        self::assertStringStartsWith('Home Haven: ', $body);
+    }
+
+    #[Test]
+    public function orders_can_be_filtered_by_store_and_status_and_sorted_like_pancake(): void
+    {
+        $this->app(self::NOW)->stores->recordSourceKeys('ord_b', ['page_id:2']);
+        $this->order('ord_a', '500.00', self::NOW);
+        $this->order('ord_b', '3000.00', self::NOW + self::HOUR);
+        $this->order('ord_c', '1200.00', self::NOW + 2 * self::HOUR, addressLine: 'n/a');
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $this->post(self::NOW, $supervisor, '/stores', ['name' => 'Home Haven']);
+        $storeId = $this->app(self::NOW)->stores->all()[0]->storeId;
+        $this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page_id:2', 'store_id' => $storeId]);
+        $orders = $this->app(self::NOW)->orders;
+        $ids = static fn (array $result): array => array_map(static fn (Order $o): string => $o->orderId, $result['orders']);
+
+        self::assertSame(['ord_c', 'ord_b', 'ord_a'], $ids($orders->search(new OrderQuery())));
+        self::assertSame(['ord_a', 'ord_b', 'ord_c'], $ids($orders->search(new OrderQuery(sort: 'oldest'))));
+        self::assertSame(['ord_b', 'ord_c', 'ord_a'], $ids($orders->search(new OrderQuery(sort: 'amount_desc'))));
+        self::assertSame(['ord_b'], $ids($orders->search(new OrderQuery(store: $storeId))));
+        self::assertSame(['ord_c', 'ord_a'], $ids($orders->search(new OrderQuery(store: 'none'))));
+        self::assertSame('ord_b', $ids($orders->search(new OrderQuery(sort: 'store')))[0], 'named stores first');
+        self::assertSame(['ord_b'], $ids($orders->search(new OrderQuery(search: 'ord_b'))));
+        self::assertSame([], $ids($orders->search(new OrderQuery(search: '%'))), 'a wildcard is searched for literally');
+        self::assertSame(3, $orders->search(new OrderQuery(tab: 'new'))['total']);
+        self::assertSame(['ord_c'], $ids($orders->search(new OrderQuery(needsAction: true))), 'placeholder address text is flagged');
+
+        $screen = $this->app(self::NOW)->router()->dispatch('GET', '/orders', [], $supervisor + ['QUERY_STRING' => 'store=' . $storeId]);
+        self::assertSame(200, $screen['status']);
+        self::assertStringContainsString('ord_b', $screen['body']);
+        self::assertStringNotContainsString('ord_a', $screen['body']);
+    }
+
+    #[Test]
+    public function staff_cannot_lock_themselves_out_and_only_an_admin_manages_accounts(): void
+    {
+        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $adminId = $this->app(self::NOW)->staff->findByEmail('owner@example.test')->staffId;
+
+        self::assertFalse($this->post(self::NOW, $supervisor, '/staff', ['email' => 'new@example.test', 'role' => 'AGENT', 'password' => 'long enough password'])['ok']);
+        self::assertTrue($this->post(self::NOW, $admin, '/staff', ['email' => 'new@example.test', 'role' => 'AGENT', 'password' => 'long enough password'])['ok']);
+        self::assertFalse($this->post(self::NOW, $admin, '/staff', ['email' => 'short@example.test', 'role' => 'AGENT', 'password' => 'short'])['ok']);
+        self::assertFalse($this->post(self::NOW, $admin, "/staff/$adminId", ['role' => 'VIEWER', 'active' => '1'])['ok'], 'no demoting yourself');
+        self::assertFalse($this->post(self::NOW, $admin, "/staff/$adminId", ['role' => 'ADMIN'])['ok'], 'no disabling yourself');
+    }
+}

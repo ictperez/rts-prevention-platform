@@ -72,6 +72,119 @@ final class PdoOrderRepository implements OrderRepository
         return array_map($this->hydrate(...), $stmt->fetchAll());
     }
 
+    public function search(\Rts\Domain\Order\OrderQuery $query): array
+    {
+        [$where, $args] = $this->filters($query, withTab: true);
+        $storeSql = '(' . PdoStoreRepository::STORE_NAME_SQL . ' WHERE k.order_id = o.order_id ORDER BY s.name LIMIT 1)';
+
+        $order = match ($query->sort) {
+            'oldest' => 'o.created_at ASC',
+            'risk' => 'o.rts_risk_score DESC, o.created_at DESC',
+            'amount_desc' => 'CAST(o.cod_amount AS REAL) DESC, o.created_at DESC',
+            'amount_asc' => 'CAST(o.cod_amount AS REAL) ASC, o.created_at DESC',
+            'store' => 'store_name IS NULL, store_name COLLATE NOCASE, o.created_at DESC',
+            'updated' => 'o.updated_at DESC',
+            default => 'o.created_at DESC',
+        };
+
+        $count = $this->db->pdo->prepare("SELECT COUNT(*) FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id $where");
+        $count->execute($args);
+        $total = (int) $count->fetchColumn();
+
+        $stmt = $this->db->pdo->prepare(
+            "SELECT o.*, $storeSql AS store_name, c.name AS customer_name, c.phone_e164 AS customer_phone
+             FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id
+             $where ORDER BY $order LIMIT ? OFFSET ?",
+        );
+        $stmt->execute([...$args, \Rts\Domain\Order\OrderQuery::PER_PAGE, ($query->page - 1) * \Rts\Domain\Order\OrderQuery::PER_PAGE]);
+
+        $orders = [];
+        $storeNames = [];
+        $customers = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $o = $this->hydrate($row);
+            $orders[] = $o;
+            if (is_string($row['store_name'] ?? null)) {
+                $storeNames[$o->orderId] = $row['store_name'];
+            }
+            $customers[$o->orderId] = [
+                'name' => (string) ($row['customer_name'] ?? ''),
+                'phone' => \Rts\Domain\Order\PhoneNumber::mask((string) ($row['customer_phone'] ?? '')),
+            ];
+        }
+
+        // Tab counts honour every other filter, so a tab says how many it will show.
+        [$tabWhere, $tabArgs] = $this->filters($query, withTab: false);
+        $byState = $this->db->pdo->prepare(
+            "SELECT o.lifecycle_state AS s, COUNT(*) AS n FROM orders o
+             LEFT JOIN customers c ON c.customer_id = o.customer_id $tabWhere GROUP BY o.lifecycle_state",
+        );
+        $byState->execute($tabArgs);
+        $stateCounts = [];
+        foreach ($byState->fetchAll() as $r) {
+            $stateCounts[(string) $r['s']] = (int) $r['n'];
+        }
+        $tabCounts = ['' => array_sum($stateCounts)];
+        foreach (\Rts\Domain\Order\OrderQuery::TABS as $key => $tab) {
+            $tabCounts[$key] = 0;
+            foreach ($tab['states'] as $state) {
+                $tabCounts[$key] += $stateCounts[$state] ?? 0;
+            }
+        }
+
+        return ['orders' => $orders, 'total' => $total, 'storeNames' => $storeNames, 'customers' => $customers, 'tabCounts' => $tabCounts];
+    }
+
+    /** @return array{0:string,1:list<mixed>} */
+    private function filters(\Rts\Domain\Order\OrderQuery $query, bool $withTab): array
+    {
+        $clauses = [];
+        $args = [];
+
+        if ($withTab && $query->tab !== '') {
+            $states = \Rts\Domain\Order\OrderQuery::TABS[$query->tab]['states'];
+            $clauses[] = 'o.lifecycle_state IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
+            array_push($args, ...$states);
+        }
+        if ($query->risk !== []) {
+            $clauses[] = 'o.rts_risk_level IN (' . implode(',', array_fill(0, count($query->risk), '?')) . ')';
+            array_push($args, ...$query->risk);
+        }
+        if ($query->needsAction) {
+            $clauses[] = "o.rts_risk_level IN ('MEDIUM','HIGH','CRITICAL')";
+            $clauses[] = "o.lifecycle_state NOT IN ('DELIVERED','RTS','RTS_PREVENTED','ORDER_CANCELLED')";
+        }
+        if ($query->store === 'none') {
+            $clauses[] = 'o.order_id NOT IN (SELECT k.order_id FROM order_source_keys k JOIN store_source_keys sk ON sk.source_key = k.source_key)';
+        } elseif ($query->store !== '') {
+            $clauses[] = 'o.order_id IN (SELECT k.order_id FROM order_source_keys k JOIN store_source_keys sk ON sk.source_key = k.source_key WHERE sk.store_id = ?)';
+            $args[] = $query->store;
+        }
+        $tz = new \DateTimeZone('Asia/Manila');
+        if ($query->from !== '') {
+            $clauses[] = 'o.created_at >= ?';
+            $args[] = (new \DateTimeImmutable($query->from . ' 00:00:00', $tz))->getTimestamp() * 1000;
+        }
+        if ($query->to !== '') {
+            $clauses[] = 'o.created_at < ?';
+            $args[] = ((new \DateTimeImmutable($query->to . ' 00:00:00', $tz))->getTimestamp() + 86400) * 1000;
+        }
+        if ($query->search !== '') {
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $query->search) . '%';
+            $parts = ["o.order_id LIKE ? ESCAPE '\\'", "o.pancake_order_id LIKE ? ESCAPE '\\'", "c.name LIKE ? ESCAPE '\\'", "o.waybill_no LIKE ? ESCAPE '\\'"];
+            array_push($args, $like, $like, $like, $like);
+            $digits = preg_replace('/\D+/', '', $query->search) ?? '';
+            if (strlen($digits) >= 4) {
+                // A phone number as staff type it: 0917..., 917..., or the last digits.
+                $parts[] = 'c.phone_e164 LIKE ?';
+                $args[] = '%' . substr(ltrim($digits, '0'), -10) . '%';
+            }
+            $clauses[] = '(' . implode(' OR ', $parts) . ')';
+        }
+
+        return [$clauses === [] ? '' : 'WHERE ' . implode(' AND ', $clauses), $args];
+    }
+
     public function atOrAboveRisk(RiskLevel $level, int $limit = 200): array
     {
         $wanted = array_values(array_filter(

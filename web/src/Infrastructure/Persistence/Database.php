@@ -691,6 +691,44 @@ final class Database
                 last_synced_at INTEGER NOT NULL
             )',
 
+            // Where each order came from, as Pancake said it ("page_id:123").
+            // Which field names the store is undocumented, so all candidate
+            // values are kept and staff tie them to a store by name.
+            'CREATE TABLE IF NOT EXISTS order_source_keys (
+                order_id TEXT NOT NULL,
+                source_key TEXT NOT NULL,
+                PRIMARY KEY (order_id, source_key)
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_order_source_keys_key ON order_source_keys (source_key)',
+
+            'CREATE TABLE IF NOT EXISTS stores (
+                store_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT NOT NULL
+            )',
+
+            'CREATE TABLE IF NOT EXISTS store_source_keys (
+                source_key TEXT PRIMARY KEY,
+                store_id TEXT NOT NULL
+            )',
+
+            // Who did what on the operator screens. Append-only (§16.3.3).
+            'CREATE TABLE IF NOT EXISTS staff_audit (
+                audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at INTEGER NOT NULL,
+                staff_id TEXT NOT NULL,
+                staff_email TEXT NOT NULL,
+                action TEXT NOT NULL,
+                resource_type TEXT NOT NULL,
+                resource_id TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT \'\'
+            )',
+
+            'CREATE INDEX IF NOT EXISTS idx_staff_audit_at ON staff_audit (at)',
+
             'CREATE TABLE IF NOT EXISTS risk_trigger_fires (
                 order_id TEXT NOT NULL,
                 level TEXT NOT NULL,

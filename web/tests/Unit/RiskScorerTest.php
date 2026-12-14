@@ -295,4 +295,49 @@ final class RiskScorerTest extends TestCase
             self::assertNotSame('', $code->explain());
         }
     }
+
+    #[Test]
+    public function a_confirmation_clears_what_was_observed_before_it(): void
+    {
+        $hour = 3_600_000;
+        $assessment = $this->scorer->score([
+            new Signal(ReasonCode::NOT_CONFIRMED, self::NOW - 5 * $hour),
+            new Signal(ReasonCode::ADDRESS_UNCLEAR, self::NOW - 5 * $hour),
+            new Signal(ReasonCode::DELIVERY_FAILED_ONCE, self::NOW - 3 * $hour),
+            new Signal(ReasonCode::CUSTOMER_UNAVAILABLE, self::NOW - 2 * $hour),
+            new Signal(ReasonCode::CUSTOMER_CONFIRMED_DETAILS, self::NOW - $hour),
+        ], LifecycleState::IN_TRANSIT, self::NOW);
+
+        self::assertSame(RiskLevel::NONE, $assessment->level);
+        self::assertSame([], $assessment->reasons);
+    }
+
+    #[Test]
+    public function news_after_a_confirmation_raises_the_risk_again(): void
+    {
+        $hour = 3_600_000;
+        $assessment = $this->scorer->score([
+            new Signal(ReasonCode::CUSTOMER_CONFIRMED_DETAILS, self::NOW - 3 * $hour),
+            new Signal(ReasonCode::DELIVERY_FAILED_ONCE, self::NOW - $hour),
+        ], LifecycleState::DELIVERY_FAILED, self::NOW);
+
+        self::assertSame(['DELIVERY_FAILED_ONCE'], array_column($assessment->reasons, 'code'));
+    }
+
+    #[Test]
+    public function a_yes_never_overrides_a_denial_or_a_cancellation(): void
+    {
+        $hour = 3_600_000;
+        $assessment = $this->scorer->score([
+            new Signal(ReasonCode::DID_NOT_ORDER, self::NOW - 3 * $hour),
+            new Signal(ReasonCode::CANCELLATION_REQUESTED, self::NOW - 3 * $hour),
+            new Signal(ReasonCode::INCOMPLETE_ADDRESS, self::NOW - 3 * $hour),
+            new Signal(ReasonCode::CUSTOMER_CONFIRMED_DETAILS, self::NOW - $hour),
+        ], LifecycleState::ORDER_CREATED, self::NOW);
+
+        self::assertEqualsCanonicalizing(
+            ['DID_NOT_ORDER', 'CANCELLATION_REQUESTED', 'INCOMPLETE_ADDRESS'],
+            array_column($assessment->reasons, 'code'),
+        );
+    }
 }

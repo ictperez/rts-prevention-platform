@@ -264,6 +264,19 @@ final class ClassifierTest extends TestCase
     }
 
     #[Test]
+    public function oo_and_opo_confirm_only_what_a_sent_text_asked(): void
+    {
+        // The staff confirmation request asks for "OO o YES" (2026-12-14).
+        foreach (['OO', 'oo po', 'Opo', 'OO PO TAMA YAN', 'oo tama'] as $text) {
+            $asked = $this->classifier->classify($text, $this->freshContext(ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION));
+            $unasked = $this->classifier->classify($text, $this->noContext());
+
+            self::assertSame(Intent::ORDER_INFORMATION_CORRECT, $asked->primaryIntent, "asked, for: $text");
+            self::assertNotSame(Intent::ORDER_INFORMATION_CORRECT, $unasked->primaryIntent, "unasked, for: $text");
+        }
+    }
+
+    #[Test]
     public function register_row_11_a_weak_positive_without_context_is_other(): void
     {
         // A customer may thank the platform for a delivery notice without

@@ -101,6 +101,16 @@ final class Order
         return $missing;
     }
 
+    /**
+     * What a rider would struggle with in this address (AddressCheck).
+     *
+     * @return list<array{kind:string,message:string}>
+     */
+    public function addressFindings(): array
+    {
+        return AddressCheck::findings($this->addressLine, $this->barangay, $this->cityMunicipality, $this->province);
+    }
+
     public function hasCompleteAddress(): bool
     {
         return $this->missingAddressParts() === [];

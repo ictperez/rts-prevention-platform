@@ -14,6 +14,7 @@ use Rts\Domain\Repository\ReviewSubmissionRepository;
 use Rts\Domain\Repository\ReviewTokenRepository;
 use Rts\Domain\Change\ChangeField;
 use Rts\Domain\Change\ChangeStatus;
+use Rts\Domain\Order\AddressCheck;
 use Rts\Domain\Order\LifecycleState;
 use Rts\Domain\Risk\ReasonCode;
 use Rts\Domain\Risk\OrderFacts;
@@ -136,6 +137,34 @@ final class RiskAssessmentService
                 continue;
             }
             $signals[] = ['code' => $code, 'atMillis' => $row['atMillis'], 'detail' => $row['detail']];
+        }
+
+        return $signals;
+    }
+
+    /** Order-event type a staff member records when the customer confirms by call. */
+    public const STAFF_CONFIRMATION_EVENT = 'CUSTOMER_CONFIRMED';
+
+    /**
+     * Confirmations a staff member recorded on the order's timeline - the
+     * customer said yes on a call, or in a message that reached a person
+     * rather than the classifier. Same signal as an SMS "yes", so the same
+     * rules decide what it clears.
+     *
+     * @return list<array{code:ReasonCode,atMillis:int,detail:string}>
+     */
+    private function staffRecordedSignals(string $orderId): array
+    {
+        $signals = [];
+        foreach ($this->orders->events($orderId, 200) as $event) {
+            if ($event->type !== self::STAFF_CONFIRMATION_EVENT) {
+                continue;
+            }
+            $signals[] = [
+                'code' => ReasonCode::CUSTOMER_CONFIRMED_DETAILS,
+                'atMillis' => $event->occurredAtMillis,
+                'detail' => $event->detail,
+            ];
         }
 
         return $signals;
@@ -295,10 +324,16 @@ final class RiskAssessmentService
         $receipts = $this->messages->deliveryOutcomesForOrder($order->orderId);
         $applied = $this->correctionAppliedAt($order->orderId);
 
+        $addressFindings = $order->addressFindings();
+        $missingParts = $order->missingAddressParts();
+        if ($missingParts === [] && AddressCheck::hasMissing($addressFindings)) {
+            $missingParts = ['a real street line (it is placeholder text)'];
+        }
+
         return new OrderFacts(
             lifecycleState: $order->lifecycleState,
-            addressComplete: $order->hasCompleteAddress(),
-            missingAddressParts: $order->missingAddressParts(),
+            addressComplete: !AddressCheck::hasMissing($addressFindings),
+            missingAddressParts: $missingParts,
             // A missing customer record is treated as an unusable number rather
             // than as a valid one. Failing closed here costs an operator a
             // glance; failing open sends a message into the void.
@@ -310,12 +345,13 @@ final class RiskAssessmentService
             nowMillis: $nowMillis,
             lastDeliveryFailureAtMillis: $failures['lastAtMillis'],
             deliveryConfirmedAtMillis: $receipts['confirmedAtMillis'],
-            inboundSignals: $this->inboundSignals($order->orderId),
+            inboundSignals: [...$this->inboundSignals($order->orderId), ...$this->staffRecordedSignals($order->orderId)],
             pendingCorrections: $this->pendingCorrections($order->orderId),
             hasAppliedCorrection: $applied !== null,
             correctionAppliedAtMillis: $applied,
             activeReviewUnanswered: $this->reviewWentUnanswered($order, $nowMillis),
             reviewAskedAtMillis: $this->reviewAskedAt($order->orderId),
+            unclearAddressDetails: AddressCheck::messages($addressFindings, 'unclear'),
         );
     }
 }

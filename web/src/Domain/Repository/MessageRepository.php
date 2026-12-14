@@ -42,6 +42,9 @@ interface MessageRepository
      *
      * @return array{confirmed:bool,failed:bool,confirmedAtMillis:int|null,failedAtMillis:int|null}
      */
+    /** @return list<array<string,mixed>> every text to this customer, newest first */
+    public function outboxForCustomer(string $customerId, int $limit = 100): array;
+
     public function deliveryOutcomesForOrder(string $orderId): array;
 
     /** @return list<array<string,mixed>> */

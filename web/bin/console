@@ -263,6 +263,7 @@ switch ($command) {
     case 'pancake:sources':
     case 'pancake:start':
     case 'pancake:sync':
+    case 'pancake:stores-backfill':
         exit(pancakeCommand($app, $command, array_slice($argv, 2), dirname(__DIR__), $now));
 
     default:
@@ -306,6 +307,7 @@ switch ($command) {
         Pancake POS (read-only; every command needs PANCAKE_ALLOW_READS=true):
           pancake:shops   list the shops the API key can read, to find PANCAKE_SHOP_ID
           pancake:sources [order id ...]  read-only: where orders come from (store/landing)
+          pancake:stores-backfill [max]  read-only: record where already-synced orders came from, for the Stores screen
           pancake:probe [days]
                           read a few recent orders and show status, amounts and currency
                           (phone masked, no names or addresses) to check against the POS
@@ -930,6 +932,16 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
                 echo "orders created before it are imported as history and are never messaged.\n";
 
                 return 0;
+
+            case 'pancake:stores-backfill':
+                $r = $sync->backfillSourceKeys(max(1, min(1000, (int) ($args[0] ?? 200))));
+                printf(
+                    "checked %d order(s): sources recorded for %d, %d could not be read, %d left for another run\n",
+                    $r['checked'], $r['recorded'], $r['failed'], $r['remaining'],
+                );
+                echo "now open Stores in the platform and link each source to its store\n";
+
+                return $r['failed'] === 0 ? 0 : 1;
 
             case 'pancake:sync':
                 // Cron can start a run while the last is still going; one at a time.

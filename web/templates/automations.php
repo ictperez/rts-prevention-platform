@@ -1,8 +1,10 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
-<h1>Automations</h1>
-<p class="sub">A rule is a record: a trigger, conditions that are inert data, and actions the engine
+<div class="page-head">
+  <h1>Automations</h1>
+  <p class="sub">A rule is a record: a trigger, conditions that are inert data, and actions the engine
    asks an executor to perform. Nothing here is code, so behaviour can be tuned without a deploy —
    and nothing here can become code, so configuration cannot execute.</p>
+</div>
 
 <div class="card">
 <?php if ($automations === []): ?>
@@ -17,7 +19,7 @@
           trigger <span class="state"><?= T::e($a->trigger->value) ?></span></span>
       </div>
       <p class="muted" style="margin:6px 0"><?= T::e($a->description) ?></p>
-      <table>
+      <table class="rtable">
         <tr><th>When</th><th>Then</th></tr>
         <tr>
           <td>
@@ -55,7 +57,7 @@
   <?php if ($runs === []): ?>
     <p class="muted">No runs recorded yet.</p>
   <?php else: ?>
-    <table>
+    <table class="rtable">
       <tr><th>When</th><th>Outcome</th><th>Automation</th><th>Order</th><th>Conditions</th><th>Actions</th></tr>
       <?php foreach ($runs as $run): ?>
         <tr>

@@ -207,6 +207,14 @@ syncing (2026-12-14).** What remains is the owner's, in
 6. Decide how cancelled, deleted and partially returned Pancake orders are
    modelled (D7, U4).
 
+**Slice 11 — staff screens for a team (2026-12-14).** Address check with the
+new `ADDRESS_UNCLEAR` signal; an "Ask customer to confirm" text whose `OO`/`YES`
+reply brings the risk to None; Pancake-style order tabs, filters and sorting,
+including by store; stores linked from Pancake order sources, whose names lead
+the texts; templates edited in the platform; conversation buttons and staff
+replies; Viewer/Agent/Supervisor/Admin accounts with an activity log; a phone
+layout. Owner steps: [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §10.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

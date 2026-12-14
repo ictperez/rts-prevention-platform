@@ -505,21 +505,15 @@ Opt-out now also stops texts waiting in the phone gateway's queue, not only in t
 same mechanism as cancellation; before this, a text already queued for the phone could still be
 sent after an opt-out).
 
-### 9.10 Store name in texts (in progress, 2026-12-14)
+### 9.10 Store name in texts (built in slice 11, 2026-12-14)
 
 The owner: *"VELOTIX should be replaced with the store name. we have different stores. you can
-get the store name in the pancake order using the webcake landing id/name."* Until this is
-built, every text starts with `VELOTIX`. Which field of a Pancake order carries the store is
-not documented, so it is observed first, read-only:
-
-```
-cd ~/rts-app && php bin/console pancake:sources
-```
-
-It lists the shop's order sources (names and landing links) and the source fields of up to
-five recent orders; give order numbers to check specific ones
-(`php bin/console pancake:sources 127470 127480`). It prints no customer names, phones or
-addresses, and changes nothing in Pancake.
+get the store name in the pancake order using the webcake landing id/name."* Which field of a
+Pancake order carries the store is not documented, so the platform does not guess: each order
+records where Pancake says it came from (page, order source, landing account, ad source,
+`p_utm_*`), and staff link those sources to named stores on the **Stores** screen. The linked
+store's name then starts every text to that order's customer; an order linked to no store keeps
+the default `VELOTIX`. See §10.
 
 ### Owner instruction for the Pancake end-to-end test (2026-12-14)
 
@@ -540,3 +534,98 @@ cancelled it, all between two syncs. Polling sees only the status at the moment 
 the platform saw Canceled (6) directly; 6 has no approved mapping (D7), so it was recorded as
 unknown and the order stayed `ORDER_CREATED`, as designed. To be re-run with one status change
 per sync. Until D7 is decided, a cancelled Pancake order stays where it was on the platform.
+
+## 10. Slice 11: staff screens for a team (2026-12-14)
+
+The owner asked for: a smarter flagged-order view that checks the address, a button that asks a
+high- or critical-risk customer to confirm (a confirming reply brings the risk to None), Pancake-
+style filters and sorting including by store, templates editable in the platform, action buttons
+on conversations, accounts for several operators, and screens that work on a phone.
+
+### 10.1 What changed
+
+- **Address check.** Each order's address is checked for missing parts, placeholder text
+  (`n/a`, `wala`, `test`, `same`…) and for a street line a rider would struggle with (numbers
+  only, just the barangay or city again, very short, or no house number and no landmark word such
+  as blk, lot, purok, street, near, tapat). A missing part raises `INCOMPLETE_ADDRESS` as
+  before; a complete but vague one raises the new, lighter `ADDRESS_UNCLEAR`. Both show on the
+  order screen in plain words.
+- **Ask customer to confirm.** On an order (and in its conversation) an agent can send the
+  `ORDER_REVIEW` text "paki-confirm lang po … mag-reply lang ng OO o YES". At most three per
+  order, twelve hours apart, never to an opted-out customer or a closed order. It goes through
+  the same send gates as every other text: with sending closed it waits in the outbox. When the
+  customer replies `OO`, `OPO`, `YES`, `TAMA` and similar **to that sent text**, the order is
+  confirmed and the signals observed before the reply are cleared, so the risk falls to None
+  unless something remains that a yes cannot fix. A reply never clears a denial ("hindi ako
+  umorder"), a cancellation request, a pending correction or a missing address part, and a
+  failure *after* the confirmation counts again. Staff can also record a confirmation made by
+  phone call or chat.
+- **Orders screen.** Status tabs in Pancake's words (New, Confirmed, Packing, Pending shipment,
+  Shipped, Delivery failed, Delivered, Returned, Cancelled), search by order number, name, phone
+  digits or waybill, filters for store, risk and date, "needs attention only", and sorting by
+  newest, oldest, risk, amount, store or last update. Fifty per page.
+- **Stores.** A Stores screen lists the sources seen on orders, most common first; a supervisor
+  links each to a store. A store name may hold letters, digits, spaces and `&'_-` only: a dot
+  would put a web address in every text.
+- **Templates.** A supervisor edits a template's wording on its own screen, sees a preview with
+  sample values and the SMS part count, and saves. A save is a new version (who and when is
+  recorded); a wording with a link or an unknown `{{variable}}` is refused.
+- **Conversations.** Buttons: ask to confirm, customer confirmed, mark done / reopen, open the
+  order, opt the customer out (with a confirmation tick), resolve or fail a case, and a free-text
+  reply. A reply is limited to 300 characters, starts with the store name, may not carry a link,
+  and goes through the send gates.
+- **Accounts and roles.** Everyone signs in as themselves. Viewer: looks only. Agent: works
+  orders and chats. Supervisor: also templates, stores and the activity log. Admin: also staff
+  accounts. Nobody can demote or disable their own account. Every button press that changed
+  something is written to an append-only activity log with the person's email.
+- **Phone layout.** A top bar with a Menu button replaces the sidebar on narrow screens; tables
+  become cards. Still no JavaScript: the pages keep their strict content-security policy.
+
+### 10.2 Update the application
+
+On your computer, in Command Prompt (the zip is in Downloads):
+
+```
+cd %USERPROFILE%\Downloads
+scp -P 65002 rts-web-<version>.zip u870133341@37.44.245.104:~/
+```
+
+On the server (`ssh -p 65002 u870133341@37.44.245.104`):
+
+```
+cp ~/rts-data/rts.sqlite ~/rts-data/rts-before-slice11.sqlite
+cd ~ && unzip -o rts-web-<version>.zip
+cd ~/rts-app && php bin/console install && php bin/console doctor
+```
+
+`install` adds the new tables (stores, order source keys, the activity log) and the new
+confirmation template; it changes no existing order. `doctor` must say PASS.
+
+### 10.3 Record the stores of orders already synced
+
+Orders synced before this release do not know their source yet. Read it once (GET only):
+
+```
+cd ~/rts-app && php bin/console pancake:stores-backfill
+```
+
+It checks up to 200 orders per run, pausing between reads; run it again if it says some are
+left. Then open **Stores** in the platform, add each store by the name customers should see, and
+link each source to its store. Open one of a source's orders in Pancake if unsure which store it
+is.
+
+### 10.4 Add the team
+
+Open **Staff accounts** (admins only), add each person with their own email, a role and a
+starting password of at least 12 characters, and tell them the password privately. They change
+it under **My account**. Give Agent to people who answer customers, Supervisor to whoever edits
+texts and stores, Admin to as few people as possible.
+
+### 10.5 Undo
+
+```
+cp ~/rts-data/rts-before-slice11.sqlite ~/rts-data/rts.sqlite
+```
+
+then unzip the previous release over `~/rts-app`. The new tables are ignored by the old release.
+

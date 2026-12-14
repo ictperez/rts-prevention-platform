@@ -73,6 +73,18 @@ final class SignalDeriver
             );
         }
 
+        // --- ADDRESS_UNCLEAR: complete, but a rider may not find the door ---
+        //
+        // Weaker than INCOMPLETE_ADDRESS and never raised alongside it: an
+        // address missing a part is already the bigger problem.
+        if ($facts->addressComplete && $facts->unclearAddressDetails !== [] && !$facts->lifecycleState->isDispatched()) {
+            $signals[] = new Signal(
+                ReasonCode::ADDRESS_UNCLEAR,
+                $facts->createdAtMillis,
+                implode('; ', $facts->unclearAddressDetails),
+            );
+        }
+
         // --- INVALID_PHONE: two routes, both named in §10.3 -----------------
         //
         // Either the number fails validation, or a delivery receipt reported
@@ -81,9 +93,12 @@ final class SignalDeriver
         // V1), and reading silence as failure would manufacture this signal for
         // every reachable customer.
         if (!$facts->phoneWellFormed) {
+            // Observed *now*, every time: a malformed number is wrong until it
+            // is corrected, so it neither decays nor is cleared by an earlier
+            // confirmation.
             $signals[] = new Signal(
                 ReasonCode::INVALID_PHONE,
-                $facts->createdAtMillis,
+                $facts->nowMillis,
                 'the stored number is not a well-formed PH mobile number',
             );
         } elseif ($facts->deliveryReceiptFailed) {

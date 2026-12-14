@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Domain\Repository\StoreRepository;
+
 use Rts\Domain\Messaging\OutboundMessage;
 use Rts\Domain\Messaging\SendOutcome;
 use Rts\Domain\Messaging\SendResult;
@@ -39,6 +41,7 @@ final class AwarenessMessageService
         private readonly string $brandName = 'VELOTIX',
         private readonly string $supportContact = 'reply HELP',
         private readonly int $validitySeconds = 86_400,
+        private readonly ?StoreRepository $stores = null,
     ) {
     }
 
@@ -63,7 +66,7 @@ final class AwarenessMessageService
         }
 
         $render = $this->renderer->render($template, [
-            'brand_name' => $this->brandName,
+            'brand_name' => $this->stores?->storeNameForOrder($order->orderId) ?? $this->brandName,
             'customer_name' => $customer->name,
             'order_number' => $order->pancakeOrderId ?? $order->orderId,
             'item_summary' => $order->itemSummary(),

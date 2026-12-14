@@ -132,6 +132,50 @@ final class PancakeSync
     }
 
     /** @param array<string,mixed> $summary one item of the list response */
+    /**
+     * Reads, once, where each already-imported order came from (slice 11).
+     *
+     * Orders synced before the Stores screen existed have no source keys, so
+     * no store can be linked to them. This re-reads each such order (GET only)
+     * and records the keys; nothing else about the order is touched. Bounded
+     * per run and paced well under Pancake's documented read limit.
+     *
+     * @return array{checked:int,recorded:int,failed:int,remaining:int}
+     */
+    public function backfillSourceKeys(int $limit = 200, int $pauseMicros = 150_000): array
+    {
+        $rows = $this->app->db->pdo->query(
+            "SELECT o.order_id, o.pancake_order_id FROM orders o
+             WHERE o.pancake_order_id IS NOT NULL AND o.pancake_order_id <> ''
+               AND NOT EXISTS (SELECT 1 FROM order_source_keys k WHERE k.order_id = o.order_id)
+             ORDER BY o.created_at DESC",
+        )->fetchAll(\PDO::FETCH_ASSOC);
+
+        $result = ['checked' => 0, 'recorded' => 0, 'failed' => 0, 'remaining' => 0];
+        foreach ($rows as $i => $row) {
+            if ($i >= $limit) {
+                $result['remaining'] = count($rows) - $limit;
+                break;
+            }
+            $result['checked']++;
+            try {
+                $keys = PancakeOrderMapper::sourceKeys($this->client->order((string) $row['pancake_order_id']));
+            } catch (\Rts\Infrastructure\Pancake\PancakeApiException) {
+                $result['failed']++;
+                continue;
+            }
+            if ($keys !== []) {
+                $this->app->stores->recordSourceKeys((string) $row['order_id'], $keys);
+                $result['recorded']++;
+            }
+            if ($pauseMicros > 0) {
+                usleep($pauseMicros);
+            }
+        }
+
+        return $result;
+    }
+
     private function handle(array $summary, int $cutoffMillis, int $windowStart, int $nowMillis, PancakeSyncReport $report): void
     {
         $id = $summary['id'] ?? null;
@@ -160,6 +204,10 @@ final class PancakeSync
 
             return;
         }
+
+        // Where the order came from, before anything can text the customer:
+        // the store name leads the text.
+        $this->app->stores->recordSourceKeys(self::orderIdFor($mapped), PancakeOrderMapper::sourceKeys($raw));
 
         // Defence in depth: if Pancake ignored the date filter, an old,
         // unchanged order must not be treated as news.

@@ -224,7 +224,7 @@ Notation: `=` exact whole-message match · `~` contains as a whole phrase ·
 
 | Type | Entries |
 | --- | --- |
-| Exact | `YES` · `Y` · `YES PO` · `OK` · `OKAY` · `OK PO` · `SIGE` · `SIGE PO` · `CORRECT` · `CORRECT PO` · `TAMA` · `TAMA PO` · `TAMA NA` · `TAMA LAHAT` · `ALL GOOD` · `CONFIRMED` · `CONFIRM` · `NOTED` · `NOTED PO` · `THANK YOU` · `SALAMAT` · `SALAMAT PO` · `G` |
+| Exact | `YES` · `Y` · `YES PO` · `OK` · `OKAY` · `OK PO` · `SIGE` · `SIGE PO` · `CORRECT` · `CORRECT PO` · `TAMA` · `TAMA PO` · `TAMA NA` · `TAMA LAHAT` · `ALL GOOD` · `CONFIRMED` · `CONFIRM` · `NOTED` · `NOTED PO` · `THANK YOU` · `SALAMAT` · `SALAMAT PO` · `G` · `OO` · `OO PO` · `OPO` (added 2026-12-14, `dict-2026-12-14.1`: the staff confirmation request asks for "OO o YES") |
 | Phrase | `~ALL CORRECT` · `~EVERYTHING IS CORRECT` · `~WALANG PROBLEMA` · `~NO CHANGES` · `~NO CORRECTION` · `~TAMA ANG ADDRESS` · `~CONFIRM ORDER` |
 | Pattern | `/^(YES\|OK\|OKAY\|SIGE\|TAMA\|CORRECT)( PO)?( NA)?( YAN\| YUN)?[.! ]*$/` |
 

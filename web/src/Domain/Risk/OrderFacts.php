@@ -62,6 +62,8 @@ final readonly class OrderFacts
         public ?int $correctionAppliedAtMillis = null,
         public bool $activeReviewUnanswered = false,
         public ?int $reviewAskedAtMillis = null,
+        /** @var list<string> what makes a complete address hard to find (AddressCheck) */
+        public array $unclearAddressDetails = [],
     ) {
     }
 }

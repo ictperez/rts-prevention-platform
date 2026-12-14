@@ -27,6 +27,13 @@ interface OrderRepository
     /** @return list<Order> */
     public function all(int $limit = 200): array;
 
+    /**
+     * The Orders screen's search: filters, sort and one page.
+     *
+     * @return array{orders:list<Order>,total:int,storeNames:array<string,string>,customers:array<string,array{name:string,phone:string}>,tabCounts:array<string,int>}
+     */
+    public function search(\Rts\Domain\Order\OrderQuery $query): array;
+
     /** @return list<Order> */
     public function atOrAboveRisk(RiskLevel $level, int $limit = 200): array;
 

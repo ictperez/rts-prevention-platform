@@ -55,6 +55,8 @@ use Rts\Infrastructure\Persistence\PdoOrderRepository;
 use Rts\Infrastructure\Persistence\PdoTaskRepository;
 use Rts\Infrastructure\Persistence\PdoStaffRepository;
 use Rts\Infrastructure\Persistence\PdoTemplateRepository;
+use Rts\Infrastructure\Persistence\PdoStoreRepository;
+use Rts\Domain\Repository\StoreRepository;
 use Rts\Infrastructure\Sms\FakeSmsTransport;
 use Rts\Infrastructure\Sms\GatewayQueueTransport;
 
@@ -106,6 +108,9 @@ final class App
     public readonly GatewayHttp $gatewayHttp;
     public readonly StaffRepository $staff;
     public readonly StaffAuth $staffAuth;
+    public readonly StoreRepository $stores;
+    public readonly StaffAuditLog $staffAudit;
+    public readonly StaffActions $staffActions;
 
     public function __construct(
         public readonly Database $db,
@@ -129,10 +134,12 @@ final class App
         $this->scorer = new RiskScorer($weights ?? RiskWeights::placeholder());
         $this->lifecycle = new LifecycleEngine();
         $this->templates = new PdoTemplateRepository($db);
+        // Built before the messaging services: a store's name leads its texts.
+        $this->stores = new PdoStoreRepository($db);
         // The awareness service is built before the order service, which fires
         // it: what to say is decided before anything can ask for it to be said.
-        $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms);
-        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms);
+        $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms, stores: $this->stores);
+        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms, stores: $this->stores);
         // Built before the engine, which reads a customer's denial of an
         // order from it.
         $this->conversations = new PdoConversationRepository($db);
@@ -233,6 +240,8 @@ final class App
         );
         $this->staff = new PdoStaffRepository($db);
         $this->staffAuth = new StaffAuth($this->staff, $this->clock, $staffSessionTtlSeconds);
+        $this->staffAudit = new StaffAuditLog($db);
+        $this->staffActions = new StaffActions($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,
             $this->gatewayTraffic,

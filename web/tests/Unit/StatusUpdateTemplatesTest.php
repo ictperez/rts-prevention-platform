@@ -26,6 +26,9 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function each_renders_brand_first_in_gsm7_within_two_segments(): void
     {
         foreach (StatusUpdateTemplates::all(0) as $template) {
+            if ($template->templateId === StatusUpdateTemplates::CONFIRMATION_REQUEST) {
+                continue; // asks a question on purpose; tested below
+            }
             $render = (new TemplateRenderer())->render($template, self::VALUES);
 
             self::assertTrue($render->ok, $template->templateId . ': ' . $render->failureReason);
@@ -38,6 +41,23 @@ final class StatusUpdateTemplatesTest extends TestCase
                 self::assertStringNotContainsStringIgnoringCase('cancel', $render->body, 'cancellation is not advertised');
             }
         }
+    }
+
+    #[Test]
+    public function the_confirmation_request_asks_a_question_that_a_yes_can_answer(): void
+    {
+        $render = (new TemplateRenderer())->render(StatusUpdateTemplates::confirmationRequest(0), self::VALUES + [
+            'item_summary' => 'Rice cooker and 1 more',
+            'full_address' => 'Blk 5 Lot 12 Phase 2, San Isidro, Quezon City, Metro Manila',
+        ]);
+
+        self::assertTrue($render->ok, $render->failureReason);
+        self::assertStringStartsWith('VELOTIX: ', $render->body);
+        self::assertStringContainsString('Blk 5 Lot 12', $render->body, 'the full street line is what is being checked');
+        self::assertSame(ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION, $render->expectedReplyContext);
+        self::assertSame('GSM-7', $render->segments?->encoding);
+        self::assertLessThanOrEqual(3, $render->segments?->segments);
+        self::assertStringNotContainsStringIgnoringCase('cancel', $render->body);
     }
 
     #[Test]

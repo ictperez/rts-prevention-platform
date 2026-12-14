@@ -1,8 +1,10 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
-<h1>Change requests</h1>
-<p class="sub">What customers have asked us to fix. Every one is a <strong>proposal</strong> —
+<div class="page-head">
+  <h1>Corrections</h1>
+  <p class="sub">What customers have asked us to fix. Every one is a <strong>proposal</strong> —
    nothing on an order changes until a person approves it and it is applied, and both of those
    are recorded.</p>
+</div>
 
 <div class="card">
   <p class="muted" style="margin-top:0">
@@ -16,7 +18,7 @@
     <p class="muted">Nothing waiting. Either nobody has asked for a correction, or everything
        asked for has been dealt with.</p>
   <?php else: ?>
-    <table>
+    <table class="rtable">
       <tr><th>Priority</th><th>Field</th><th>Order</th><th>From</th><th>To</th><th>Route</th><th>Status</th></tr>
       <?php foreach ($queue as $r): ?>
         <tr>
@@ -48,7 +50,7 @@
   <?php if ($audit === []): ?>
     <p class="muted">Nothing has been applied yet.</p>
   <?php else: ?>
-    <table>
+    <table class="rtable">
       <tr><th>When</th><th>Result</th><th>Field</th><th>Order</th><th>Before</th><th>After</th><th>Who</th></tr>
       <?php foreach ($audit as $a): ?>
         <tr>

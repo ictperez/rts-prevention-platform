@@ -43,6 +43,38 @@ final class RiskScorer
             }
         }
 
+        // A confirmation clears what came before it, not what came after
+        // (ReasonCode::clearsIfObservedBefore). Dropped observation by
+        // observation, before one-per-code is picked, so a delivery failure
+        // after the confirmation still counts.
+        $confirmedAt = [];
+        foreach ($signals as $signal) {
+            foreach ($signal->code->clearsIfObservedBefore() as $code) {
+                $confirmedAt[$code->value] = max($confirmedAt[$code->value] ?? PHP_INT_MIN, $signal->observedAtMillis);
+            }
+        }
+        if ($confirmedAt !== []) {
+            $kept = [];
+            foreach ($signals as $signal) {
+                $at = $confirmedAt[$signal->code->value] ?? null;
+                if ($at !== null && $signal->observedAtMillis <= $at) {
+                    $cleared[$signal->code->value] = true;
+                    continue;
+                }
+                $kept[] = $signal;
+            }
+            $signals = $kept;
+            // A later observation of a cleared code survives: it is news.
+            foreach ($signals as $signal) {
+                unset($cleared[$signal->code->value]);
+            }
+            foreach ($signals as $signal) {
+                foreach ($signal->code->clears() as $code) {
+                    $cleared[$code->value] = true;
+                }
+            }
+        }
+
         // One reason code, one line. The same condition can be observed twice -
         // a customer who texts "mali ang address" and then corrects it on the
         // form has said one thing in two places - and counting it twice would

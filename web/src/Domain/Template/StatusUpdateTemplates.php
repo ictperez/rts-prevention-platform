@@ -85,7 +85,50 @@ final class StatusUpdateTemplates
             self::courierReceived($nowMillis),
             self::delivered($nowMillis),
             self::cancelled($nowMillis),
+            self::confirmationRequest($nowMillis),
         ];
+    }
+
+    public const CONFIRMATION_REQUEST = 'tpl_order_review_fil_ph';
+
+    /**
+     * The text staff send from an order or a conversation to ask the customer
+     * to confirm (owner, 2026-12-14). It declares ORDER_DETAILS_CONFIRMATION,
+     * which is what lets an "OO" or "YES" back be read as a confirmation, and
+     * a confirmation brings the order's risk back to NONE.
+     *
+     * Never sent by an automation: it is a person's decision, for an order a
+     * person looked at. The full street line is shown, because the address is
+     * usually the thing being checked.
+     */
+    public static function confirmationRequest(int $nowMillis): SmsTemplate
+    {
+        return new SmsTemplate(
+            templateId: self::CONFIRMATION_REQUEST,
+            category: TemplateCategory::ORDER_REVIEW,
+            name: 'Confirmation request (sent by staff)',
+            description: 'Sent when a staff member presses "Ask customer to confirm". A reply of OO or YES confirms the order and clears its risk.',
+            language: 'fil-PH',
+            body: '{{brand_name}}: Hi {{customer_name}}, paki-confirm lang po ang order {{order_number}}: '
+                . '{{item_summary}}, {{total_payable}} babayaran pagdating, ipapadala sa {{full_address}}. '
+                . 'Kung tama po lahat, mag-reply lang ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po!',
+            variables: [
+                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
+                TemplateVariable::required('order_number', 'The order number the customer knows'),
+                TemplateVariable::required('item_summary', 'First item and how many more'),
+                TemplateVariable::required('total_payable', 'Cash due at the door, with currency'),
+                TemplateVariable::required('full_address', 'Street line, barangay, city and province'),
+            ],
+            messageClass: MessageClass::TRANSACTIONAL,
+            expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
+            enabled: true,
+            maxLength: 480,
+            version: 1,
+            createdAtMillis: $nowMillis,
+            updatedAtMillis: $nowMillis,
+            updatedBy: 'system',
+        );
     }
 
     public static function processing(int $nowMillis): SmsTemplate

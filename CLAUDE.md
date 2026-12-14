@@ -7,10 +7,10 @@ changes.
 
 | | |
 | --- | --- |
-| **Document version** | 1.4 |
+| **Document version** | 1.5 |
 | **Last updated** | 2026-12-14 |
 | **Repository state** | Specification and architecture docs (`docs/`), the Android SMS gateway (`android-gateway/`), the Kotlin cloud bootstrap kept as a contract oracle (`cloud/`), and the RTS web application and gateway backend (`web/`). |
-| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** the customer texts follow Pancake POS statuses, per the owner's list: New → "we received your order", Pending Shipment → packed, Shipped → shipped with the J&T tracking number and "wait for J&T's text for the next update" (J&T's own texts take over from there). Confirmed and Delivered texts exist but are off. Only for orders that got the first text; same send gates. The first text says "we received your order". **Cancelled (D7 decided):** `ORDER_CANCELLED` is terminal; waiting texts are stopped and one closing text invites the customer to reply if they want to order again. **No links in any text** (owner, 2026-12-14), enforced by the renderer. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. Do not start a further slice until told to. |
+| **Implementation status** | **In progress, slice by slice, on explicit instruction only.** Slices 1–8 complete: domain and risk model, signal derivation, templates and the awareness message, the automation engine, inbound classification and interventions, review tokens and the customer form, the gateway identity API, and the gateway traffic API. **Slice 9 (hosting on Hostinger and the live-loop test) is deployed at `https://rts.velotix.eu`** (2026-12-12): staff sign-in, the `SMS_RECIPIENT_SCOPE` staff allowlist, the `test-order` command, and gateway 0.2.0, enrolled and ACTIVE on the SMART SIM. **Live tests 5.1–5.3 passed** on real radio (2026-12-12/14), staff phones only: inbound classification, risk and intervention; offline capture; one awareness SMS sent to the allowlisted staff phone on the owner's written instruction, with a SMART delivery report; and `Yes` read as confirmation only when a sent message asked for it. `SMS_ALLOW_SEND` is closed again. Customers stay out of scope until SMART answers in writing (U17) and the owner decides (`docs/HOSTINGER_DEPLOYMENT.md` §8). **Slice 10 (read-only Pancake POS ingest) is deployed and syncing** (2026-12-14): a GET-only client behind a new fail-closed `PANCAKE_ALLOW_READS` gate, edge mapping of status and money, a cron `pancake:sync`, and `pancake:shops`/`probe`/`start`. Started 2026-12-14 on the owner's shop with a shop API key; `doctor` all PASS. Only orders created after `pancake:start` take the awareness path; the send gates still decide who is reached. **Status texts (2026-12-14, owner's request):** the customer texts follow Pancake POS statuses, per the owner's list: New → "we received your order", Pending Shipment → packed, Shipped → shipped with the J&T tracking number and "wait for J&T's text for the next update" (J&T's own texts take over from there). Confirmed and Delivered texts exist but are off. Only for orders that got the first text; same send gates. The first text says "we received your order". **Cancelled (D7 decided):** `ORDER_CANCELLED` is terminal; waiting texts are stopped and one closing text invites the customer to reply if they want to order again. **No links in any text** (owner, 2026-12-14), enforced by the renderer. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9. **Slice 11 (staff screens for a team, owner's request 2026-12-14) is built, not yet deployed:** address check with `ADDRESS_UNCLEAR`; an "Ask customer to confirm" text (at most 3 per order, 12 h apart, same gates) whose contextual `OO`/`YES` reply clears what was observed before it (§10.3); Pancake-style order tabs, filters and sorting, including by store; stores linked by staff from observed Pancake source fields, whose names lead the texts (U18); templates edited in the platform as new versions; conversation buttons and gated, link-free staff replies; `VIEWER`/`AGENT`/`SUPERVISOR`/`ADMIN` accounts with an append-only activity log (§19.2); a phone layout with no JavaScript. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10. Do not start a further slice until told to. |
 
 > This document supersedes the scaffolding notes previously in `CLAUDE.md`
 > (v0.1, 2026-08-22). Nothing was dropped: the safety rules, gate-flag table,
@@ -479,7 +479,11 @@ Respect frequency caps (§7.5) and opt-outs (§13) absolutely.
 
 - Templates **must be editable and must not be hard-coded.**
 - Administrators must eventually be able to **add, edit, disable, and remove**
-  templates through an interface (not by editing source).
+  templates through an interface (not by editing source). **Since slice 11 a
+  `SUPERVISOR` or `ADMIN` edits the wording and switches a template on or off
+  on its own screen, with a preview and part count; each save is a new
+  version, and a wording with a link or an undeclared variable is refused.**
+  Adding and removing templates is not built.
 - Templates live in the `SMSTemplates` dataset (§16).
 - Every rendered message records which template and version produced it, so a
   message sent in the past can always be explained.
@@ -804,7 +808,8 @@ They must be tuned against real outcome data before they mean anything.
 | --- | --- | --- | --- |
 | `NOT_CONFIRMED` | No positive confirmation from seller process or customer | Pre-dispatch | **Low** |
 | `INVALID_PHONE` | Number fails validation / unreachable / **SMS delivery receipt reports failure** | Any | **High** |
-| `INCOMPLETE_ADDRESS` | Address missing required components | Pre-dispatch | **High** |
+| `INCOMPLETE_ADDRESS` | Address missing required components, or a part that is placeholder text (`n/a`, `wala`, `test`…) | Pre-dispatch | **High** |
+| `ADDRESS_UNCLEAR` | Address complete but likely hard to find: street line numbers only, repeats the barangay/city, very short, or no house number and no landmark/locator word (slice 11) | Pre-dispatch | Medium (25) |
 | `ADDRESS_CORRECTION_PENDING` | Correction requested, not yet applied | Pre-dispatch | **Critical if dispatched** |
 | `CONTACT_CORRECTION_PENDING` | Phone correction requested, not yet applied | Pre-dispatch | High |
 | `RECIPIENT_CORRECTION_PENDING` | Recipient correction requested, not yet applied | Pre-dispatch | Medium-high |
@@ -821,7 +826,7 @@ Risk-reducing signals (a model that only ever adds risk will flag everything):
 
 | Reason code | Signal | Effect |
 | --- | --- | --- |
-| `CUSTOMER_CONFIRMED_DETAILS` | Customer replied affirmatively by SMS | Clears `NOT_CONFIRMED` |
+| `CUSTOMER_CONFIRMED_DETAILS` | Customer replied affirmatively by SMS to a text that asked, or staff recorded a confirmation by call/chat | Clears `NOT_CONFIRMED`; and, **only if observed at or before the confirmation**: `ADDRESS_UNCLEAR`, `INVALID_PHONE` (receipt-based, not a malformed number), `ACTIVE_REVIEW_UNANSWERED`, `NO_RESPONSE_TO_CRITICAL`, `CUSTOMER_UNAVAILABLE`, `COMMS_INDICATE_DIFFICULTY`, `DELIVERY_FAILED_*`. Never clears `DID_NOT_ORDER`, `CANCELLATION_REQUESTED`, a pending correction or `INCOMPLETE_ADDRESS`. A signal observed after it counts again (slice 11, owner: "if they text confirm then the risk would be converted to none") |
 | `ORDER_REVIEWED` | Customer confirmed on the form | Clears `NOT_CONFIRMED`, `ACTIVE_REVIEW_UNANSWERED` |
 | `RESCHEDULE_CONFIRMED` | Workable time agreed | Clears `CUSTOMER_UNAVAILABLE` |
 | `CORRECTION_APPLIED` | Correction applied | Clears the matching `*_CORRECTION_PENDING` |
@@ -1385,9 +1390,14 @@ orders". Therefore:
 ### 19.2 Authentication and authorization
 
 - Staff authentication required for all internal interfaces.
-- **Role-based access, least privilege.** Suggested initial roles: `VIEWER`,
-  `AGENT`, `SUPERVISOR`, `ADMIN`. Approval of high-risk actions is a distinct
-  permission, not implied by seniority.
+- **Role-based access, least privilege.** Roles implemented in slice 11:
+  `VIEWER` (looks only), `AGENT` (works orders and conversations: confirmation
+  requests, replies, opt-outs, cases), `SUPERVISOR` (also templates, stores,
+  activity log), `ADMIN` (also staff accounts). Nobody can demote or disable
+  their own account. Every staff action is written to the append-only
+  `staff_audit` table with the person's email. Approval of high-risk actions
+  (Pancake writes, §11.2) is a distinct permission, not implied by seniority,
+  and is not built.
 - Service accounts get the narrowest scope that works — a Sheets service
   account should not hold Drive-wide access.
 - **Prevent unauthorized order access:** every order lookup is authorization-
@@ -1587,6 +1597,7 @@ is worse than none.
 | ~~U13~~ | ~~Whether inbound SMS can be received on a PH number~~ | **RESOLVED — a physical SIM sends and receives on the same number** |
 | U16 | Android/carrier behaviour behind the gateway: delivery reports, outgoing-SMS guard, restricted permissions, Doze, balance readability | **NEEDS VERIFICATION — see `docs/SMS_GATEWAY_ARCHITECTURE.md` §15.** Validation runs in two stages: stage 1 on any PH SIM (Globe/DITO acceptable) closes the Android- and device-scoped items; stage 2 on the SMART SIM is required for the carrier-scoped ones. **A non-SMART result never closes a SMART item** |
 | U17 | SMART's fair-use / anti-spam thresholds for a prepaid SIM | **UNKNOWN — ask SMART in writing; do not probe empirically.** No device test on any carrier can answer this. 2026-12-12: a web search summary the owner found says SMART publishes **no** fixed daily cap and applies a fair-use policy against "commercial blasting" plus automated filters that can flag repeated messages or **links** sent to many unfamiliar numbers. Secondary sources only; this does not close U17. A tip in the same summary about splitting sends across two SIMs to stay under limits is **evasion and forbidden** (§12.4) |
+| U18 | Which Pancake order field identifies the store (WebCake landing) | **UNKNOWN — not documented.** Slice 11 does not guess: each order records the scalar values of `order_sources`, `order_sources_name`, `page_id`, `account`, `account_name`, `ads_source`, `p_utm_source`, `p_utm_campaign` as observed source keys (URLs skipped), and staff link keys to named stores on the Stores screen. `pancake:stores-backfill` reads them, GET only, for orders synced earlier |
 | U14 | Whether inbound replies to the SIM are billed to the customer | **UNKNOWN — ask SMART. A customer who pays to reply will reply less** |
 | U15 | Awareness SMS segment count and cost at the required content level | **MEASURED for the current `ORDER_CONFIRMATION` template: 2 segments, GSM-7, ~272-295 septets** (`docs/RTS_WEB_APPLICATION_PLAN.md` §8c). Confirms 10 content elements do not fit one segment. Per-message cost on the SMART SIM remains **UNKNOWN** (U17, U4) |
 

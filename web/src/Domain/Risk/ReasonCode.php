@@ -23,6 +23,7 @@ enum ReasonCode: string
     case NOT_CONFIRMED = 'NOT_CONFIRMED';
     case INVALID_PHONE = 'INVALID_PHONE';
     case INCOMPLETE_ADDRESS = 'INCOMPLETE_ADDRESS';
+    case ADDRESS_UNCLEAR = 'ADDRESS_UNCLEAR';
     case ADDRESS_CORRECTION_PENDING = 'ADDRESS_CORRECTION_PENDING';
     case CONTACT_CORRECTION_PENDING = 'CONTACT_CORRECTION_PENDING';
     case RECIPIENT_CORRECTION_PENDING = 'RECIPIENT_CORRECTION_PENDING';
@@ -54,6 +55,7 @@ enum ReasonCode: string
             self::NOT_CONFIRMED => 'No confirmation of the order yet',
             self::INVALID_PHONE => 'The contact number could not be reached',
             self::INCOMPLETE_ADDRESS => 'The delivery address is missing details',
+            self::ADDRESS_UNCLEAR => 'The address may be hard for a rider to find',
             self::ADDRESS_CORRECTION_PENDING => 'An address correction is waiting to be applied',
             self::CONTACT_CORRECTION_PENDING => 'A contact-number correction is waiting to be applied',
             self::RECIPIENT_CORRECTION_PENDING => 'A recipient correction is waiting to be applied',
@@ -65,7 +67,7 @@ enum ReasonCode: string
             self::DELIVERY_FAILED_REPEAT => 'Two or more delivery attempts did not succeed',
             self::COMMS_INDICATE_DIFFICULTY => 'The customer mentioned a delivery difficulty',
             self::NO_RESPONSE_TO_CRITICAL => 'No reply to an important delivery message',
-            self::CUSTOMER_CONFIRMED_DETAILS => 'The customer confirmed the details by SMS',
+            self::CUSTOMER_CONFIRMED_DETAILS => 'The customer confirmed the order',
             self::ORDER_REVIEWED => 'The customer confirmed the details on the form',
             self::RESCHEDULE_CONFIRMED => 'A workable delivery time was agreed',
             self::CORRECTION_APPLIED => 'The requested correction has been applied',
@@ -86,6 +88,40 @@ enum ReasonCode: string
                 self::RECIPIENT_CORRECTION_PENDING,
             ],
             self::SMS_DELIVERED => [self::INVALID_PHONE],
+            default => [],
+        };
+    }
+
+    /**
+     * Signals this one clears **only if they were observed before it**.
+     *
+     * A customer who confirms the order, by SMS reply or to staff on a call,
+     * has answered every question the platform had up to that moment: the
+     * address looked unclear, a text bounced, a delivery attempt failed. The
+     * owner's rule (2026-12-14): a confirmation brings the risk back to NONE.
+     *
+     * Time-ordered on purpose. A delivery failure *after* the confirmation is
+     * news, and it raises the risk again. And some things a "yes" never
+     * answers, so they are not on this list: a customer who said they did not
+     * order or asked to cancel needs a person to decide which message to
+     * believe; a correction stays pending until it is applied; and an address
+     * with a required part missing is still missing that part.
+     *
+     * @return list<self>
+     */
+    public function clearsIfObservedBefore(): array
+    {
+        return match ($this) {
+            self::CUSTOMER_CONFIRMED_DETAILS => [
+                self::ADDRESS_UNCLEAR,
+                self::INVALID_PHONE,
+                self::ACTIVE_REVIEW_UNANSWERED,
+                self::NO_RESPONSE_TO_CRITICAL,
+                self::CUSTOMER_UNAVAILABLE,
+                self::COMMS_INDICATE_DIFFICULTY,
+                self::DELIVERY_FAILED_ONCE,
+                self::DELIVERY_FAILED_REPEAT,
+            ],
             default => [],
         };
     }

@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Domain\Order\OrderQuery;
 use Rts\Domain\Order\RiskLevel;
 use Rts\Infrastructure\Http\Response;
 use Rts\Infrastructure\Http\Router;
 use Rts\Infrastructure\Http\Template;
 
 /**
- * The MVP screens.
+ * The operator screens and their buttons.
  *
- * Read-mostly by design. The operator's job in this slice is to see which
- * orders are at risk and why; acting on them - interventions, corrections,
- * approvals - is the next slice, and shipping half of an action is worse than
- * shipping none of it.
+ * Screens are GETs that change nothing. Every button is a POST that goes
+ * through StaffActions, which checks the staff member's role, refuses what
+ * does not make sense for the order's state, and writes the activity log.
+ * No button opens a gate: a text staff send still passes SMS_ALLOW_SEND, the
+ * recipient scope and opt-outs like any other.
  */
 final class Controllers
 {
@@ -78,7 +80,15 @@ final class Controllers
             }
 
             $this->signedIn = $current;
-            Template::share(['staffEmail' => $current['user']->email, 'csrfToken' => $current['session']->csrfToken]);
+            Template::share([
+                'staffEmail' => $current['user']->email,
+                'staffRole' => $current['user']->role,
+                'csrfToken' => $current['session']->csrfToken,
+                'currentPath' => (string) (parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/'),
+                'navCounts' => $this->navCounts(),
+                'flash' => $this->flashFrom($server, $current['session']->csrfToken),
+                'now' => $this->now(),
+            ]);
             try {
                 $response = $handler($params, $body, $server, $rawBody);
             } finally {
@@ -170,7 +180,31 @@ final class Controllers
         $router->get('/conversations/{conversationId}', $staff($this->conversation(...)));
         $router->get('/changes', $staff($this->changes(...)));
         $router->get('/safety', $staff($this->safety(...)));
+        $router->get('/stores', $staff($this->storesScreen(...)));
+        $router->get('/staff', $staff($this->staffScreen(...)));
+        $router->get('/account', $staff($this->accountScreen(...)));
+        $router->get('/activity', $staff($this->activityScreen(...)));
+        $router->get('/templates/{templateId}', $staff($this->templateEdit(...)));
         $router->post('/logout', $staff($this->signOut(...)));
+
+        // Buttons. Every one is a POST behind sign-in, same-origin and the
+        // session's CSRF token, and every one goes through StaffActions,
+        // which checks the role and writes the audit row.
+        $act = fn (callable $handler): callable => $staff($this->guarded($handler));
+        $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
+        $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
+        $router->post('/conversations/{conversationId}/reply', $act($this->postReply(...)));
+        $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
+        $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
+        $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
+        $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
+        $router->post('/stores', $act($this->postStore(...)));
+        $router->post('/stores/link', $act($this->postLinkSource(...)));
+        $router->post('/stores/{storeId}/delete', $act($this->postDeleteStore(...)));
+        $router->post('/staff', $act($this->postAddStaff(...)));
+        $router->post('/staff/{staffId}', $act($this->postUpdateStaff(...)));
+        $router->post('/staff/{staffId}/password', $act($this->postResetPassword(...)));
+        $router->post('/account/password', $act($this->postOwnPassword(...)));
 
         $router->get('/login', $this->signInForm(...));
         $router->post('/login', $this->signInSubmit(...));
@@ -192,23 +226,41 @@ final class Controllers
 
     private function dashboard(): array
     {
-        $atRisk = $this->app->orders->atOrAboveRisk(RiskLevel::MEDIUM, 10);
+        $atRisk = array_values(array_filter(
+            $this->app->orders->atOrAboveRisk(RiskLevel::MEDIUM, 60),
+            static fn ($o): bool => !$o->lifecycleState->isTerminal(),
+        ));
+        $since = $this->now() - 86_400_000;
+        $today = $this->app->orders->search(new OrderQuery(from: (new \DateTimeImmutable('@' . intdiv($since, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('Y-m-d')));
 
         return Response::html(Template::page('dashboard', 'Dashboard', [
             'stateCounts' => $this->app->orders->countsByState(),
             'riskCounts' => $this->app->orders->countsByRiskLevel(),
             'messageCounts' => $this->app->messages->countsByStatus(),
-            'atRisk' => $atRisk,
+            'atRisk' => array_slice($atRisk, 0, 12),
+            'atRiskTotal' => count($atRisk),
+            'customers' => $this->customerIndex(),
             'transport' => $this->app->sms->transportName(),
             'gates' => $this->app->gates->toArray(),
+            'recipientScope' => $this->app->gates->recipientScopeSummary(),
+            'recentTotal' => $today['total'],
+            'conversations' => array_slice(array_values(array_filter(
+                $this->app->conversations->recent(100),
+                static fn ($c): bool => $c->state->needsAttention(),
+            )), 0, 6),
         ]));
     }
 
-    private function orders(): array
+    /** @param array<string,mixed> $server */
+    private function orders(array $params, array $body = [], array $server = []): array
     {
+        $query = OrderQuery::fromRequest($this->queryOf($server));
+        $result = $this->app->orders->search($query);
+
         return Response::html(Template::page('orders', 'Orders', [
-            'orders' => $this->app->orders->all(200),
-            'customers' => $this->customerIndex(),
+            'query' => $query,
+            'result' => $result,
+            'stores' => $this->app->stores->all(),
         ]));
     }
 
@@ -221,7 +273,7 @@ final class Controllers
             ]), 404);
         }
 
-        return Response::html(Template::page('order', 'Order ' . $order->orderId, [
+        return Response::html(Template::page('order', 'Order ' . ($order->pancakeOrderId ?? $order->orderId), [
             'order' => $order,
             'customer' => $this->app->customers->find($order->customerId),
             'events' => $this->app->orders->events($order->orderId),
@@ -230,13 +282,17 @@ final class Controllers
             'runs' => $this->app->automations->runsForOrder($order->orderId),
             'interventions' => $this->app->interventions->forOrder($order->orderId),
             'conversation' => $this->app->conversations->findFor($order->customerId, $order->orderId),
+            'storeName' => $this->app->stores->storeNameForOrder($order->orderId),
+            'sourceKeys' => $this->app->stores->sourceKeysForOrder($order->orderId),
+            'addressFindings' => $order->addressFindings(),
+            'gates' => $this->app->gates->toArray(),
         ]));
     }
 
     private function customers(): array
     {
         return Response::html(Template::page('customers', 'Customers', [
-            'customers' => $this->app->customers->all(200),
+            'customers' => $this->app->customers->all(300),
         ]));
     }
 
@@ -251,8 +307,30 @@ final class Controllers
 
     private function templatesScreen(): array
     {
+        $previews = [];
+        foreach ($this->app->templates->all() as $t) {
+            $previews[$t->templateId] = StaffActions::previewTemplate($t);
+        }
+
         return Response::html(Template::page('templates', 'SMS templates', [
             'templates' => $this->app->templates->all(),
+            'previews' => $previews,
+        ]));
+    }
+
+    /** @param array<string,mixed> $server */
+    private function templateEdit(array $params, array $body = [], array $server = []): array
+    {
+        $template = $this->app->templates->find($params['templateId'] ?? '');
+        if ($template === null) {
+            return Response::html(Template::page('not_found', 'Template not found', ['path' => '/templates']), 404);
+        }
+        $draft = $this->queryOf($server)['draft'] ?? null;
+
+        return Response::html(Template::page('template_edit', 'Edit template', [
+            'template' => $template,
+            'draft' => is_string($draft) ? mb_substr($draft, 0, 1000) : null,
+            'preview' => StaffActions::previewTemplate($template, is_string($draft) ? $draft : null),
         ]));
     }
 
@@ -273,18 +351,49 @@ final class Controllers
      */
     private function interventions(): array
     {
-        return Response::html(Template::page('interventions', 'Intervention queue', [
-            'queue' => $this->app->interventionService->queue(100),
+        $queue = $this->app->interventionService->queue(100);
+        $orders = [];
+        foreach ($queue as $i) {
+            $orders[$i->orderId] ??= $this->app->orders->find($i->orderId);
+        }
+
+        return Response::html(Template::page('interventions', 'Cases', [
+            'queue' => $queue,
+            'orders' => $orders,
             'counts' => $this->app->interventions->countsByStatus(),
             'customers' => $this->customerIndex(),
             'now' => $this->now(),
         ]));
     }
 
-    private function conversations(): array
+    /** @param array<string,mixed> $server */
+    private function conversations(array $params, array $body = [], array $server = []): array
     {
+        $filter = (string) ($this->queryOf($server)['show'] ?? 'attention');
+        $filter = in_array($filter, ['attention', 'waiting', 'done', 'all'], true) ? $filter : 'attention';
+        $all = $this->app->conversations->recent(300);
+        $counts = ['attention' => 0, 'waiting' => 0, 'done' => 0, 'all' => count($all)];
+        $shown = [];
+        foreach ($all as $c) {
+            $bucket = $c->state->needsAttention() ? 'attention'
+                : ($c->state === \Rts\Domain\Conversation\ConversationState::PENDING_CUSTOMER ? 'waiting' : 'done');
+            $counts[$bucket]++;
+            if ($filter === 'all' || $filter === $bucket) {
+                $shown[] = $c;
+            }
+        }
+        $orders = [];
+        foreach ($shown as $c) {
+            if ($c->orderId !== null) {
+                $orders[$c->orderId] ??= $this->app->orders->find($c->orderId);
+            }
+        }
+
         return Response::html(Template::page('conversations', 'Conversations', [
-            'conversations' => $this->app->conversations->recent(100),
+            'conversations' => $shown,
+            'filter' => $filter,
+            'counts' => $counts,
+            'orders' => $orders,
             'customers' => $this->customerIndex(),
             'quarantined' => $this->app->inboundMessages->quarantined(20),
         ]));
@@ -307,11 +416,26 @@ final class Controllers
         }
 
         $order = $conversation->orderId === null ? null : $this->app->orders->find($conversation->orderId);
+        $customer = $this->app->customers->find($conversation->customerId);
+
+        // The thread as the customer saw it: their messages and ours, in time order.
+        $outbound = $order !== null
+            ? $this->app->messages->outboxForOrder($order->orderId)
+            : ($customer !== null ? $this->app->messages->outboxForCustomer($customer->customerId) : []);
+        $thread = [];
+        foreach ($this->app->conversations->messages($conversation->conversationId) as $m) {
+            $thread[] = ['at' => $m->createdAtMillis, 'in' => $m->isInbound(), 'message' => $m];
+        }
+        foreach ($outbound as $row) {
+            $thread[] = ['at' => (int) $row['created_at'], 'in' => false, 'row' => $row];
+        }
+        usort($thread, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
 
         return Response::html(Template::page('conversation', 'Conversation', [
             'conversation' => $conversation,
             'messages' => $this->app->conversations->messages($conversation->conversationId),
-            'customer' => $this->app->customers->find($conversation->customerId),
+            'thread' => $thread,
+            'customer' => $customer,
             'order' => $order,
             'assessment' => $order === null
                 ? null
@@ -319,18 +443,217 @@ final class Controllers
             'interventions' => $order === null
                 ? []
                 : $this->app->interventions->forOrder($order->orderId),
+            'storeName' => $order === null ? null : $this->app->stores->storeNameForOrder($order->orderId),
+            'gates' => $this->app->gates->toArray(),
         ]));
     }
 
     /** The approval queue: proposals waiting for a person. */
     private function changes(): array
     {
-        return Response::html(Template::page('changes', 'Change requests', [
+        return Response::html(Template::page('changes', 'Corrections', [
             'queue' => $this->app->changes->queue(100),
             'counts' => $this->app->changeRequests->countsByStatus(),
             'audit' => $this->app->changeAudit->recent(30),
             'customers' => $this->customerIndex(),
         ]));
+    }
+
+    private function storesScreen(): array
+    {
+        return Response::html(Template::page('stores', 'Stores', [
+            'stores' => $this->app->stores->all(),
+            'unassigned' => $this->app->stores->unassignedKeys(100),
+            'keyCounts' => $this->app->stores->orderCountsByKey(),
+        ]));
+    }
+
+    private function staffScreen(): array
+    {
+        if (!$this->actor()->role->canAdminister()) {
+            return Response::html(Template::page('forbidden', 'Not allowed', ['what' => 'Staff accounts are managed by an admin.']), 403);
+        }
+
+        return Response::html(Template::page('staff', 'Staff accounts', [
+            'staff' => $this->app->staff->all(),
+            'me' => $this->actor(),
+            'minLength' => StaffAuth::MIN_PASSWORD_LENGTH,
+        ]));
+    }
+
+    private function accountScreen(): array
+    {
+        return Response::html(Template::page('account', 'My account', [
+            'me' => $this->actor(),
+            'minLength' => StaffAuth::MIN_PASSWORD_LENGTH,
+        ]));
+    }
+
+    private function activityScreen(): array
+    {
+        if (!$this->actor()->role->canConfigure()) {
+            return Response::html(Template::page('forbidden', 'Not allowed', ['what' => 'The activity log is for supervisors and admins.']), 403);
+        }
+
+        return Response::html(Template::page('activity', 'Activity log', [
+            'entries' => $this->app->staffAudit->recent(300),
+        ]));
+    }
+
+    // --- buttons --------------------------------------------------------
+
+    private function postRequestConfirmation(array $params, array $body): array
+    {
+        $id = (string) ($params['orderId'] ?? '');
+        $result = $this->app->staffActions->requestConfirmation($this->actor(), $id, $this->now());
+
+        return $this->back($body, '/orders/' . rawurlencode($id), $result);
+    }
+
+    private function postRecordConfirmation(array $params, array $body): array
+    {
+        $id = (string) ($params['orderId'] ?? '');
+        $result = $this->app->staffActions->recordConfirmation($this->actor(), $id, (string) ($body['how'] ?? 'call'), $this->now());
+
+        return $this->back($body, '/orders/' . rawurlencode($id), $result);
+    }
+
+    private function postReply(array $params, array $body): array
+    {
+        $id = (string) ($params['conversationId'] ?? '');
+        $result = $this->app->staffActions->reply($this->actor(), $id, mb_substr((string) ($body['text'] ?? ''), 0, 1000), $this->now());
+
+        return $this->back($body, '/conversations/' . rawurlencode($id), $result);
+    }
+
+    private function postConversationState(array $params, array $body): array
+    {
+        $id = (string) ($params['conversationId'] ?? '');
+        $result = $this->app->staffActions->setConversationState($this->actor(), $id, ($body['resolved'] ?? '') === '1', $this->now());
+
+        return $this->back($body, '/conversations/' . rawurlencode($id), $result);
+    }
+
+    private function postOptOut(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->optOut($this->actor(), (string) ($params['customerId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm the customer asked to stop receiving texts.');
+
+        return $this->back($body, '/customers', $result);
+    }
+
+    private function postCloseIntervention(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->closeIntervention(
+            $this->actor(),
+            (string) ($params['interventionId'] ?? ''),
+            ($body['outcome'] ?? '') !== 'failed',
+            mb_substr((string) ($body['note'] ?? ''), 0, 300),
+            $this->now(),
+        );
+
+        return $this->back($body, '/interventions', $result);
+    }
+
+    private function postTemplate(array $params, array $body): array
+    {
+        $id = (string) ($params['templateId'] ?? '');
+        $text = mb_substr((string) ($body['body'] ?? ''), 0, 1000);
+        if (($body['do'] ?? '') === 'preview') {
+            return $this->redirect('/templates/' . rawurlencode($id) . '?' . http_build_query(['draft' => $text]));
+        }
+        $result = $this->app->staffActions->editTemplate($this->actor(), $id, $text, ($body['enabled'] ?? '') === '1', $this->now());
+        if (!$result->ok) {
+            return $this->redirect('/templates/' . rawurlencode($id) . '?' . http_build_query(['draft' => $text]), $result);
+        }
+
+        return $this->redirect('/templates', $result);
+    }
+
+    private function postStore(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->saveStore(
+            $this->actor(),
+            is_string($body['store_id'] ?? null) ? $body['store_id'] : null,
+            mb_substr((string) ($body['name'] ?? ''), 0, 100),
+            $this->now(),
+        );
+
+        return $this->redirect('/stores', $result);
+    }
+
+    private function postLinkSource(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->linkSource(
+            $this->actor(),
+            mb_substr((string) ($body['key'] ?? ''), 0, 120),
+            (string) ($body['store_id'] ?? ''),
+            $this->now(),
+        );
+
+        return $this->redirect('/stores', $result);
+    }
+
+    private function postDeleteStore(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->deleteStore($this->actor(), (string) ($params['storeId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/stores', $result);
+    }
+
+    private function postAddStaff(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->addStaff(
+            $this->actor(),
+            mb_substr((string) ($body['email'] ?? ''), 0, 254),
+            (string) ($body['role'] ?? ''),
+            mb_substr((string) ($body['password'] ?? ''), 0, 1024),
+            $this->now(),
+        );
+
+        return $this->redirect('/staff', $result);
+    }
+
+    private function postUpdateStaff(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->updateStaff(
+            $this->actor(),
+            (string) ($params['staffId'] ?? ''),
+            (string) ($body['role'] ?? ''),
+            ($body['active'] ?? '') === '1',
+            $this->now(),
+        );
+
+        return $this->redirect('/staff', $result);
+    }
+
+    private function postResetPassword(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->resetStaffPassword(
+            $this->actor(),
+            (string) ($params['staffId'] ?? ''),
+            mb_substr((string) ($body['password'] ?? ''), 0, 1024),
+            $this->now(),
+        );
+
+        return $this->redirect('/staff', $result);
+    }
+
+    private function postOwnPassword(array $params, array $body): array
+    {
+        $new = mb_substr((string) ($body['new'] ?? ''), 0, 1024);
+        $result = $new !== (string) ($body['repeat'] ?? '')
+            ? ActionResult::refused('The two new passwords are not the same.')
+            : $this->app->staffActions->changeOwnPassword($this->actor(), mb_substr((string) ($body['current'] ?? ''), 0, 1024), $new, $this->now());
+        if ($result->ok) {
+            // Changing the password ended every session, this one included.
+            return ['status' => 302, 'body' => '', 'headers' => ['Location' => '/login', 'Set-Cookie' => StaffAuth::clearCookieHeader()]];
+        }
+
+        return $this->redirect('/account', $result);
     }
 
     /**
@@ -476,6 +799,105 @@ final class Controllers
             'transport' => $this->app->sms->transportName(),
             'recipientScope' => $this->app->gates->recipientScopeSummary(),
         ]));
+    }
+
+    /**
+     * A button's handler, run only for a request this site's own page sent:
+     * same origin, and the session's CSRF token in the form.
+     */
+    private function guarded(callable $handler): callable
+    {
+        return function (array $params, array $body = [], array $server = [], string $rawBody = '') use ($handler): array {
+            $session = $this->signedIn['session'] ?? null;
+            $csrf = is_string($body['csrf'] ?? null) ? $body['csrf'] : '';
+            if ($session === null || !StaffAuth::isSameOrigin($server) || !hash_equals($session->csrfToken, $csrf)) {
+                return Response::html(Template::page('forbidden', 'Not allowed', [
+                    'what' => 'The request did not come from this site, or the page was open too long. Go back, reload, and try again.',
+                ]), 403);
+            }
+
+            return $handler($params, $body, $server, $rawBody);
+        };
+    }
+
+    private function actor(): \Rts\Domain\Staff\StaffUser
+    {
+        $user = $this->signedIn['user'] ?? null;
+        if ($user === null) {
+            throw new \LogicException('a staff handler ran without a signed-in user');
+        }
+
+        return $user;
+    }
+
+    /** Back to where the button was, if that is a page on this site. */
+    private function back(array $body, string $default, ActionResult $result): array
+    {
+        $to = is_string($body['back'] ?? null) ? $body['back'] : '';
+        if (preg_match('~^/[A-Za-z0-9/_\-?=&%.]*$~', $to) !== 1 || str_starts_with($to, '//')) {
+            $to = $default;
+        }
+
+        return $this->redirect($to, $result);
+    }
+
+    /**
+     * Post/redirect/get, carrying the outcome as a message.
+     *
+     * The message rides in the URL, signed with this session's CSRF token:
+     * a link someone else crafted cannot put words on a staff member's screen.
+     */
+    private function redirect(string $to, ?ActionResult $result = null): array
+    {
+        if ($result !== null && isset($this->signedIn['session'])) {
+            $ok = $result->ok ? '1' : '0';
+            $sig = hash_hmac('sha256', $ok . '|' . $result->message, $this->signedIn['session']->csrfToken);
+            $to .= (str_contains($to, '?') ? '&' : '?') . http_build_query(['fok' => $ok, 'flash' => $result->message, 'fsig' => $sig]);
+        }
+
+        return ['status' => 303, 'body' => '', 'headers' => ['Location' => $to]];
+    }
+
+    /** @return array{ok:bool,message:string}|null */
+    private function flashFrom(array $server, string $csrfToken): ?array
+    {
+        $q = $this->queryOf($server);
+        $message = is_string($q['flash'] ?? null) ? mb_substr($q['flash'], 0, 400) : '';
+        $ok = ($q['fok'] ?? '') === '1' ? '1' : '0';
+        $sig = is_string($q['fsig'] ?? null) ? $q['fsig'] : '';
+        if ($message === '' || !hash_equals(hash_hmac('sha256', $ok . '|' . $message, $csrfToken), $sig)) {
+            return null;
+        }
+
+        return ['ok' => $ok === '1', 'message' => $message];
+    }
+
+    /** @return array<string,mixed> */
+    private function queryOf(array $server): array
+    {
+        $query = [];
+        parse_str((string) ($server['QUERY_STRING'] ?? ''), $query);
+
+        return $query;
+    }
+
+    /** @return array{conversations:int,cases:int,changes:int} what is waiting for a person */
+    private function navCounts(): array
+    {
+        $conversations = 0;
+        foreach ($this->app->conversations->recent(300) as $c) {
+            if ($c->state->needsAttention()) {
+                $conversations++;
+            }
+        }
+        $cases = $this->app->interventions->countsByStatus();
+        $changes = $this->app->changeRequests->countsByStatus();
+
+        return [
+            'conversations' => $conversations,
+            'cases' => ($cases['OPEN'] ?? 0) + ($cases['IN_PROGRESS'] ?? 0),
+            'changes' => $changes['PENDING'] ?? 0,
+        ];
     }
 
     /** @return array<string,string> customer id => display name */

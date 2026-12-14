@@ -1,0 +1,508 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Application;
+
+use Rts\Domain\Conversation\ConversationState;
+use Rts\Domain\Messaging\OutboundMessage;
+use Rts\Domain\Messaging\SendOutcome;
+use Rts\Domain\Order\OrderEvent;
+use Rts\Domain\Staff\StaffRole;
+use Rts\Domain\Staff\StaffUser;
+use Rts\Domain\Store\Store;
+use Rts\Domain\Template\ExpectedReplyContext;
+use Rts\Domain\Template\SmsTemplate;
+use Rts\Domain\Template\StatusUpdateTemplates;
+use Rts\Domain\Template\TemplateCategory;
+use Rts\Domain\Template\TemplateRenderer;
+
+/**
+ * Everything a person can change from the operator screens.
+ *
+ * One class, so that every button goes through the same three checks in the
+ * same order: **may this role do it**, **is the thing in a state where it
+ * makes sense**, and **write the audit row**. Nothing here opens a gate: a
+ * text a person sends still goes through the dispatcher, so `SMS_ALLOW_SEND`,
+ * the recipient scope and opt-outs decide whether it leaves, exactly as for
+ * an automated text.
+ */
+final class StaffActions
+{
+    /** How soon the same order may be asked to confirm again. */
+    public const CONFIRMATION_REQUEST_GAP_MILLIS = 12 * 3600 * 1000;
+
+    /** At most this many confirmation requests per order, ever. */
+    public const MAX_CONFIRMATION_REQUESTS = 3;
+
+    public const MAX_REPLY_LENGTH = 300;
+
+    public function __construct(private readonly App $app)
+    {
+    }
+
+    /**
+     * Texts the customer the confirmation request (owner, 2026-12-14).
+     *
+     * A reply of OO / YES is read as a confirmation because the text declares
+     * ORDER_DETAILS_CONFIRMATION, and a confirmation brings the risk back to
+     * NONE (ReasonCode::clearsIfObservedBefore).
+     */
+    public function requestConfirmation(StaffUser $actor, string $orderId, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $order = $this->app->orders->find($orderId);
+        if ($order === null) {
+            return ActionResult::refused('No such order.');
+        }
+        if ($order->lifecycleState->isTerminal()) {
+            return ActionResult::refused('This order is closed (' . $order->lifecycleState->label() . '); there is nothing to confirm.');
+        }
+        $customer = $this->app->customers->find($order->customerId);
+        if ($customer === null) {
+            return ActionResult::refused('This order has no customer record.');
+        }
+        if ($customer->suppressed) {
+            return ActionResult::refused('This customer asked not to be texted. Call them instead.');
+        }
+
+        $previous = array_values(array_filter(
+            $this->app->messages->outboxForOrder($orderId),
+            static fn (array $m): bool => str_starts_with((string) $m['message_id'], 'msg_CONFIRM_'),
+        ));
+        if (count($previous) >= self::MAX_CONFIRMATION_REQUESTS) {
+            return ActionResult::refused(sprintf('This order has already been asked %d times. Call the customer instead.', count($previous)));
+        }
+        foreach ($previous as $m) {
+            if ($now - (int) $m['created_at'] < self::CONFIRMATION_REQUEST_GAP_MILLIS) {
+                return ActionResult::refused('A confirmation request was sent less than 12 hours ago. Give the customer time to reply.');
+            }
+        }
+
+        $messageId = sprintf('msg_CONFIRM_%s_%d', $orderId, count($previous) + 1);
+        $result = $this->app->messaging->sendTemplatedAs($order, TemplateCategory::ORDER_REVIEW, $messageId, $now);
+        if (!$result->rendered) {
+            return ActionResult::refused('The confirmation text could not be prepared: ' . $result->reason);
+        }
+
+        $this->app->orders->appendEvent(new OrderEvent(
+            'evt_' . bin2hex(random_bytes(8)),
+            $orderId,
+            'CONFIRMATION_REQUESTED',
+            'confirmation request texted by staff',
+            'STAFF',
+            $actor->email,
+            $now,
+        ));
+        $conversation = $this->app->conversations->findFor($order->customerId, $orderId);
+        if ($conversation !== null) {
+            $conversation->recordOutbound($now, ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION->value);
+            if ($conversation->state !== ConversationState::RESOLVED) {
+                $conversation->state = ConversationState::PENDING_CUSTOMER;
+            }
+            $this->app->conversations->save($conversation);
+        }
+        $this->app->staffAudit->record($actor, 'REQUEST_CONFIRMATION', 'order', $orderId, $messageId, $now);
+
+        return ActionResult::ok($this->sendSummary($result->send?->outcome, 'Confirmation request'));
+    }
+
+    /** The customer confirmed to a person - on a call, in person, by chat. */
+    public function recordConfirmation(StaffUser $actor, string $orderId, string $how, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $order = $this->app->orders->find($orderId);
+        if ($order === null) {
+            return ActionResult::refused('No such order.');
+        }
+        if ($order->lifecycleState->isTerminal()) {
+            return ActionResult::refused('This order is closed; its risk no longer matters.');
+        }
+        $how = in_array($how, ['call', 'sms', 'chat', 'other'], true) ? $how : 'other';
+        $label = ['call' => 'on a phone call', 'sms' => 'by text', 'chat' => 'by chat', 'other' => 'to staff'][$how];
+
+        $this->app->orders->appendEvent(new OrderEvent(
+            'evt_' . bin2hex(random_bytes(8)),
+            $orderId,
+            RiskAssessmentService::STAFF_CONFIRMATION_EVENT,
+            sprintf('customer confirmed the order %s (recorded by %s)', $label, $actor->email),
+            'STAFF',
+            $actor->email,
+            $now,
+        ));
+        $assessment = $this->app->risk->assess($order, $now);
+        $this->app->staffAudit->record($actor, 'RECORD_CONFIRMATION', 'order', $orderId, $label, $now);
+
+        return ActionResult::ok(sprintf('Recorded. Risk is now %s.', $assessment->level->value));
+    }
+
+    /** A free-text reply. Still gated, still no links. */
+    public function reply(StaffUser $actor, string $conversationId, string $text, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $conversation = $this->app->conversations->find($conversationId);
+        if ($conversation === null) {
+            return ActionResult::refused('No such conversation.');
+        }
+        $customer = $this->app->customers->find($conversation->customerId);
+        if ($customer === null) {
+            return ActionResult::refused('No customer record for this conversation.');
+        }
+        if ($customer->suppressed) {
+            return ActionResult::refused('This customer asked not to be texted.');
+        }
+
+        $text = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text)));
+        if ($text === '') {
+            return ActionResult::refused('Write a reply first.');
+        }
+        if (TemplateRenderer::containsLink($text, true)) {
+            return ActionResult::refused('Links are not allowed in texts. Remove the web address and send again.');
+        }
+
+        $brand = $conversation->orderId !== null
+            ? $this->app->messaging->brandFor($conversation->orderId)
+            : $this->app->messaging->brandFor('');
+        // The brand leads every text: the customer sees a mobile number, not a sender name (§7.4).
+        if (!str_starts_with(mb_strtolower($text), mb_strtolower($brand))) {
+            $text = $brand . ': ' . $text;
+        }
+        if (mb_strlen($text) > self::MAX_REPLY_LENGTH) {
+            return ActionResult::refused(sprintf('Keep replies under %d characters (this one is %d).', self::MAX_REPLY_LENGTH, mb_strlen($text)));
+        }
+
+        $messageId = 'msg_STAFF_' . bin2hex(random_bytes(8));
+        $send = $this->app->sms->dispatch(
+            new OutboundMessage($messageId, $customer->phoneE164, $text, $now, $now + 86_400_000),
+            $conversation->orderId,
+            $customer->customerId,
+            ['expectedReplyContext' => ExpectedReplyContext::NONE->value],
+        );
+
+        $conversation->recordOutbound($now);
+        if ($conversation->state !== ConversationState::RESOLVED) {
+            $conversation->state = ConversationState::PENDING_CUSTOMER;
+        }
+        $conversation->assignee = $actor->email;
+        $this->app->conversations->save($conversation);
+        $this->app->staffAudit->record($actor, 'REPLY', 'conversation', $conversationId, $messageId, $now);
+
+        return ActionResult::ok($this->sendSummary($send->outcome, 'Reply'));
+    }
+
+    public function setConversationState(StaffUser $actor, string $conversationId, bool $resolved, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $conversation = $this->app->conversations->find($conversationId);
+        if ($conversation === null) {
+            return ActionResult::refused('No such conversation.');
+        }
+        if ($resolved) {
+            $conversation->resolve($actor->email, $now);
+        } else {
+            $conversation->state = ConversationState::PENDING_STAFF;
+            $conversation->assignee = $actor->email;
+            $conversation->updatedAtMillis = $now;
+        }
+        $this->app->conversations->save($conversation);
+        $this->app->staffAudit->record($actor, $resolved ? 'RESOLVE_CONVERSATION' : 'REOPEN_CONVERSATION', 'conversation', $conversationId, '', $now);
+
+        return ActionResult::ok($resolved ? 'Marked as done.' : 'Reopened.');
+    }
+
+    /** The customer asked a person to stop texting them. Permanent for staff (§9.4). */
+    public function optOut(StaffUser $actor, string $customerId, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $customer = $this->app->customers->find($customerId);
+        if ($customer === null) {
+            return ActionResult::refused('No such customer.');
+        }
+        if ($customer->suppressed) {
+            return ActionResult::ok('This customer was already opted out.');
+        }
+        $cancelled = $this->app->suppression->suppress($customer, $now, 'customer asked staff to stop texting');
+        $this->app->staffAudit->record($actor, 'OPT_OUT', 'customer', $customerId, sprintf('%d queued text(s) cancelled', $cancelled), $now);
+
+        return ActionResult::ok(sprintf('Opted out. No more texts will go to this customer (%d waiting text(s) cancelled).', $cancelled));
+    }
+
+    public function closeIntervention(StaffUser $actor, string $interventionId, bool $resolved, string $note, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $note = mb_substr(trim($note), 0, 300);
+        if ($note === '') {
+            $note = $resolved ? 'resolved by staff' : 'could not be resolved';
+        }
+        $intervention = $this->app->interventions->find($interventionId);
+        if ($intervention === null) {
+            return ActionResult::refused('No such case.');
+        }
+        if (!$intervention->isOpen()) {
+            return ActionResult::refused('This case is already closed.');
+        }
+        $resolved
+            ? $this->app->interventionService->resolve($interventionId, $actor->email, $note, $now)
+            : $this->app->interventionService->fail($interventionId, $actor->email, $note, $now);
+        $this->app->staffAudit->record($actor, $resolved ? 'RESOLVE_CASE' : 'FAIL_CASE', 'intervention', $interventionId, $note, $now);
+
+        return ActionResult::ok($resolved ? 'Case resolved.' : 'Case closed as not resolved.');
+    }
+
+    /**
+     * Saves an edited template as a new version.
+     *
+     * Checked by rendering it with sample values first: a template that would
+     * fail to render - an unknown placeholder, a link, too long - is never
+     * saved, so a typo cannot silently stop a category of texts.
+     */
+    public function editTemplate(StaffUser $actor, string $templateId, string $body, bool $enabled, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can edit templates.');
+        }
+        $template = $this->app->templates->find($templateId);
+        if ($template === null) {
+            return ActionResult::refused('No such template.');
+        }
+        $body = trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+        if ($body === '') {
+            return ActionResult::refused('The text cannot be empty.');
+        }
+
+        $check = self::previewTemplate($template, $body);
+        if (!$check['ok']) {
+            return ActionResult::refused('Not saved: ' . $check['message']);
+        }
+        if ($body === $template->body && $enabled === $template->enabled) {
+            return ActionResult::ok('No changes.');
+        }
+
+        $next = $body === $template->body ? $template : $template->withBody($body, $actor->email, $now);
+        if ($enabled !== $template->enabled) {
+            $next = $next->withEnabled($enabled, $actor->email, $now);
+            // withBody and withEnabled each bump the version; one edit is one version.
+            $next = new SmsTemplate(
+                $next->templateId, $next->category, $next->name, $next->description, $next->language, $next->body,
+                $next->variables, $next->messageClass, $next->expectedReplyContext, $next->enabled, $next->maxLength,
+                $template->version + 1, $next->createdAtMillis, $now, $actor->email,
+            );
+        }
+        $this->app->templates->save($next);
+        $this->app->staffAudit->record($actor, 'EDIT_TEMPLATE', 'template', $templateId, sprintf('v%d, %s', $next->version, $next->enabled ? 'on' : 'off'), $now);
+
+        return ActionResult::ok(sprintf('Saved as version %d.', $next->version));
+    }
+
+    /**
+     * The text a template would produce for a sample order.
+     *
+     * @return array{ok:bool,message:string,body:string,segments:int}
+     */
+    public static function previewTemplate(SmsTemplate $template, ?string $body = null): array
+    {
+        $candidate = new SmsTemplate(
+            $template->templateId, $template->category, $template->name, $template->description, $template->language,
+            $body ?? $template->body, $template->variables, $template->messageClass, $template->expectedReplyContext,
+            true, $template->maxLength, $template->version, $template->createdAtMillis, $template->updatedAtMillis, $template->updatedBy,
+        );
+        $render = (new TemplateRenderer())->render($candidate, self::SAMPLE_VALUES);
+        if (!$render->ok) {
+            return ['ok' => false, 'message' => $render->failureReason, 'body' => '', 'segments' => 0];
+        }
+
+        return ['ok' => true, 'message' => '', 'body' => $render->body, 'segments' => $render->segments?->segments ?? 0];
+    }
+
+    /** Made-up values for previews. Not a real customer. */
+    public const SAMPLE_VALUES = [
+        'brand_name' => 'VELOTIX',
+        'customer_name' => 'Juan',
+        'order_number' => '127480',
+        'item_summary' => 'Rice cooker 1.8L and 1 more',
+        'total_payable' => 'PHP 1499.00',
+        'delivery_address' => 'San Isidro, Quezon City, Metro Manila',
+        'full_address' => 'Blk 5 Lot 12 Phase 2, San Isidro, Quezon City, Metro Manila',
+        'support_contact' => 'reply HELP',
+        'tracking_number' => '7801234567890',
+    ];
+
+    // --- stores -----------------------------------------------------------
+
+    public function saveStore(StaffUser $actor, ?string $storeId, string $name, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can manage stores.');
+        }
+        $valid = Store::validName($name);
+        if ($valid === null) {
+            return ActionResult::refused('Use 1-40 letters, numbers, spaces, & \' - or _. No dots: a store name must not look like a web address.');
+        }
+        $existing = $storeId !== null && $storeId !== '' ? $this->app->stores->find($storeId) : null;
+        foreach ($this->app->stores->all() as $other) {
+            if (mb_strtolower($other->name) === mb_strtolower($valid) && $other->storeId !== $existing?->storeId) {
+                return ActionResult::refused('A store with that name already exists.');
+            }
+        }
+        $store = new Store(
+            $existing?->storeId ?? 'sto_' . bin2hex(random_bytes(6)),
+            $valid,
+            $existing?->sourceKeys ?? [],
+            $existing?->createdAtMillis ?? $now,
+            $now,
+            $actor->email,
+        );
+        $this->app->stores->save($store);
+        $this->app->staffAudit->record($actor, $existing === null ? 'ADD_STORE' : 'RENAME_STORE', 'store', $store->storeId, $valid, $now);
+
+        return ActionResult::ok($existing === null ? 'Store added. Now link its order sources below.' : 'Store renamed.');
+    }
+
+    public function deleteStore(StaffUser $actor, string $storeId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can manage stores.');
+        }
+        $store = $this->app->stores->find($storeId);
+        if ($store === null) {
+            return ActionResult::refused('No such store.');
+        }
+        $this->app->stores->delete($storeId);
+        $this->app->staffAudit->record($actor, 'DELETE_STORE', 'store', $storeId, $store->name, $now);
+
+        return ActionResult::ok('Store removed. Its orders go back to "no store".');
+    }
+
+    public function linkSource(StaffUser $actor, string $sourceKey, string $storeId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can manage stores.');
+        }
+        if (!array_key_exists($sourceKey, $this->app->stores->orderCountsByKey())) {
+            return ActionResult::refused('That source has not been seen on any order.');
+        }
+        if ($storeId === '') {
+            $this->app->stores->unassignKey($sourceKey);
+            $this->app->staffAudit->record($actor, 'UNLINK_SOURCE', 'store', $sourceKey, '', $now);
+
+            return ActionResult::ok('Source unlinked.');
+        }
+        $store = $this->app->stores->find($storeId);
+        if ($store === null) {
+            return ActionResult::refused('No such store.');
+        }
+        $this->app->stores->assignKey($sourceKey, $storeId);
+        $this->app->staffAudit->record($actor, 'LINK_SOURCE', 'store', $storeId, $sourceKey, $now);
+
+        return ActionResult::ok(sprintf('Linked to %s. New texts for these orders start with "%s:".', $store->name, $store->name));
+    }
+
+    // --- staff accounts ---------------------------------------------------
+
+    public function addStaff(StaffUser $actor, string $email, string $roleName, string $password, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can manage staff accounts.');
+        }
+        $role = StaffRole::tryFrom($roleName);
+        if ($role === null) {
+            return ActionResult::refused('Choose a role.');
+        }
+        if ($this->app->staff->findByEmail(strtolower(trim($email))) !== null) {
+            return ActionResult::refused('That email already has an account. Use "Reset password" on it instead.');
+        }
+        try {
+            $user = $this->app->staffAuth->setPassword($email, $password, $role);
+        } catch (\InvalidArgumentException $e) {
+            return ActionResult::refused(ucfirst($e->getMessage()) . '.');
+        }
+        $this->app->staffAudit->record($actor, 'ADD_STAFF', 'staff', $user->staffId, $user->email . ' as ' . $role->value, $now);
+
+        return ActionResult::ok(sprintf('Account created for %s. Give them the password privately; they can change it under "My account".', $user->email));
+    }
+
+    public function updateStaff(StaffUser $actor, string $staffId, string $roleName, bool $active, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can manage staff accounts.');
+        }
+        $user = $this->app->staff->find($staffId);
+        $role = StaffRole::tryFrom($roleName);
+        if ($user === null || $role === null) {
+            return ActionResult::refused('No such account or role.');
+        }
+        if ($user->staffId === $actor->staffId && ($role !== StaffRole::ADMIN || !$active)) {
+            return ActionResult::refused('You cannot remove your own admin access or disable yourself. Ask another admin.');
+        }
+        $this->app->staff->save(new \Rts\Domain\Staff\StaffUser(
+            $user->staffId, $user->email, $user->passwordHash, $role, $active, $user->createdAtMillis, $user->lastLoginAtMillis,
+        ));
+        if (!$active || $role !== $user->role) {
+            // A changed role takes effect at the next sign-in; a disabled account is out now.
+            $this->app->staff->revokeSessionsFor($user->staffId, $now);
+        }
+        $this->app->staffAudit->record($actor, 'UPDATE_STAFF', 'staff', $staffId, sprintf('%s, %s', $role->value, $active ? 'active' : 'disabled'), $now);
+
+        return ActionResult::ok('Saved. Their sessions were ended so the change applies at once.');
+    }
+
+    public function resetStaffPassword(StaffUser $actor, string $staffId, string $password, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can manage staff accounts.');
+        }
+        $user = $this->app->staff->find($staffId);
+        if ($user === null) {
+            return ActionResult::refused('No such account.');
+        }
+        try {
+            $this->app->staffAuth->setPassword($user->email, $password, $user->role);
+        } catch (\InvalidArgumentException $e) {
+            return ActionResult::refused(ucfirst($e->getMessage()) . '.');
+        }
+        if (!$user->active) {
+            $this->app->staff->save(($this->app->staff->find($staffId) ?? $user)->withActive(false));
+        }
+        $this->app->staffAudit->record($actor, 'RESET_PASSWORD', 'staff', $staffId, $user->email, $now);
+
+        return ActionResult::ok('Password reset. They have been signed out everywhere.');
+    }
+
+    public function changeOwnPassword(StaffUser $actor, string $current, string $new, int $now): ActionResult
+    {
+        if (!password_verify($current, $actor->passwordHash)) {
+            return ActionResult::refused('Your current password is not right.');
+        }
+        try {
+            $this->app->staffAuth->setPassword($actor->email, $new, $actor->role);
+        } catch (\InvalidArgumentException $e) {
+            return ActionResult::refused(ucfirst($e->getMessage()) . '.');
+        }
+        $this->app->staffAudit->record($actor, 'CHANGE_OWN_PASSWORD', 'staff', $actor->staffId, '', $now);
+
+        return ActionResult::ok('Password changed. Sign in again with the new one.');
+    }
+
+    private function sendSummary(?SendOutcome $outcome, string $what): string
+    {
+        return match ($outcome) {
+            SendOutcome::ACCEPTED, SendOutcome::QUEUED_FOR_DEVICE => $what . ' sent to the phone gateway.',
+            SendOutcome::BLOCKED_BY_GATE => $what . ' saved but NOT sent: sending is closed, or this number is not allowed yet. It stays in the outbox.',
+            SendOutcome::DUPLICATE_IGNORED => $what . ' was already sent.',
+            null => $what . ' not sent.',
+            default => $what . ' could not be sent (' . $outcome->value . ').',
+        };
+    }
+}

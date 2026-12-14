@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Domain\Repository\StoreRepository;
+
 use Rts\Domain\Messaging\OutboundMessage;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Repository\CustomerRepository;
@@ -43,6 +45,7 @@ final class MessagingService
          * @var list<string>
          */
         private readonly array $languages = ['fil-PH', 'en-PH'],
+        private readonly ?StoreRepository $stores = null,
     ) {
     }
 
@@ -54,6 +57,27 @@ final class MessagingService
      * is a customer wondering whether they ordered twice.
      */
     public function sendTemplated(Order $order, TemplateCategory $category, int $nowMillis): AwarenessResult
+    {
+        return $this->sendTemplatedAs(
+            $order,
+            $category,
+            sprintf('msg_%s_%s', $category->value, $order->orderId),
+            $nowMillis,
+        );
+    }
+
+    /** The brand that leads this order's texts: its store's name, or the default. */
+    public function brandFor(string $orderId): string
+    {
+        return $this->stores?->storeNameForOrder($orderId) ?? $this->brandName;
+    }
+
+    /**
+     * As sendTemplated, under a message id the caller chose - for a text a
+     * person may send more than once, such as a confirmation request. The
+     * caller owns the rate limit.
+     */
+    public function sendTemplatedAs(Order $order, TemplateCategory $category, string $messageId, int $nowMillis): AwarenessResult
     {
         $template = null;
         foreach ($this->languages as $language) {
@@ -72,7 +96,7 @@ final class MessagingService
         }
 
         $render = $this->renderer->render($template, [
-            'brand_name' => $this->brandName,
+            'brand_name' => $this->brandFor($order->orderId),
             'customer_name' => $customer->name,
             'order_number' => $order->pancakeOrderId ?? $order->orderId,
             'item_summary' => $order->itemSummary(),
@@ -80,6 +104,7 @@ final class MessagingService
             'delivery_address' => $order->shortAddress(),
             'support_contact' => $this->supportContact,
             'tracking_number' => $order->waybillNo,
+            'full_address' => trim($order->addressLine . ', ' . $order->shortAddress(), ', '),
         ]);
 
         if (!$render->ok) {
@@ -88,7 +113,7 @@ final class MessagingService
         }
 
         $message = new OutboundMessage(
-            messageId: sprintf('msg_%s_%s', $category->value, $order->orderId),
+            messageId: $messageId,
             toE164: $customer->phoneE164,
             body: $render->body,
             createdAtMillis: $nowMillis,

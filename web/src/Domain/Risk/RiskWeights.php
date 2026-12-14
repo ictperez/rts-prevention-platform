@@ -58,6 +58,10 @@ final readonly class RiskWeights
                 ReasonCode::NO_RESPONSE_TO_CRITICAL->value => 20.0,
                 ReasonCode::RECIPIENT_CORRECTION_PENDING->value => 30.0,
                 ReasonCode::COMMS_INDICATE_DIFFICULTY->value => 30.0,
+                // Everything is there but a rider may not find the door.
+                // MEDIUM with the unconfirmed-order signal: worth a
+                // confirmation text, not an alarm.
+                ReasonCode::ADDRESS_UNCLEAR->value => 25.0,
 
                 // High
                 ReasonCode::INVALID_PHONE->value => 45.0,

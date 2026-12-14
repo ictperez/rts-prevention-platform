@@ -368,7 +368,7 @@ two intents is a compliance obligation that cannot wait for a model, and the
 other is the highest-value RTS signal in the system.
 
 The dictionaries are **configuration** (§12) — 277 rules across 16 intents,
-versioned as `dict-2026-08-23.1`, injectable and replaceable without touching
+versioned as `dict-2026-12-14.1` (was `dict-2026-08-23.1`; OO, OO PO and OPO added 2026-12-14), injectable and replaceable without touching
 the classifier. Every rule was transcribed from §5. **Nothing was added**: an
 invented keyword is an invented business rule, and it would fire on real
 customer traffic before anyone noticed.

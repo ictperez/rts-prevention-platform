@@ -25,7 +25,7 @@ namespace Rts\Domain\Inbound;
  */
 final class IntentDictionary
 {
-    public const DEFAULT_VERSION = 'dict-2026-08-23.1';
+    public const DEFAULT_VERSION = 'dict-2026-12-14.1';
 
     /** @param list<Rule> $rules */
     private function __construct(
@@ -174,6 +174,10 @@ final class IntentDictionary
             'CORRECT', 'CORRECT PO', 'TAMA', 'TAMA PO', 'TAMA NA', 'TAMA LAHAT',
             'ALL GOOD', 'CONFIRMED', 'CONFIRM', 'NOTED', 'NOTED PO',
             'THANK YOU', 'SALAMAT', 'SALAMAT PO', 'G',
+            // Added 2026-12-14: the staff confirmation request asks for "OO o
+            // YES", so the commonest Filipino yes must be read as one. Still
+            // context-dependent: OO answers only what a sent text asked.
+            'OO', 'OO PO', 'OPO',
         ] as $i => $value) {
             $rules[] = new Rule(
                 'oic_exact_' . $i,
@@ -202,7 +206,7 @@ final class IntentDictionary
             'oic_pattern_affirmative',
             Intent::ORDER_INFORMATION_CORRECT,
             MatchType::PATTERN,
-            '/^(YES|OK|OKAY|SIGE|TAMA|CORRECT)( PO)?( NA)?( YAN| YUN)?[.! ]*$/u',
+            '/^(?:(?:YES|OK|OKAY|SIGE|TAMA|CORRECT|OO|OPO)(?: PO)?(?: NA)?(?: YAN| YUN)?[.!, ]*){1,3}$/u',
             2,
             true,
         );

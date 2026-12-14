@@ -86,6 +86,14 @@ final class PdoMessageRepository implements MessageRepository
         return $stmt->fetchAll();
     }
 
+    public function outboxForCustomer(string $customerId, int $limit = 100): array
+    {
+        $stmt = $this->db->pdo->prepare('SELECT * FROM sms_outbox WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?');
+        $stmt->execute([$customerId, $limit]);
+
+        return $stmt->fetchAll();
+    }
+
     public function deliveryOutcomesForOrder(string $orderId): array
     {
         $stmt = $this->db->pdo->prepare(
