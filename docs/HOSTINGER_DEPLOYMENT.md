@@ -433,3 +433,15 @@ The owner wrote: *"yes, open sending to 0917 for the test"*. This authorises ope
 allowlisted staff phone (+63••••••9727) can be reached, and closing it again straight after.
 It does not authorise sending to customers. A customer order imported while the gate is open is
 blocked by the allowlist and held in the outbox; held messages are never released later.
+
+### Pancake end-to-end test result (2026-12-14)
+
+**Awareness SMS from a real Pancake order: passed.** The owner created an order in Pancake POS
+addressed to the staff phone; the sync imported it on the awareness path and the
+`ORDER_CONFIRMATION` text arrived on the staff phone through the SMART gateway.
+
+**Status following: not yet shown.** The owner moved the order to Confirmed, then Shipped, then
+cancelled it, all between two syncs. Polling sees only the status at the moment it reads, so
+the platform saw Canceled (6) directly; 6 has no approved mapping (D7), so it was recorded as
+unknown and the order stayed `ORDER_CREATED`, as designed. To be re-run with one status change
+per sync. Until D7 is decided, a cancelled Pancake order stays where it was on the platform.
