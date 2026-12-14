@@ -39,6 +39,7 @@ final readonly class Gates
         public bool $aiAllowActions,
         public bool $smsToAllCustomers = false,
         public array $recipientAllowlist = [],
+        public bool $pancakeAllowReads = false,
     ) {
     }
 
@@ -60,6 +61,10 @@ final readonly class Gates
             // second, separate, deliberate act - not a side effect of the first.
             smsToAllCustomers: ($env['SMS_RECIPIENT_SCOPE'] ?? null) === self::SCOPE_ALL_CUSTOMERS,
             recipientAllowlist: self::parseAllowlist((string) ($env['SMS_RECIPIENT_ALLOWLIST'] ?? '')),
+            // Reading the owner's live Pancake shop is a connection to a
+            // production service (§3.1.1), so it has its own switch, closed by
+            // default, separate from the one that would let us change orders.
+            pancakeAllowReads: self::isOn($env, 'PANCAKE_ALLOW_READS'),
         );
     }
 
@@ -111,6 +116,12 @@ final readonly class Gates
     public static function withSmsSendingOpenToAllowlistForTests(array $allowlist): self
     {
         return new self(true, true, true, false, false, false, false, self::parseAllowlist(implode(',', $allowlist)));
+    }
+
+    /** Pancake reads open, everything else closed. **Tests only.** */
+    public static function withPancakeReadsOpenForTests(): self
+    {
+        return new self(true, true, false, false, false, false, false, [], true);
     }
 
     /**
@@ -168,6 +179,7 @@ final readonly class Gates
             'DRY_RUN' => $this->dryRun,
             'SAFE_MODE' => $this->safeMode,
             'SMS_ALLOW_SEND' => $this->smsAllowSend,
+            'PANCAKE_ALLOW_READS' => $this->pancakeAllowReads,
             'PANCAKE_ALLOW_WRITES' => $this->pancakeAllowWrites,
             'JNT_ALLOW_BOOKING' => $this->jntAllowBooking,
             'AI_ALLOW_ACTIONS' => $this->aiAllowActions,
