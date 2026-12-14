@@ -425,3 +425,11 @@ when it did, and exits non-zero only when a read failed. Two runs never overlap 
 - Stop reading: clear `PANCAKE_ALLOW_READS` in `.env` and remove the cron job.
 - Revoke the key in POS → Settings → Apps → Webhook/API if it may have leaked. Rotate first,
   then tell the owner (CLAUDE.md §3.3).
+
+### Owner instruction for the Pancake end-to-end test (2026-12-14)
+
+The owner wrote: *"yes, open sending to 0917 for the test"*. This authorises opening
+`SMS_ALLOW_SEND` for the §9.6 test only, with `SMS_RECIPIENT_SCOPE` empty, so only the
+allowlisted staff phone (+63••••••9727) can be reached, and closing it again straight after.
+It does not authorise sending to customers. A customer order imported while the gate is open is
+blocked by the allowlist and held in the outbox; held messages are never released later.
