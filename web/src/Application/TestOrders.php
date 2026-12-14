@@ -46,6 +46,17 @@ final class TestOrders
         if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null) {
             $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated($nowMillis));
         }
+        // Added only when missing: an administrator's edit is never overwritten.
+        foreach (\Rts\Domain\Template\StatusUpdateTemplates::all($nowMillis) as $template) {
+            if ($this->app->templates->find($template->templateId) === null) {
+                $this->app->templates->save($template);
+            }
+        }
+        foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {
+            if ($this->app->automations->find($automation->automationId) === null) {
+                $this->app->automations->save($automation);
+            }
+        }
     }
 
     /**

@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Rts\Domain\Template;
+
+/**
+ * The status-update texts the owner asked for on 2026-12-14: one each when an
+ * order is confirmed, packed, handed to the courier and delivered, in Taglish.
+ *
+ * Each is a default stored as data on `install`, then edited as data; none is a
+ * hard-coded message (§7.1). Each answers §2's question in its own way:
+ *
+ *  - **Confirmed / being prepared** (`ORDER_PROCESSING`): sets expectations
+ *    while a change is still cheap, and keeps the reply channel in view.
+ *  - **Packed** (`ORDER_PACKED`): commitment reinforcement, and the first
+ *    reminder of the cash due at the door.
+ *  - **Shipped** (`COURIER_RECEIVED`): names the courier and the tracking
+ *    number, so the parcel is not refused at the door as unknown - the biggest
+ *    lever after the awareness message.
+ *  - **Delivered** (`DELIVERED`): closure, fewer disputes.
+ *
+ * Shared rules, as for the awareness message (§7.4): the brand leads the body,
+ * because the SIM's number carries no sender ID; cancellation is not
+ * advertised; GSM-7 characters only (no peso sign), so a text stays one or two
+ * segments rather than tripling in UCS-2. None of them asks a question, so
+ * none declares a reply context: a "yes" after one of these is not read as
+ * agreement to anything.
+ */
+final class StatusUpdateTemplates
+{
+    public const PROCESSING = 'tpl_order_processing_fil_ph';
+    public const PACKED = 'tpl_order_packed_fil_ph';
+    public const COURIER_RECEIVED = 'tpl_courier_received_fil_ph';
+    public const DELIVERED = 'tpl_delivered_fil_ph';
+
+    /** @return list<SmsTemplate> */
+    public static function all(int $nowMillis): array
+    {
+        return [
+            self::processing($nowMillis),
+            self::packed($nowMillis),
+            self::courierReceived($nowMillis),
+            self::delivered($nowMillis),
+        ];
+    }
+
+    public static function processing(int $nowMillis): SmsTemplate
+    {
+        return self::make(
+            self::PROCESSING,
+            TemplateCategory::ORDER_PROCESSING,
+            'Order confirmed (being prepared)',
+            'Sent when Pancake confirms the order or starts preparing it - once per order.',
+            '{{brand_name}}: Hi {{customer_name}}, confirmed na po ang order {{order_number}} '
+                . 'at inihahanda na namin. Mag-reply lang po dito kung may kailangang baguhin.',
+            [],
+            $nowMillis,
+        );
+    }
+
+    public static function packed(int $nowMillis): SmsTemplate
+    {
+        return self::make(
+            self::PACKED,
+            TemplateCategory::ORDER_PACKED,
+            'Order packed',
+            'Sent when Pancake marks the order packed or waiting for pickup.',
+            '{{brand_name}}: Hi {{customer_name}}, naka-pack na po ang order {{order_number}} '
+                . 'at hinihintay na lang ang courier. Pakihanda po ang {{total_payable}} pagdating.',
+            [TemplateVariable::required('total_payable', 'Cash due at the door, with currency')],
+            $nowMillis,
+        );
+    }
+
+    public static function courierReceived(int $nowMillis): SmsTemplate
+    {
+        return self::make(
+            self::COURIER_RECEIVED,
+            TemplateCategory::COURIER_RECEIVED,
+            'Shipped with J&T',
+            'Sent when Pancake marks the order shipped. Not sent without a tracking number: '
+                . 'a shipped text the customer cannot check is the "unknown parcel" it exists to prevent.',
+            '{{brand_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+                . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
+                . 'at sagutin ang tawag ng rider. Salamat po!',
+            [
+                TemplateVariable::required('tracking_number', 'The courier waybill number'),
+                TemplateVariable::required('total_payable', 'Cash due at the door, with currency'),
+            ],
+            $nowMillis,
+        );
+    }
+
+    public static function delivered(int $nowMillis): SmsTemplate
+    {
+        return self::make(
+            self::DELIVERED,
+            TemplateCategory::DELIVERED,
+            'Delivered',
+            'Sent when Pancake marks the order received or the cash collected.',
+            '{{brand_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
+                . 'Salamat po sa pagbili! May tanong? Mag-reply lang po dito.',
+            [],
+            $nowMillis,
+        );
+    }
+
+    /** @param list<TemplateVariable> $extra */
+    private static function make(
+        string $id,
+        TemplateCategory $category,
+        string $name,
+        string $description,
+        string $body,
+        array $extra,
+        int $nowMillis,
+    ): SmsTemplate {
+        return new SmsTemplate(
+            templateId: $id,
+            category: $category,
+            name: $name,
+            description: $description,
+            language: 'fil-PH',
+            body: $body,
+            variables: array_merge([
+                TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
+                TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
+                TemplateVariable::required('order_number', 'The order number the customer knows'),
+            ], $extra),
+            messageClass: MessageClass::TRANSACTIONAL,
+            expectedReplyContext: ExpectedReplyContext::NONE,
+            enabled: true,
+            maxLength: 320,
+            version: 1,
+            createdAtMillis: $nowMillis,
+            updatedAtMillis: $nowMillis,
+            updatedBy: 'system',
+        );
+    }
+}

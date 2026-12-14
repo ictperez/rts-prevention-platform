@@ -27,9 +27,15 @@ final readonly class EvaluationContext
     {
     }
 
-    public static function forOrder(Order $order, ?Customer $customer): self
+    /**
+     * @param bool|null $awarenessIssued whether this order took the awareness
+     *        path (its ORDER_CONFIRMATION was issued). Null when the caller
+     *        cannot tell: the field is then absent, and a condition on it
+     *        evaluates to false (§8.5) - a status update is not sent on a guess.
+     */
+    public static function forOrder(Order $order, ?Customer $customer, ?bool $awarenessIssued = null): self
     {
-        return new self([
+        $fields = [
             'order.order_id' => $order->orderId,
             'order.lifecycle_state' => $order->lifecycleState->value,
             'order.rts_risk_level' => $order->riskLevel->value,
@@ -44,7 +50,12 @@ final readonly class EvaluationContext
             'customer.customer_id' => $order->customerId,
             'customer.has_valid_phone' => $customer?->hasWellFormedPhone() ?? false,
             'customer.suppressed' => $customer?->suppressed ?? false,
-        ]);
+        ];
+        if ($awarenessIssued !== null) {
+            $fields['order.awareness_issued'] = $awarenessIssued;
+        }
+
+        return new self($fields);
     }
 
     /** @param array<string,mixed> $fields for tests and for future sources */

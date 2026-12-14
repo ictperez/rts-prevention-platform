@@ -13,13 +13,77 @@ use Rts\Domain\Template\TemplateCategory;
  * They are a starting point, not a hard-coded behaviour: §8.1's whole purpose is
  * that operational behaviour can be tuned without a code change.
  *
- * Only one is defined here, and only because §6.2 specifies it exactly: the
- * awareness SMS at ORDER_CREATED. Inventing further automations would be
- * inventing business rules.
+ * The awareness SMS at ORDER_CREATED, which §6.2 specifies exactly, and the
+ * status updates the owner asked for on 2026-12-14: confirmed, packed, shipped
+ * and delivered. Anything beyond these would be inventing business rules.
  */
 final class DefaultAutomations
 {
     public const AWARENESS_ON_ORDER_CREATED = 'auto_awareness_order_created';
+    public const STATUS_ON_CONFIRMED = 'auto_status_order_confirmed';
+    public const STATUS_ON_PROCESSING = 'auto_status_order_processing';
+    public const STATUS_ON_PACKED = 'auto_status_order_packed';
+    public const STATUS_ON_COURIER_HANDOVER = 'auto_status_courier_handover';
+    public const STATUS_ON_DELIVERED = 'auto_status_delivered';
+
+    /**
+     * The status-update automations.
+     *
+     * Confirmed and processing share one template: Pancake may move an order
+     * through either or both, and the message id is per category and order, so
+     * the customer gets "confirmed na po" once whichever comes first.
+     *
+     * Each is bound to `order.awareness_issued`: only an order whose awareness
+     * text was issued - one created after the Pancake sync was started - gets
+     * status updates. An order imported as history is never texted out of the
+     * blue that it shipped. And as for every message, the send gates decide
+     * whether it leaves at all.
+     *
+     * @return list<Automation>
+     */
+    public static function statusUpdates(int $nowMillis): array
+    {
+        return [
+            self::statusUpdate(self::STATUS_ON_CONFIRMED, 'Status text: order confirmed', AutomationTrigger::ORDER_CONFIRMED, TemplateCategory::ORDER_PROCESSING, $nowMillis),
+            self::statusUpdate(self::STATUS_ON_PROCESSING, 'Status text: order being prepared', AutomationTrigger::ORDER_PROCESSING, TemplateCategory::ORDER_PROCESSING, $nowMillis),
+            self::statusUpdate(self::STATUS_ON_PACKED, 'Status text: order packed', AutomationTrigger::ORDER_PACKED, TemplateCategory::ORDER_PACKED, $nowMillis),
+            self::statusUpdate(self::STATUS_ON_COURIER_HANDOVER, 'Status text: shipped', AutomationTrigger::COURIER_HANDOVER, TemplateCategory::COURIER_RECEIVED, $nowMillis),
+            self::statusUpdate(self::STATUS_ON_DELIVERED, 'Status text: delivered', AutomationTrigger::DELIVERED, TemplateCategory::DELIVERED, $nowMillis),
+        ];
+    }
+
+    private static function statusUpdate(
+        string $id,
+        string $name,
+        AutomationTrigger $trigger,
+        TemplateCategory $category,
+        int $nowMillis,
+    ): Automation {
+        return new Automation(
+            automationId: $id,
+            name: $name,
+            description: sprintf('Sends %s at %s, for orders whose awareness text was issued. %s.', $category->value, $trigger->value, $category->rtsPurpose()),
+            enabled: true,
+            trigger: $trigger,
+            conditions: [
+                new Condition('customer.suppressed', ConditionOperator::EQ, false),
+                new Condition('order.awareness_issued', ConditionOperator::EQ, true),
+            ],
+            actions: [
+                new Action(ActionType::SEND_SMS, ['template_category' => $category->value]),
+            ],
+            delay: 'PT0S',
+            priority: 20,
+            maxRetries: 3,
+            retryBackoff: 'PT1M',
+            rateLimit: [],
+            idempotencyKeyTemplate: Automation::DEFAULT_IDEMPOTENCY_TEMPLATE,
+            version: 1,
+            createdAtMillis: $nowMillis,
+            updatedAtMillis: $nowMillis,
+            updatedBy: 'system',
+        );
+    }
 
     public static function awarenessOnOrderCreated(int $nowMillis): Automation
     {

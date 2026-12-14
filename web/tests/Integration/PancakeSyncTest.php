@@ -241,4 +241,95 @@ final class PancakeSyncTest extends TestCase
         self::assertTrue($second['alreadyStarted']);
         self::assertSame(self::START, $second['cutoffMillis']);
     }
+
+    /** Moves a synthetic Pancake order to a new status and runs the sync, as cron would. */
+    private function moveTo(int $id, string $phone, string $insertedAt, int $status, int $atMillis, array $extra = []): void
+    {
+        $this->shop->put(FakePancakeClient::syntheticOrder($id, $phone, $insertedAt, [
+            'status' => $status,
+            'updated_at' => self::utc($atMillis - 1000),
+        ] + $extra));
+        $this->sync->run($atMillis);
+    }
+
+    /** @return array<string,string> category => status, for the order's outbox */
+    private function outboxByCategory(string $orderId): array
+    {
+        $byCategory = [];
+        foreach ($this->app->messages->outboxForOrder($orderId) as $row) {
+            $byCategory[preg_replace('/^msg_(.+)_' . preg_quote($orderId, '/') . '$/', '$1', $row['message_id'])] = $row['status'];
+        }
+        ksort($byCategory);
+
+        return $byCategory;
+    }
+
+    #[Test]
+    public function a_new_order_gets_one_text_per_status_move_to_the_staff_phone(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3001, '09000000901', $inserted, 0, self::NOW);
+
+        $this->moveTo(3001, '09000000901', $inserted, 1, self::NOW + 60_000);        // Confirmed
+        $this->moveTo(3001, '09000000901', $inserted, 12, self::NOW + 120_000);      // Wait for printing: same text, not again
+        $this->moveTo(3001, '09000000901', $inserted, 8, self::NOW + 180_000);       // Packaging
+        $this->moveTo(3001, '09000000901', $inserted, 9, self::NOW + 240_000);       // Waiting for pickup: still packed
+        $this->moveTo(3001, '09000000901', $inserted, 2, self::NOW + 300_000, ['partner' => ['extend_code' => 'JT900001']]);
+        $this->moveTo(3001, '09000000901', $inserted, 3, self::NOW + 360_000);       // Received
+
+        self::assertSame([
+            'COURIER_RECEIVED' => 'SENT',
+            'DELIVERED' => 'SENT',
+            'ORDER_CONFIRMATION' => 'SENT',
+            'ORDER_PACKED' => 'SENT',
+            'ORDER_PROCESSING' => 'SENT',
+        ], $this->outboxByCategory('ord_pk_3001'));
+
+        $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3001'), 'body', 'message_id');
+        self::assertStringContainsString('JT900001', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
+        self::assertStringContainsString('order 3001', $bodies['msg_ORDER_CONFIRMATION_ord_pk_3001'], 'the customer sees the Pancake number');
+        self::assertCount(5, $this->transport->sentMessages(), 'five texts for five steps, no repeats');
+    }
+
+    #[Test]
+    public function status_texts_to_a_customer_are_held_by_the_recipient_scope(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3002, '09000000101', $inserted, 0, self::NOW);
+        $this->moveTo(3002, '09000000101', $inserted, 1, self::NOW + 60_000);
+
+        self::assertSame(['ORDER_CONFIRMATION' => 'QUEUED', 'ORDER_PROCESSING' => 'QUEUED'], $this->outboxByCategory('ord_pk_3002'));
+        self::assertCount(0, $this->transport->sentMessages());
+    }
+
+    #[Test]
+    public function an_order_imported_as_history_is_never_sent_status_texts(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        // Placed before the start, so imported as history - the customer was never introduced.
+        $this->moveTo(3003, '09000000901', '2026-11-01T00:00:00', 1, self::NOW);
+        $this->moveTo(3003, '09000000901', '2026-11-01T00:00:00', 2, self::NOW + 60_000, ['partner' => ['extend_code' => 'JT900002']]);
+        $this->moveTo(3003, '09000000901', '2026-11-01T00:00:00', 3, self::NOW + 120_000);
+
+        self::assertSame(LifecycleState::DELIVERED, $this->app->orders->find('ord_pk_3003')->lifecycleState, 'the status still follows Pancake');
+        self::assertSame([], $this->outboxByCategory('ord_pk_3003'));
+    }
+
+    #[Test]
+    public function a_shipped_order_without_a_tracking_number_gets_no_shipped_text(): void
+    {
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3004, '09000000901', $inserted, 0, self::NOW);
+        $this->moveTo(3004, '09000000901', $inserted, 2, self::NOW + 60_000, ['partner' => null]);
+
+        self::assertArrayNotHasKey('COURIER_RECEIVED', $this->outboxByCategory('ord_pk_3004'));
+        self::assertSame(LifecycleState::COURIER_HANDOVER, $this->app->orders->find('ord_pk_3004')->lifecycleState);
+    }
 }

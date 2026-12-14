@@ -35,6 +35,14 @@ final class MessagingService
         private readonly string $brandName = 'VELOTIX',
         private readonly string $supportContact = 'reply HELP',
         private readonly int $validitySeconds = 86_400,
+        /**
+         * Languages in order of preference. The owner chose Taglish for
+         * customer texts (2026-12-14); a category with no Taglish template
+         * falls back to the English one rather than sending nothing.
+         *
+         * @var list<string>
+         */
+        private readonly array $languages = ['fil-PH', 'en-PH'],
     ) {
     }
 
@@ -47,7 +55,13 @@ final class MessagingService
      */
     public function sendTemplated(Order $order, TemplateCategory $category, int $nowMillis): AwarenessResult
     {
-        $template = $this->templates->activeFor($category);
+        $template = null;
+        foreach ($this->languages as $language) {
+            $template = $this->templates->activeFor($category, $language);
+            if ($template !== null) {
+                break;
+            }
+        }
         if ($template === null) {
             return AwarenessResult::notSent(sprintf('no enabled %s template', $category->value));
         }
@@ -60,11 +74,12 @@ final class MessagingService
         $render = $this->renderer->render($template, [
             'brand_name' => $this->brandName,
             'customer_name' => $customer->name,
-            'order_number' => $order->orderId,
+            'order_number' => $order->pancakeOrderId ?? $order->orderId,
             'item_summary' => $order->itemSummary(),
             'total_payable' => $order->totalPayable(),
             'delivery_address' => $order->shortAddress(),
             'support_contact' => $this->supportContact,
+            'tracking_number' => $order->waybillNo,
         ]);
 
         if (!$render->ok) {

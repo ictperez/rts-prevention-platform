@@ -14,6 +14,8 @@ use Rts\Domain\Automation\RunOutcome;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Repository\AutomationRepository;
 use Rts\Domain\Repository\CustomerRepository;
+use Rts\Domain\Repository\MessageRepository;
+use Rts\Domain\Template\TemplateCategory;
 
 /**
  * Runs the automations bound to a trigger (CLAUDE.md §8.6).
@@ -43,6 +45,7 @@ final class AutomationEngine
         private readonly CustomerRepository $customers,
         private readonly ActionExecutor $executor,
         private readonly ConditionEvaluator $evaluator = new ConditionEvaluator(),
+        private readonly ?MessageRepository $messages = null,
     ) {
     }
 
@@ -58,7 +61,11 @@ final class AutomationEngine
         string $sourceEventId = '',
         string $correlationId = '',
     ): array {
-        $context = EvaluationContext::forOrder($order, $this->customers->find($order->customerId));
+        $context = EvaluationContext::forOrder(
+            $order,
+            $this->customers->find($order->customerId),
+            $this->awarenessIssued($order),
+        );
         $correlationId = $correlationId !== '' ? $correlationId : 'corr_' . bin2hex(random_bytes(6));
 
         $runs = [];
@@ -226,5 +233,26 @@ final class AutomationEngine
         }
 
         return $run;
+    }
+
+    /**
+     * Whether the order's awareness message was issued (whatever happened to
+     * it at the gate). Status updates are bound to this, so an order imported
+     * as history - one the customer was never introduced to - is not suddenly
+     * texted "shipped" or "delivered".
+     */
+    private function awarenessIssued(Order $order): ?bool
+    {
+        if ($this->messages === null) {
+            return null;
+        }
+        $id = sprintf('msg_%s_%s', TemplateCategory::ORDER_CONFIRMATION->value, $order->orderId);
+        foreach ($this->messages->outboxForOrder($order->orderId) as $row) {
+            if (($row['message_id'] ?? null) === $id) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -149,6 +149,8 @@ final class App
                 $this->orders,
                 $this->reviewTokenService,
             ),
+            new \Rts\Domain\Automation\ConditionEvaluator(),
+            $this->messages,
         );
         $this->orderService = new OrderService(
             $this->orders,
@@ -323,7 +325,13 @@ final class App
      */
     public function dryRunEngine(): AutomationEngine
     {
-        return new AutomationEngine($this->automations, $this->customers, new DryRunActionExecutor());
+        return new AutomationEngine(
+            $this->automations,
+            $this->customers,
+            new DryRunActionExecutor(),
+            new \Rts\Domain\Automation\ConditionEvaluator(),
+            $this->messages,
+        );
     }
 
     public function router(): Router

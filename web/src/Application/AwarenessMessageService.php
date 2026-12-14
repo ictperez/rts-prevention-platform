@@ -65,7 +65,7 @@ final class AwarenessMessageService
         $render = $this->renderer->render($template, [
             'brand_name' => $this->brandName,
             'customer_name' => $customer->name,
-            'order_number' => $order->orderId,
+            'order_number' => $order->pancakeOrderId ?? $order->orderId,
             'item_summary' => $order->itemSummary(),
             'total_payable' => $order->totalPayable(),
             'delivery_address' => $order->shortAddress(),
