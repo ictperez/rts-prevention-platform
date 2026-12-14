@@ -10,13 +10,29 @@ declare(strict_types=1);
  * a directory rather than a rule.
  */
 
-// Under PHP's built-in development server, files under assets/ (the staff
-// screens' font and logo) are served as they are, as .htaccess does on the
-// host. Nothing else in public/ is a static file.
-if (PHP_SAPI === 'cli-server') {
-    $file = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    if (str_starts_with($file, '/assets/') && !str_contains($file, '..') && is_file(__DIR__ . $file)) {
-        return false;
+// The staff screens' font and logo (assets/) are served from here as well as
+// by the web server. On Hostinger the subdomain's folder holds only a small
+// index.php that loads this one, so a request for /assets/... is not a real
+// file there and arrives here instead. Only plain names of files that exist in
+// assets/, with a known type, are served.
+$assetPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (str_starts_with($assetPath, '/assets/')) {
+    $assetTypes = ['png' => 'image/png', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8'];
+    $assetName = substr($assetPath, strlen('/assets/'));
+    $assetFile = __DIR__ . '/assets/' . $assetName;
+    $assetType = $assetTypes[pathinfo($assetName, PATHINFO_EXTENSION)] ?? null;
+    if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $assetName) === 1 && $assetType !== null && is_file($assetFile)) {
+        if (PHP_SAPI === 'cli-server') {
+            return false;
+        }
+        header('Content-Type: ' . $assetType);
+        header('Content-Length: ' . (string) filesize($assetFile));
+        header('Cache-Control: public, max-age=604800');
+        header('X-Content-Type-Options: nosniff');
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            readfile($assetFile);
+        }
+        exit;
     }
 }
 

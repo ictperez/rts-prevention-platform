@@ -699,6 +699,11 @@ What changed:
   - Orders not yet delivered, returned or cancelled are counted in the preview: once cleared,
     nobody here watches them for return risk.
 - The "Order care" line under the logo and the small captions above page headings are gone.
+- **The logo and font now load on this server.** With the shim (§3.3) the subdomain folder holds
+  only `index.php` and `.htaccess`, so `/assets/...` was not a real file there and answered
+  "not found": the logo was missing and the Outfit font fell back to the system font. The
+  application now serves its own `assets/` files (plain file names, known types only); nothing
+  needs copying into `public_html`.
 - The phone top bar is dark, as on the desktop (it already was since `674d26a`; a white bar means
   an older release is still installed).
 
