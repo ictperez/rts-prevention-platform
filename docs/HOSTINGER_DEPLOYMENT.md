@@ -426,6 +426,43 @@ when it did, and exits non-zero only when a read failed. Two runs never overlap 
 - Revoke the key in POS → Settings → Apps → Webhook/API if it may have leaked. Rotate first,
   then tell the owner (CLAUDE.md §3.3).
 
+### 9.8 Status texts to the customer (added 2026-12-14)
+
+The owner asked that the customer hear about each move of the order, in Taglish. Each text, and
+why it helps prevent RTS (CLAUDE.md §2):
+
+| Pancake status | Platform state | Text (Taglish) | Why it prevents RTS |
+| --- | --- | --- | --- |
+| Confirmed (1), or Restocking / Printing / Purchased | `ORDER_CONFIRMED` / `ORDER_PROCESSING` | "confirmed na po … inihahanda na namin. Mag-reply lang po dito kung may kailangang baguhin." | Last easy point to fix the address or phone before packing. Sent once, even if both states pass |
+| Packaging / Waiting for pick up (8, 9) | `ORDER_PACKED` | "naka-pack na po … Pakihanda po ang PHP … pagdating." | The customer has the cash ready: fewer "no money now" refusals |
+| Shipped (2) | `COURIER_HANDOVER` | "naipadala na po … via J&T, tracking no. … sagutin ang tawag ng rider." | Prevents "unknown parcel" refusals and unanswered rider calls |
+| Received / Collected money (3, 16) | `DELIVERED` | "na-deliver na po … May tanong? Mag-reply lang po dito." | Closes the loop; a customer who did not get it can say so |
+
+Rules built in:
+
+- **Only after the awareness text.** An order gets status texts only if its awareness text was
+  created on the platform. History from before `pancake:start` gets none.
+- **Shipped needs the J&T tracking number** (Pancake `partner.extend_code`). If the order is
+  marked Shipped in POS without a J&T booking, no Shipped text is sent (fails closed, recorded
+  on the automation run).
+- **Same gates.** With `SMS_ALLOW_SEND` closed, or to any number off the allowlist, the text is
+  held `QUEUED` and never sent later.
+- **Polling sees one status per sync.** If the order moves Confirmed → Shipped between two syncs,
+  only the Shipped text goes. For the test, change one status per sync.
+- Cancelled (6) is still unmapped (D7): no text, order left where it was.
+
+**Update steps** (with the new `rts-web-<commit>.zip`): back up the database
+(`cp ~/rts-data/rts.sqlite ~/rts-data/rts-before-status-texts.sqlite`), upload and
+`cd ~ && unzip -o rts-web-<commit>.zip`, then `cd ~/rts-app && php bin/console install && php
+bin/console doctor`. `install` adds the four Taglish templates and five status automations if
+they are missing; it changes nothing else.
+
+**Re-run of the §9.6 test (staff phone only, owner's instruction of 2026-12-14):** open
+`SMS_ALLOW_SEND`; create the order to the staff phone; `pancake:sync -v` (awareness text);
+set Confirmed, sync (confirmed text); set Packaging, sync (packed text); ship through J&T so the
+tracking number exists, sync (shipped text); close `SMS_ALLOW_SEND`. Delivered arrives days later;
+with the gate closed by then, that text is held, not sent.
+
 ### Owner instruction for the Pancake end-to-end test (2026-12-14)
 
 The owner wrote: *"yes, open sending to 0917 for the test"*. This authorises opening

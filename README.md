@@ -196,6 +196,8 @@ syncing (2026-12-14).** What remains is the owner's, in
    POS screen before anything is imported.
 3. `pancake:start`, then a cron job for `pancake:sync`.
 4. End-to-end test: a Pancake order addressed to the staff phone.
+   Since 2026-12-14 the customer is also texted (Taglish) on Confirmed,
+   Packed, Shipped and Delivered (§9.8); re-run the test one status per sync.
 5. **Send the SMART enquiry** ([`docs/SMART_VERIFICATION_CHECKLIST.md`](docs/SMART_VERIFICATION_CHECKLIST.md)).
    Customers are reached only after its answer and the owner's decision to
    widen `SMS_RECIPIENT_SCOPE`.
