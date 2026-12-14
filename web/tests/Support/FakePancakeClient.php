@@ -60,6 +60,16 @@ final class FakePancakeClient implements PancakeClient
         return [['id' => '1001', 'name' => 'Synthetic Shop']];
     }
 
+    /** @var list<array{id:string,name:string,alias_name:string,parent_id:string,link:string}> */
+    public array $sources = [];
+
+    public function orderSources(): array
+    {
+        $this->calls++;
+
+        return $this->sources;
+    }
+
     /**
      * A synthetic order in the documented single-order shape.
      *

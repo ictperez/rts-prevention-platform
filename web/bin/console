@@ -260,6 +260,7 @@ switch ($command) {
 
     case 'pancake:shops':
     case 'pancake:probe':
+    case 'pancake:sources':
     case 'pancake:start':
     case 'pancake:sync':
         exit(pancakeCommand($app, $command, array_slice($argv, 2), dirname(__DIR__), $now));
@@ -304,6 +305,7 @@ switch ($command) {
 
         Pancake POS (read-only; every command needs PANCAKE_ALLOW_READS=true):
           pancake:shops   list the shops the API key can read, to find PANCAKE_SHOP_ID
+          pancake:sources [order id ...]  read-only: where orders come from (store/landing)
           pancake:probe [days]
                           read a few recent orders and show status, amounts and currency
                           (phone masked, no names or addresses) to check against the POS
@@ -914,6 +916,9 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
             case 'pancake:probe':
                 return pancakeProbe($client, max(1, min(60, (int) ($args[0] ?? 7))), $now);
 
+            case 'pancake:sources':
+                return pancakeSources($client, $args, $now);
+
             case 'pancake:start':
                 $result = $sync->start($now);
                 printf(
@@ -962,6 +967,88 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
  * It also answers an undocumented question: whether the date window is read
  * as seconds or milliseconds.
  */
+function pancakeSources(\Rts\Infrastructure\Pancake\PancakeClient $client, array $orderIds, int $now): int
+{
+    // Which store an order belongs to is not documented on the order itself
+    // (CLAUDE.md §14.3): this shows what the owner's shop actually returns,
+    // read-only, so the mapping is decided on evidence. Customer names,
+    // phones and addresses are never printed.
+    $show = static function (mixed $v): string {
+        if (is_bool($v)) {
+            return $v ? 'true' : 'false';
+        }
+        if ($v === null) {
+            return 'null';
+        }
+        if (is_int($v) || is_float($v) || is_string($v)) {
+            $s = (string) $v;
+            // A URL: host and path only. The query string can carry tracking ids.
+            if (preg_match('~^https?://~i', $s) === 1) {
+                $s = (string) preg_replace('~[?#].*$~', '', $s);
+            }
+
+            return mb_substr($s, 0, 80);
+        }
+
+        return is_array($v) ? json_encode(array_slice($v, 0, 6), JSON_UNESCAPED_SLASHES) ?: '[...]' : '?';
+    };
+
+    echo "ORDER SOURCES (GET order_source)\n";
+    try {
+        $sources = $client->orderSources();
+        foreach ($sources as $s) {
+            printf("  id %-22s parent %-10s name %-30s alias %-20s link %s\n", $s['id'], $s['parent_id'] !== '' ? $s['parent_id'] : '-', $s['name'], $s['alias_name'] !== '' ? $s['alias_name'] : '-', $show($s['link']));
+        }
+        if ($sources === []) {
+            echo "  (none returned)\n";
+        }
+    } catch (\Rts\Infrastructure\Pancake\PancakeApiException $e) {
+        echo '  could not read: ' . $e->getMessage() . "\n";
+    }
+
+    if ($orderIds === []) {
+        $end = intdiv($now, 1000);
+        $recent = $client->ordersUpdatedBetween($end - 3 * 86400, $end, 1, 5)['orders'];
+        $orderIds = array_map(static fn (array $o): string => (string) ($o['id'] ?? ''), $recent);
+    }
+
+    // Fields that could say where an order came from. The documented ones
+    // first, then any other top-level key whose name suggests a source.
+    $fields = ['order_sources', 'order_sources_name', 'account', 'account_name', 'page_id', 'link', 'ads_source',
+        'post_id', 'ad_id', 'p_utm_source', 'p_utm_medium', 'p_utm_campaign', 'p_utm_content', 'is_from_ecommerce', 'marketplace_id'];
+    $pii = '~name|phone|address|email|note|customer|bill|shipping|marketer|creator|assign~i';
+    foreach (array_slice(array_filter($orderIds, static fn (string $id): bool => $id !== ''), 0, 10) as $id) {
+        try {
+            $raw = $client->order($id);
+        } catch (\Throwable $e) {
+            echo "\norder {$id}: could not read (" . $e->getMessage() . ")\n";
+            continue;
+        }
+        echo "\norder {$id}\n";
+        foreach ($fields as $f) {
+            if (array_key_exists($f, $raw)) {
+                printf("  %-20s %s\n", $f, $show($raw[$f]));
+            }
+        }
+        foreach ($raw as $key => $value) {
+            $key = (string) $key;
+            if (in_array($key, $fields, true) || preg_match('~source|landing|webcake|site|page|channel|utm|referr|shop|account~i', $key) !== 1) {
+                continue;
+            }
+            if (preg_match($pii, $key) === 1 && !in_array($key, ['account_name'], true)) {
+                continue;
+            }
+            printf("  %-20s %s\n", $key, $show($value));
+        }
+        if (is_array($raw['customer'] ?? null) && array_key_exists('page_id', $raw['customer'])) {
+            printf("  %-20s %s\n", 'customer.page_id', $show($raw['customer']['page_id']));
+        }
+    }
+    echo "\nTell Claude which store each of these orders belongs to.\n";
+
+    return 0;
+}
+
 function pancakeProbe(\Rts\Infrastructure\Pancake\PancakeClient $client, int $days, int $now): int
 {
     $end = intdiv($now, 1000);

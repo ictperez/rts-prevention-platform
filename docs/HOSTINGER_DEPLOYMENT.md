@@ -496,6 +496,22 @@ Opt-out now also stops texts waiting in the phone gateway's queue, not only in t
 same mechanism as cancellation; before this, a text already queued for the phone could still be
 sent after an opt-out).
 
+### 9.10 Store name in texts (in progress, 2026-12-14)
+
+The owner: *"VELOTIX should be replaced with the store name. we have different stores. you can
+get the store name in the pancake order using the webcake landing id/name."* Until this is
+built, every text starts with `VELOTIX`. Which field of a Pancake order carries the store is
+not documented, so it is observed first, read-only:
+
+```
+cd ~/rts-app && php bin/console pancake:sources
+```
+
+It lists the shop's order sources (names and landing links) and the source fields of up to
+five recent orders; give order numbers to check specific ones
+(`php bin/console pancake:sources 127470 127480`). It prints no customer names, phones or
+addresses, and changes nothing in Pancake.
+
 ### Owner instruction for the Pancake end-to-end test (2026-12-14)
 
 The owner wrote: *"yes, open sending to 0917 for the test"*. This authorises opening

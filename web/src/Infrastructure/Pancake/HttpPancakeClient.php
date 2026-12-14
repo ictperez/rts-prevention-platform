@@ -89,6 +89,38 @@ final class HttpPancakeClient implements PancakeClient
         return $shops;
     }
 
+    public function orderSources(): array
+    {
+        $body = $this->get('/shops/' . $this->shopId . '/order_source', []);
+        if (($body['success'] ?? null) === false) {
+            throw new PancakeApiException('order source list refused', 200, self::code($body));
+        }
+        $list = array_is_list($body) ? $body : ($body['data'] ?? null);
+        if (!is_array($list)) {
+            throw new PancakeApiException(
+                'order source list had an unexpected shape; top-level keys: ' . implode(', ', array_slice(array_keys($body), 0, 12)),
+                200,
+            );
+        }
+
+        $text = static fn (mixed $v, int $max): string => is_int($v) || is_string($v) ? mb_substr((string) $v, 0, $max) : '';
+        $sources = [];
+        foreach ($list as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $sources[] = [
+                'id' => $text($row['id'] ?? null, 40),
+                'name' => $text($row['name'] ?? null, 80),
+                'alias_name' => $text($row['alias_name'] ?? null, 80),
+                'parent_id' => $text($row['parent_id'] ?? null, 40),
+                'link' => $text($row['link'] ?? null, 200),
+            ];
+        }
+
+        return $sources;
+    }
+
     /**
      * @param array<string,string> $query
      * @return array<string,mixed>

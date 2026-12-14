@@ -36,4 +36,17 @@ interface PancakeClient
      * @throws PancakeApiException
      */
     public function shops(): array;
+
+    /**
+     * `GET /shops/{SHOP_ID}/order_source` - the shop's order sources.
+     *
+     * Documented (schemas page, OrderSource, read 2026-12-14): `id`, `name`
+     * ("page name for page entries"), `alias_name`, `parent_id`, `shop_id`,
+     * `link` ("Webcake landing link"). The response wrapper is shown only by
+     * example, so both a bare list and `{data: [...]}` are accepted.
+     *
+     * @return list<array{id:string,name:string,alias_name:string,parent_id:string,link:string}>
+     * @throws PancakeApiException
+     */
+    public function orderSources(): array;
 }

@@ -130,4 +130,32 @@ final class HttpPancakeClientTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $client->order('1/../../shops');
     }
+
+    #[Test]
+    public function order_sources_are_read_bare_or_wrapped_and_trimmed_to_the_documented_fields(): void
+    {
+        $row = ['id' => 314, 'name' => 'Landing ABC', 'alias_name' => null, 'parent_id' => -1, 'shop_id' => 1,
+            'link' => 'https://landing.example.com/source-abc', 'secret_extra' => 'not kept'];
+        foreach ([[$row], ['success' => true, 'data' => [$row]]] as $body) {
+            $client = new HttpPancakeClient(self::getter([['status' => 200, 'body' => json_encode($body)]]), self::KEY, '1');
+
+            self::assertSame([[
+                'id' => '314', 'name' => 'Landing ABC', 'alias_name' => '', 'parent_id' => '-1',
+                'link' => 'https://landing.example.com/source-abc',
+            ]], $client->orderSources());
+        }
+    }
+
+    #[Test]
+    public function an_unexpected_order_source_shape_names_its_keys_not_its_values(): void
+    {
+        $client = new HttpPancakeClient(self::getter([['status' => 200, 'body' => json_encode(['sources' => 'x', 'total' => 3])]]), self::KEY, '1');
+
+        try {
+            $client->orderSources();
+            self::fail('expected a shape error');
+        } catch (\Rts\Infrastructure\Pancake\PancakeApiException $e) {
+            self::assertStringContainsString('sources, total', $e->getMessage());
+        }
+    }
 }
