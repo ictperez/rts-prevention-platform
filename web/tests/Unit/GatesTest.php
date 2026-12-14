@@ -23,6 +23,7 @@ final class GatesTest extends TestCase
 
         self::assertFalse($gates->smsAllowSend);
         self::assertFalse($gates->pancakeAllowWrites);
+        self::assertFalse($gates->pancakeAllowReads, 'not even reading Pancake by default');
         self::assertFalse($gates->jntAllowBooking);
         self::assertFalse($gates->aiAllowActions);
         self::assertTrue($gates->dryRun);
@@ -41,6 +42,15 @@ final class GatesTest extends TestCase
         }
 
         self::assertTrue(Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true'])->smsAllowSend);
+
+        foreach (['1', 'yes', 'TRUE', ''] as $value) {
+            self::assertFalse(Gates::fromEnvironment(['PANCAKE_ALLOW_READS' => $value])->pancakeAllowReads);
+        }
+        self::assertTrue(Gates::fromEnvironment(['PANCAKE_ALLOW_READS' => 'true'])->pancakeAllowReads);
+        self::assertFalse(
+            Gates::fromEnvironment(['PANCAKE_ALLOW_READS' => 'true'])->pancakeAllowWrites,
+            'opening reads never opens writes',
+        );
     }
 
     #[Test]

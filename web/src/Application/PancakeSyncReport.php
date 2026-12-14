@@ -18,6 +18,8 @@ final class PancakeSyncReport
     /** @var array<string,list<string>> Pancake order id => reasons */
     public array $refused = [];
     public ?string $stoppedBecause = null;
+    /** True when the run stopped because it is switched off or not started, not because something failed. */
+    public bool $idle = false;
     public ?int $cursorAdvancedTo = null;
 
     /** @param list<string> $reasons */

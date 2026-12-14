@@ -83,6 +83,7 @@ final class PancakeSync
 
         if (!$this->app->gates->pancakeAllowReads) {
             $report->stoppedBecause = 'PANCAKE_ALLOW_READS is closed - nothing was read';
+            $report->idle = true;
 
             return $report;
         }
@@ -90,6 +91,7 @@ final class PancakeSync
         $cursor = $this->state->get(PancakeStateStore::CURSOR);
         if ($cutoff === null || $cursor === null) {
             $report->stoppedBecause = 'the sync has not been started - run pancake:start first';
+            $report->idle = true;
 
             return $report;
         }

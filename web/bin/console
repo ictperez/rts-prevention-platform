@@ -258,6 +258,12 @@ switch ($command) {
         printf("%-22s %s\n", 'transport', $app->sms->transportName());
         break;
 
+    case 'pancake:shops':
+    case 'pancake:probe':
+    case 'pancake:start':
+    case 'pancake:sync':
+        exit(pancakeCommand($app, $command, array_slice($argv, 2), dirname(__DIR__), $now));
+
     default:
         echo <<<TXT
         usage: php bin/console <command>
@@ -295,6 +301,15 @@ switch ($command) {
           assess        re-derive signals for every order and rescore it
           drain         pull delivery events and inbound messages from the transport
           gates         show the safety flags and the active transport
+
+        Pancake POS (read-only; every command needs PANCAKE_ALLOW_READS=true):
+          pancake:shops   list the shops the API key can read, to find PANCAKE_SHOP_ID
+          pancake:probe [days]
+                          read a few recent orders and show status, amounts and currency
+                          (phone masked, no names or addresses) to check against the POS
+          pancake:start   mark now as the start: only orders created after this get the
+                          awareness SMS; older ones are imported as history
+          pancake:sync    read orders changed since the last run (run from cron)
 
         TXT;
 }
@@ -610,6 +625,31 @@ function doctor(App $app, string $appRoot): void
         $line($app->gates->$prop ? 'FAIL' : 'PASS', "$name closed (nothing in this slice needs it open)");
     }
 
+    // Pancake POS, read-only (slice 10). Optional until the owner connects it.
+    $env = \Rts\Application\Environment::load($appRoot);
+    if ($app->gates->pancakeAllowReads) {
+        $line(extension_loaded('curl') ? 'PASS' : 'FAIL', 'extension curl (needed to read from Pancake)');
+        $line(trim((string) ($env['PANCAKE_API_KEY'] ?? '')) !== '' ? 'PASS' : 'FAIL', 'PANCAKE_API_KEY set (value not shown)');
+        $line(
+            preg_match('/^\d{1,20}$/', trim((string) ($env['PANCAKE_SHOP_ID'] ?? ''))) === 1 ? 'PASS' : 'FAIL',
+            'PANCAKE_SHOP_ID set to a numeric shop id - pancake:shops lists them',
+        );
+        $state = new \Rts\Infrastructure\Persistence\PancakeStateStore($app->db);
+        $cursor = $state->get(\Rts\Infrastructure\Persistence\PancakeStateStore::CURSOR);
+        $line(
+            $cursor !== null ? 'PASS' : 'WARN',
+            $cursor !== null
+                ? 'Pancake sync started; last complete pass up to ' . gmdate('Y-m-d H:i', (int) $cursor) . ' UTC'
+                : 'Pancake sync not started yet - pancake:start, after pancake:probe',
+        );
+        if ($cursor !== null && time() - (int) $cursor > 900) {
+            $line('WARN', 'no complete Pancake pass in the last 15 minutes - is the cron job running?');
+        }
+    } else {
+        $line('INFO', 'PANCAKE_ALLOW_READS closed: Pancake is not being read');
+    }
+    unset($env);
+
     exit($fail === 0 ? 0 : 1);
 }
 
@@ -813,4 +853,157 @@ function seed(App $app, int $now): void
         // Nothing is hand-fed: the order scores itself from what is stored.
         $app->risk->assess($order, $now);
     }
+}
+
+/**
+ * The Pancake POS commands. Read-only: the client can only issue GETs, and
+ * every one of these refuses to run while PANCAKE_ALLOW_READS is closed.
+ *
+ * @param list<string> $args
+ */
+function pancakeCommand(App $app, string $command, array $args, string $appRoot, int $now): int
+{
+    if (!$app->gates->pancakeAllowReads) {
+        fwrite(STDERR, "PANCAKE_ALLOW_READS is closed: set it to true in .env to read from Pancake.\n");
+
+        return $command === 'pancake:sync' ? 0 : 1;   // a closed gate is not a cron failure
+    }
+
+    $env = \Rts\Application\Environment::load($appRoot);
+    $key = trim((string) ($env['PANCAKE_API_KEY'] ?? ''));
+    $shopId = trim((string) ($env['PANCAKE_SHOP_ID'] ?? ''));
+    if ($key === '') {
+        fwrite(STDERR, "PANCAKE_API_KEY is not set in .env.\n");
+
+        return 1;
+    }
+    if ($shopId === '' && $command !== 'pancake:shops') {
+        fwrite(STDERR, "PANCAKE_SHOP_ID is not set in .env - run pancake:shops to find it.\n");
+
+        return 1;
+    }
+
+    try {
+        $client = new \Rts\Infrastructure\Pancake\HttpPancakeClient(
+            new \Rts\Infrastructure\Pancake\CurlHttpGetter(),
+            $key,
+            $shopId === '' ? '0' : $shopId,
+        );
+    } catch (\InvalidArgumentException $e) {
+        fwrite(STDERR, $e->getMessage() . "\n");
+
+        return 1;
+    }
+    unset($key, $env);
+    $sync = new \Rts\Application\PancakeSync($app, $client, new \Rts\Infrastructure\Persistence\PancakeStateStore($app->db));
+
+    try {
+        switch ($command) {
+            case 'pancake:shops':
+                $shops = $client->shops();
+                if ($shops === []) {
+                    echo "the key can read no shops\n";
+                }
+                foreach ($shops as $shop) {
+                    printf("%-20s %s\n", $shop['id'], $shop['name']);
+                }
+                echo "\nput the shop's id in .env as PANCAKE_SHOP_ID\n";
+
+                return 0;
+
+            case 'pancake:probe':
+                return pancakeProbe($client, max(1, min(60, (int) ($args[0] ?? 7))), $now);
+
+            case 'pancake:start':
+                $result = $sync->start($now);
+                printf(
+                    "%s %s UTC\n",
+                    $result['alreadyStarted'] ? 'already started at' : 'started at',
+                    gmdate('Y-m-d H:i:s', intdiv($result['cutoffMillis'], 1000)),
+                );
+                echo "orders created after this get the awareness SMS (subject to the send gates);\n";
+                echo "orders created before it are imported as history and are never messaged.\n";
+
+                return 0;
+
+            case 'pancake:sync':
+                // Cron can start a run while the last is still going; one at a time.
+                $dbFile = (string) $app->db->pdo->query('PRAGMA database_list')->fetch()['file'];
+                $lock = fopen(($dbFile !== '' ? dirname($dbFile) : sys_get_temp_dir()) . '/pancake-sync.lock', 'c');
+                if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+                    echo "another pancake:sync is running; skipped\n";
+
+                    return 0;
+                }
+                $report = $sync->run($now);
+                flock($lock, LOCK_UN);
+                // Quiet when nothing happened, so cron mail stays useful.
+                $busy = $report->listed > 0 || $report->stoppedBecause !== null || $report->refused !== [];
+                if ($busy || in_array('-v', $args, true)) {
+                    printf("[%s UTC] %s\n", gmdate('Y-m-d H:i:s'), implode("\n", $report->lines()));
+                }
+
+                return $report->completed() || $report->idle ? 0 : 1;
+        }
+    } catch (\Rts\Infrastructure\Pancake\PancakeApiException $e) {
+        fwrite(STDERR, 'Pancake: ' . $e->getMessage() . "\n");
+
+        return 1;
+    }
+
+    return 1;
+}
+
+/**
+ * Reads a few recently changed orders and prints what the owner needs to check
+ * against the POS screen before the first import: status, the money fields and
+ * the currency unit. No name, address or full phone number is printed.
+ *
+ * It also answers an undocumented question: whether the date window is read
+ * as seconds or milliseconds.
+ */
+function pancakeProbe(\Rts\Infrastructure\Pancake\PancakeClient $client, int $days, int $now): int
+{
+    $end = intdiv($now, 1000);
+    $start = $end - $days * 86400;
+    $bySeconds = $client->ordersUpdatedBetween($start, $end, 1, 5);
+    $byMillis = $client->ordersUpdatedBetween($start * 1000, $end * 1000, 1, 5);
+    printf("window as seconds:      %d order(s) on page 1, %d page(s)\n", count($bySeconds['orders']), $bySeconds['totalPages']);
+    printf("window as milliseconds: %d order(s) on page 1, %d page(s)\n", count($byMillis['orders']), $byMillis['totalPages']);
+    if ($bySeconds['orders'] === [] && $byMillis['orders'] !== []) {
+        echo "WARNING: Pancake reads the window as milliseconds; the sync sends seconds. Report this before going further.\n";
+    }
+
+    $money = static fn (mixed $v): string => is_int($v) || is_float($v) ? (string) $v : (is_string($v) ? $v : '-');
+    foreach (array_slice($bySeconds['orders'] !== [] ? $bySeconds['orders'] : $byMillis['orders'], 0, 5) as $summary) {
+        $id = (string) ($summary['id'] ?? '?');
+        $raw = $client->order($id);
+        $status = is_int($raw['status'] ?? null) ? $raw['status'] : -1;
+        $mapped = \Rts\Domain\Pancake\PancakeOrderMapper::map($raw);
+        echo "\n";
+        printf("order %s  status %d %s -> %s\n", $id, $status, \Rts\Domain\Pancake\PancakeStatusMap::name($status), \Rts\Domain\Pancake\PancakeStatusMap::toLifecycle($status)->name);
+        printf("  inserted_at %s  updated_at %s\n", $money($raw['inserted_at'] ?? null), $money($raw['updated_at'] ?? null));
+        printf(
+            "  order_currency %s  cod %s  total_price %s  money_to_collect %s\n",
+            $money($raw['order_currency'] ?? null),
+            $money($raw['cod'] ?? null),
+            $money($raw['total_price'] ?? null),
+            $money($raw['money_to_collect'] ?? null),
+        );
+        if (is_array($mapped)) {
+            echo '  REFUSED: ' . implode('; ', $mapped) . "\n";
+        } else {
+            printf(
+                "  platform reads: COD %s %s, %d item line(s), phone %s, waybill %s\n",
+                $mapped->codAmount,
+                $mapped->currency,
+                count($mapped->items),
+                $mapped->phoneE164 !== null ? maskPhone($mapped->phoneE164) : 'NOT USABLE',
+                $mapped->waybillNo !== null ? 'yes' : 'none',
+            );
+        }
+    }
+    echo "\nCompare each COD amount with the POS screen before running pancake:start.\n";
+
+    return 0;
 }
