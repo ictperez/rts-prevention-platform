@@ -1,7 +1,6 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Daily work</span>
     <h1>Customers</h1>
   </div>
   <p class="sub">Phone numbers are always shown masked, here and in every log. A customer who asked not to be texted is never texted again.</p>

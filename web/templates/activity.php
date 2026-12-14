@@ -1,5 +1,5 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
-<div class="page-head"><div><span class="eyebrow">Setup</span><h1>Activity log</h1></div>
+<div class="page-head"><div><h1>Activity log</h1></div>
   <p class="sub">Every button pressed on these screens, by whom and when. Nobody can edit or delete it.</p></div>
 <div class="card flush">
   <?php if ($entries === []): ?><div class="empty">Nothing yet.</div><?php else: ?>

@@ -14,7 +14,6 @@ if ($query->from !== '') { $active[] = ['From ' . $query->from, ['from' => '']];
 if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Daily work</span>
     <h1>Orders</h1>
   </div>
   <p class="sub">Every order from Pancake POS. Open one to see why it is flagged and what to do. Tabs follow the Pancake statuses.</p>
@@ -30,9 +29,10 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
   <input type="hidden" name="tab" value="<?= T::e($query->tab) ?>">
   <label class="field" for="q">Find an order</label>
   <div class="row-gap" style="flex-wrap:nowrap">
-    <input id="q" type="search" name="q" value="<?= T::e($query->search) ?>" placeholder="Order no., customer name, last 4 digits of phone, or J&amp;T waybill">
+    <input id="q" type="search" name="q" value="<?= T::e($query->search) ?>" placeholder="Search orders" aria-describedby="q-hint">
     <button class="btn primary" type="submit"><?= T::icon('search') ?>Search</button>
   </div>
+  <p class="field-hint" id="q-hint">Order no., customer name, last 4 digits of the phone, or J&amp;T waybill.</p>
   <details class="more" <?= $moreFilters ? 'open' : '' ?>>
     <summary>Filter and sort</summary>
     <div style="background:none;border:0;padding:12px 0 0">

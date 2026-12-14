@@ -409,6 +409,38 @@ final class StaffActions
         return ActionResult::ok(sprintf('Linked to %s. New texts for these orders start with "%s:".', $store->name, $store->name));
     }
 
+    /**
+     * Clears the platform's copy of every order from one page/account name,
+     * for a checkout name that is no longer used. Admin only. Pancake is not
+     * touched; orders with real customer contact stay (see SourceOrderPurge).
+     */
+    public function clearSourceOrders(StaffUser $actor, string $sourceKey, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can clear stored orders.');
+        }
+        if (!array_key_exists($sourceKey, $this->app->stores->orderCountsByKey())) {
+            return ActionResult::refused('No stored order comes from that page.');
+        }
+        $result = $this->app->sourcePurge->purge([$sourceKey], 'staff:' . $actor->email, $now);
+        $this->app->staffAudit->record(
+            $actor,
+            'CLEAR_SOURCE_ORDERS',
+            'source',
+            $sourceKey,
+            sprintf('%d cleared, %d kept, %d customers removed', $result['cleared'], $result['kept'], $result['customersRemoved']),
+            $now,
+        );
+
+        return ActionResult::ok(sprintf(
+            'Cleared %d order%s from %s.%s Nothing was changed in Pancake.',
+            $result['cleared'],
+            $result['cleared'] === 1 ? '' : 's',
+            \Rts\Infrastructure\Http\Template::source($sourceKey),
+            $result['kept'] > 0 ? sprintf(' %d kept because the customer was texted or replied.', $result['kept']) : '',
+        ));
+    }
+
     // --- staff accounts ---------------------------------------------------
 
     public function addStaff(StaffUser $actor, string $email, string $roleName, string $password, int $now): ActionResult

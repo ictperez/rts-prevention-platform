@@ -2,7 +2,6 @@
 $canEdit = isset($staffRole) && $staffRole->canConfigure(); ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Setup</span>
     <h1>SMS templates</h1>
   </div>
   <p class="sub">The wording customers receive, one template per order status. Each edit is saved as a new version, so a text sent last month can still be explained.

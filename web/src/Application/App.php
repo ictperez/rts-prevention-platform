@@ -110,6 +110,7 @@ final class App
     public readonly StaffAuth $staffAuth;
     public readonly StoreRepository $stores;
     public readonly StaffAuditLog $staffAudit;
+    public readonly \Rts\Infrastructure\Persistence\SourceOrderPurge $sourcePurge;
     public readonly StaffActions $staffActions;
 
     public function __construct(
@@ -241,6 +242,7 @@ final class App
         $this->staff = new PdoStaffRepository($db);
         $this->staffAuth = new StaffAuth($this->staff, $this->clock, $staffSessionTtlSeconds);
         $this->staffAudit = new StaffAuditLog($db);
+        $this->sourcePurge = new \Rts\Infrastructure\Persistence\SourceOrderPurge($db);
         $this->staffActions = new StaffActions($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,

@@ -1,7 +1,6 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Setup</span>
     <h1>Automations</h1>
   </div>
   <p class="sub">The rules that send texts on their own: <strong>when</strong> an order reaches a status, <strong>if</strong> the conditions hold,

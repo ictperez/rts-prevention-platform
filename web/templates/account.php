@@ -1,5 +1,5 @@
 <?php use Rts\Infrastructure\Http\Template as T; ?>
-<div class="page-head"><div><span class="eyebrow">Signed in</span><h1>My account</h1></div>
+<div class="page-head"><div><h1>My account</h1></div>
   <p class="sub"><?= T::e($me->email) ?> · <?= T::e($me->role->label()) ?></p></div>
 <form class="card" method="post" action="/account/password" style="max-width:460px">
   <?= T::csrf() ?>

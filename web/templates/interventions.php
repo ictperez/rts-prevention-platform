@@ -3,7 +3,6 @@ $canAct = isset($staffRole) && $staffRole->canAct();
 $tone = static fn (string $s): string => $s === 'OPEN' ? 'FAILED' : ($s === 'RESOLVED' ? 'SUCCESS' : 'PARTIAL'); ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Daily work</span>
     <h1>Cases</h1>
   </div>
   <p class="sub">A case is one at-risk order and the one thing to do about it. Overdue cases come first. When you have dealt with it, close it and say what happened.</p>

@@ -1,9 +1,10 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 $canEdit = isset($staffRole) && $staffRole->canConfigure();
+$canClear = isset($staffRole) && $staffRole->canAdminister();
+$clearLink = static fn (string $key): string => '<a class="small danger-link" href="/stores/clear?key=' . T::e(rawurlencode($key)) . '">Clear its orders</a>';
 $describe = static fn (string $key): string => T::source($key); ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Setup</span>
     <h1>Stores</h1>
   </div>
   <p class="sub">Each order remembers the Facebook page or account it came from in Pancake. Link each page to a store: that store's
@@ -23,10 +24,10 @@ $describe = static fn (string $key): string => T::source($key); ?>
   <?= T::csrf() ?>
   <h2>Add a store</h2>
   <div class="row-gap">
-    <input type="text" name="name" maxlength="40" required aria-label="Store name" placeholder="Name as customers should see it, e.g. VELOTIX" style="flex:1 1 240px">
+    <input type="text" name="name" maxlength="40" required aria-label="Store name" placeholder="e.g. VELOTIX" style="flex:1 1 240px">
     <button class="btn primary" type="submit">Add store</button>
   </div>
-  <p class="muted tiny" style="margin-top:6px">Letters, numbers and spaces. No dots: a name like "shop.ph" would put a web address in every text.</p>
+  <p class="muted tiny" style="margin-top:6px">The name customers see at the start of each text. Letters, numbers and spaces. No dots: a name like "shop.ph" would put a web address in every text.</p>
 </form>
 <?php endif; ?>
 
@@ -48,12 +49,13 @@ $describe = static fn (string $key): string => T::source($key); ?>
     <?php else: ?>
       <ul class="reasons small" style="margin-top:8px">
         <?php foreach ($s->sourceKeys as $key): ?>
-          <li><?= T::e($describe($key)) ?> <span class="muted">(<?= (int) ($keyCounts[$key] ?? 0) ?> orders)</span>
+          <li><?= T::e($describe($key)) ?> <span class="muted">(<?= $n = (int) ($keyCounts[$key] ?? 0) ?> order<?= $n === 1 ? '' : 's' ?>)</span>
             <?php if ($canEdit): ?>
               <form class="inline" method="post" action="/stores/link"><?= T::csrf() ?>
                 <input type="hidden" name="key" value="<?= T::e($key) ?>"><input type="hidden" name="store_id" value="">
                 <button class="btn small danger" type="submit">Unlink</button></form>
-            <?php endif; ?></li>
+            <?php endif; ?>
+            <?php if ($canClear): ?><?= $clearLink($key) ?><?php endif; ?></li>
         <?php endforeach; ?>
       </ul>
     <?php endif; ?>
@@ -69,7 +71,7 @@ $describe = static fn (string $key): string => T::source($key); ?>
 
 <div class="card flush">
   <h2>Pages not linked to a store</h2>
-  <p class="muted small">Most orders first. Pick the store each page sells for, then press Link.</p>
+  <p class="muted small">Most orders first. Pick the store each page sells for, then press Link.<?= $canClear ? ' A checkout name that is no longer used can have its orders cleared from here.' : '' ?></p>
   <?php if ($unassigned === []): ?>
     <div class="empty"><strong>All linked</strong>Every page seen so far is linked to a store<?= $keyCounts === [] ? ' (no page names yet: run the store backfill on the server once)' : '' ?>.</div>
   <?php else: ?>
@@ -89,6 +91,7 @@ $describe = static fn (string $key): string => T::source($key); ?>
                 <button class="btn small primary" type="submit">Link</button>
               </form>
             <?php elseif ($canEdit): ?><span class="muted small">Add a store first</span><?php endif; ?>
+            <?php if ($canClear): ?><div style="margin-top:6px"><?= $clearLink($u['key']) ?></div><?php endif; ?>
           </td>
         </tr>
       <?php endforeach; ?>

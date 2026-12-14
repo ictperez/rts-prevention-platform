@@ -1,19 +1,11 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 $sending = !empty($gates['SMS_ALLOW_SEND']);
 $chats = (int) ($navCounts['conversations'] ?? 0);
-$cases = (int) ($navCounts['cases'] ?? 0);
-$changes = (int) ($navCounts['changes'] ?? 0);
 $highCritical = (int) (($riskCounts['CRITICAL'] ?? 0) + ($riskCounts['HIGH'] ?? 0));
-$todo = [];
-if ($chats > 0) { $todo[] = ['/conversations', 'chat', $chats . ' customer' . ($chats === 1 ? ' is' : 's are') . ' waiting for a reply', 'Answer them']; }
-if ($changes > 0) { $todo[] = ['/changes', 'edit', $changes . ' correction' . ($changes === 1 ? '' : 's') . ' to decide', 'Review']; }
-if ($cases > 0) { $todo[] = ['/interventions', 'flag', $cases . ' open case' . ($cases === 1 ? '' : 's') . ' on at-risk orders', 'Follow up']; }
-if ($atRiskTotal > 0) { $todo[] = ['/orders?attention=1&sort=risk', 'alert', $atRiskTotal . ' open order' . ($atRiskTotal === 1 ? '' : 's') . ' at Medium risk or above', 'Check them']; }
-$hour = (int) (new \DateTimeImmutable('@' . intdiv((int) $now, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('G');
-$greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening'); ?>
+$urgentN = count(array_filter($todo, static fn (array $t): bool => $t['urgency'] === 'urgent'));
+$labels = ['urgent' => 'Urgent', 'today' => 'Today', 'later' => 'When you can']; ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow"><?= T::e($greeting) ?></span>
     <h1>Today's work</h1>
   </div>
   <p class="sub">Orders likely to come back to us (RTS), and what to do about each one. The risk of every order is worked out again whenever something changes.</p>
@@ -30,17 +22,34 @@ $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good
   <a class="small" href="/safety">Safety switches</a>
 </div>
 
-<div class="card <?= $todo === [] ? 'accent' : 'warnline' ?>">
-  <h2>Your to-do</h2>
+<div class="card <?= $todo === [] ? 'accent' : ($urgentN > 0 ? 'badline' : 'warnline') ?>">
+  <h2>Your to-do
+    <?php if ($todo !== []): ?><span class="muted small"><?= count($todo) ?> item<?= count($todo) === 1 ? '' : 's' ?><?= $urgentN > 0 ? ', ' . $urgentN . ' urgent' : '' ?>, most urgent first</span><?php endif; ?>
+  </h2>
   <?php if ($todo === []): ?>
     <p class="muted" style="margin:0"><?= T::icon('check') ?> All clear. No customer is waiting and no open order is flagged.</p>
   <?php else: ?>
-    <div class="table-wrap"><table class="click">
-      <?php foreach ($todo as [$href, $icon, $text, $cta]): ?>
-        <tr><td style="padding-left:0"><?= T::icon($icon) ?> <a class="row" href="<?= T::e($href) ?>"><?= T::e($text) ?></a></td>
-          <td style="text-align:right;padding-right:0;white-space:nowrap"><span class="btn small"><?= T::e($cta) ?> <?= T::icon('arrow') ?></span></td></tr>
+    <ol class="todo">
+      <?php foreach ($todo as $t): ?>
+        <li class="todo-item u-<?= T::e($t['urgency']) ?>">
+          <div class="todo-head">
+            <span class="badge u-<?= T::e($t['urgency']) ?>"><?= T::e($labels[$t['urgency']] ?? '') ?></span>
+            <a class="todo-title" href="<?= T::e($t['href']) ?>"><?= T::icon($t['icon']) ?> <?= T::e($t['title']) ?></a>
+            <a class="btn small todo-cta top" href="<?= T::e($t['href']) ?>"><?= T::e($t['cta']) ?> <?= T::icon('arrow') ?></a>
+          </div>
+          <p class="todo-why"><?= T::e($t['why']) ?></p>
+          <?php if ($t['items'] !== []): ?>
+            <ul class="todo-list">
+              <?php foreach ($t['items'] as $i): ?>
+                <li><a href="<?= T::e($i['href']) ?>"><?= T::e($i['label']) ?></a> <span class="muted"><?= T::e($i['meta']) ?></span></li>
+              <?php endforeach; ?>
+              <?php if ($t['more'] > 0): ?><li class="muted"><a href="<?= T::e($t['href']) ?>">and <?= (int) $t['more'] ?> more</a></li><?php endif; ?>
+            </ul>
+          <?php endif; ?>
+          <a class="btn small todo-cta bottom" href="<?= T::e($t['href']) ?>"><?= T::e($t['cta']) ?> <?= T::icon('arrow') ?></a>
+        </li>
       <?php endforeach; ?>
-    </table></div>
+    </ol>
   <?php endif; ?>
 </div>
 

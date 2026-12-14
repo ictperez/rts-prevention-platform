@@ -11,7 +11,6 @@ $guards = [
 ]; ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Setup</span>
     <h1>Safety switches</h1>
   </div>
   <p class="sub">Everything that reaches outside the platform has a switch. Each one starts in its safe position, and if a setting is missing or

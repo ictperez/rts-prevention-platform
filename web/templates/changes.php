@@ -7,7 +7,6 @@ $field = static fn (string $f): string => match ($f) {
 $tone = static fn (string $s): string => $s === 'APPLIED' ? 'SUCCESS' : ($s === 'REJECTED' ? 'PARTIAL' : 'FAILED'); ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Daily work</span>
     <h1>Corrections</h1>
   </div>
   <p class="sub">What customers asked us to fix. Each one is only a <strong>request</strong>, never a change:

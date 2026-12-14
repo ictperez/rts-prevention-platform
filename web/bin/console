@@ -262,6 +262,9 @@ switch ($command) {
         printf("%-22s %s\n", 'transport', $app->sms->transportName());
         break;
 
+    case 'orders:clear-source':
+        exit(clearSourceOrders($app, array_slice($argv, 2), $now));
+
     case 'pancake:shops':
     case 'pancake:probe':
     case 'pancake:sources':
@@ -308,6 +311,12 @@ switch ($command) {
           drain         pull delivery events and inbound messages from the transport
           gates         show the safety flags and the active transport
 
+        Stores:
+          orders:clear-source "<page name>" ... [--confirm]
+                          remove the stored orders from page/account names no longer used
+                          (platform only; Pancake untouched). Shows what it would do;
+                          clears only with --confirm. Back up the database first.
+
         Pancake POS (read-only; every command needs PANCAKE_ALLOW_READS=true):
           pancake:shops   list the shops the API key can read, to find PANCAKE_SHOP_ID
           pancake:sources [order id ...]  read-only: where orders come from (store/landing)
@@ -320,6 +329,71 @@ switch ($command) {
           pancake:sync    read orders changed since the last run (run from cron)
 
         TXT;
+}
+
+/**
+ * Clears the platform's stored orders from page/account names that are no
+ * longer used. Without --confirm it only reports; nothing in Pancake is read
+ * or changed either way.
+ *
+ * @param list<string> $args
+ */
+function clearSourceOrders(App $app, array $args, int $now): int
+{
+    $confirm = in_array('--confirm', $args, true);
+    $names = array_values(array_filter($args, static fn (string $a): bool => $a !== '--confirm' && trim($a) !== ''));
+    if ($names === []) {
+        echo "usage: php bin/console orders:clear-source \"<page name>\" [\"<page name>\" ...] [--confirm]\n";
+
+        return 2;
+    }
+
+    $keys = [];
+    foreach ($app->sourcePurge->keysForNames($names) as $name => $matches) {
+        if ($matches === []) {
+            printf("  \"%s\": no stored order comes from this name\n", $name);
+            continue;
+        }
+        foreach ($matches as $key) {
+            $keys[] = $key;
+        }
+    }
+    $keys = array_values(array_unique($keys));
+    if ($keys === []) {
+        echo "nothing to clear\n";
+
+        return 0;
+    }
+
+    $preview = $app->sourcePurge->preview($keys);
+    $byKey = [];
+    foreach ($preview['clear'] as $o) {
+        $byKey[$o['sourceKey']] = ($byKey[$o['sourceKey']] ?? 0) + 1;
+    }
+    foreach ($keys as $key) {
+        printf("  %-40s %d order(s) to clear\n", substr($key, 5), $byKey[$key] ?? 0);
+    }
+    printf("total: %d to clear, %d of them not delivered/returned/cancelled yet\n", count($preview['clear']), $preview['stillMoving']);
+    foreach ($preview['kept'] as $k) {
+        printf("  KEPT order %s: %s\n", $k['pancakeOrderId'] ?? $k['orderId'], $k['reason']);
+    }
+
+    if (!$confirm) {
+        echo "nothing changed. Back up the database, then run again with --confirm to clear.\n";
+
+        return 0;
+    }
+
+    $result = $app->sourcePurge->purge($keys, 'console', $now);
+    printf(
+        "cleared %d order(s), kept %d, removed %d customer(s) with nothing left, %d store link(s). Pancake was not touched.\n",
+        $result['cleared'],
+        $result['kept'],
+        $result['customersRemoved'],
+        $result['linksRemoved'],
+    );
+
+    return 0;
 }
 
 /**

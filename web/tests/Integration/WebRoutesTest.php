@@ -143,6 +143,47 @@ final class WebRoutesTest extends TestCase
     }
 
     #[Test]
+    public function headings_carry_no_caption_and_the_logo_no_tagline(): void
+    {
+        foreach (['/', '/orders', '/orders/ord_1', '/conversations', '/interventions', '/changes', '/customers',
+            '/messages', '/templates', '/stores', '/automations', '/safety', '/staff', '/activity', '/account'] as $path) {
+            $body = $this->get($path)['body'];
+            self::assertStringNotContainsString('eyebrow', $body, $path);
+            self::assertStringNotContainsString('Order care', $body, $path);
+        }
+    }
+
+    #[Test]
+    public function the_dashboard_to_do_names_the_order_and_what_to_do(): void
+    {
+        $body = $this->get('/')['body']; // ord_1 is stored at High risk
+
+        self::assertStringContainsString('Your to-do', $body);
+        self::assertStringContainsString('nobody is working on', $body);
+        self::assertStringContainsString('href="/orders/ord_1"', $body);
+    }
+
+    #[Test]
+    public function an_admin_sees_what_clearing_a_page_would_do_before_anything_is_cleared(): void
+    {
+        $this->app->stores->setOrderSource('ord_1', 'page:Old Checkout');
+        $cookie = ['HTTP_COOKIE' => $this->staffCookie()];
+
+        $stores = $this->get('/stores')['body'];
+        self::assertStringContainsString('/stores/clear?key=page%3AOld%20Checkout', $stores);
+
+        $page = $this->app->router()->dispatch('GET', '/stores/clear', [], $cookie + ['QUERY_STRING' => 'key=page%3AOld%20Checkout']);
+        self::assertSame(200, $page['status']);
+        self::assertStringContainsString('Clear orders from', $page['body']);
+        self::assertStringContainsString('Old Checkout', $page['body']);
+        self::assertStringContainsString('Pancake keeps every order', $page['body']);
+        self::assertNotNull($this->app->orders->find('ord_1'), 'looking clears nothing');
+
+        $unknown = $this->app->router()->dispatch('GET', '/stores/clear', [], $cookie + ['QUERY_STRING' => 'key=page%3ANo%20Such']);
+        self::assertSame(404, $unknown['status']);
+    }
+
+    #[Test]
     public function the_order_page_explains_the_risk_rather_than_only_scoring_it(): void
     {
         $body = $this->get('/orders/ord_1')['body'];

@@ -223,6 +223,13 @@ size, and speak plain language: a "What to do next" list on each order, a
 to-do on the dashboard, filter chips, help notes and icons. No function was
 removed. Owner steps: §10.6.
 
+**To-do and old checkout names (2026-12-14).** The dashboard to-do lists jobs
+most urgent first, with the orders or customers in each. An admin can clear the
+platform's stored orders from a page name no longer used (Stores screen, or
+`orders:clear-source`): Pancake is untouched, orders with customer contact and
+all audit stay, and the sync does not bring cleared orders back. Owner steps:
+`docs/HOSTINGER_DEPLOYMENT.md` §10.7.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

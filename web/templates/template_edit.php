@@ -2,8 +2,7 @@
 $body = $draft ?? $template->body; ?>
 <div class="crumb"><a href="/templates"><?= T::icon('back') ?>All SMS templates</a></div>
 <div class="page-head">
-  <div><span class="eyebrow">Edit template</span>
-  <h1><?= T::e($template->name) ?></h1></div>
+  <div>  <h1><?= T::e($template->name) ?></h1></div>
   <p class="sub"><?= T::e($template->description) ?></p>
 </div>
 

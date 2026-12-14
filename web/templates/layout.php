@@ -38,7 +38,7 @@ foreach ($counts as $n) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F172A">
-<title><?= T::e($title) ?> · Velotix Order Care</title>
+<title><?= T::e($title) ?> · Velotix</title>
 <style>
   /* Velotix design (velotix.de, read 2026-12-14): ink #0F172A, teal #00826F
      turning #00A88E on hover, borders #E2E8F0, light #F8FAFC, font Outfit.
@@ -80,8 +80,6 @@ foreach ($counts as $n) {
             display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 62px; }
   .topbar .logo { text-decoration: none; }
   .topbar .logo img { height: 18px; width: auto; display: block; }
-  .topbar .logo span, .brandmark span { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .13em;
-                       text-transform: uppercase; color: var(--teal-hover); margin-top: 4px; }
   .menu-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: #fff; cursor: pointer;
               border: 1.5px solid var(--ink-3); border-radius: var(--radius-sm); padding: 8px 14px; font-weight: 600;
               font-size: 15px; user-select: none; min-height: 44px; }
@@ -122,7 +120,6 @@ foreach ($counts as $n) {
     .sidebar .brandmark { display: block; padding: 2px 12px 10px; }
     .sidebar .brandmark a { display: block; min-height: 0; padding: 0; background: none; }
     .sidebar .brandmark img { height: 20px; width: auto; display: block; }
-    .sidebar .brandmark span { color: var(--teal-hover); margin-top: 7px; }
     .sidebar .who { margin-top: auto; }
     main { margin-left: var(--side); width: auto; padding: 30px clamp(20px, 3vw, 48px) 64px; }
   }
@@ -131,7 +128,6 @@ foreach ($counts as $n) {
   .crumb { font-size: 14px; font-weight: 500; margin-bottom: 8px; }
   .crumb a { color: var(--faint); display: inline-flex; align-items: center; gap: 6px; }
   .crumb a:hover { color: var(--teal); }
-  .eyebrow { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--teal); margin-bottom: 6px; }
   .page-head { margin-bottom: 20px; }
   .page-head .sub { color: var(--muted); font-size: 15px; margin: 8px 0 0; max-width: 92ch; }
   .page-head .sub.row-gap { max-width: none; }
@@ -145,6 +141,24 @@ foreach ($counts as $n) {
   .card.accent { border-left: 4px solid var(--teal); }
   .card.warnline { border-left: 4px solid #F59E0B; }
   .card.badline { border-left: 4px solid var(--bad); }
+  /* dashboard to-do: one block per job, most urgent first */
+  ol.todo { list-style: none; margin: 0; padding: 0; }
+  .todo-item { padding: 14px 0; border-top: 1px solid var(--line); }
+  .todo-item:first-child { border-top: 0; padding-top: 4px; }
+  .todo-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .todo-title { font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+  .todo-title:hover { color: var(--teal); }
+  .todo-cta.top { display: none; margin-left: auto; }
+  .todo-cta.bottom { margin-top: 10px; }
+  @media (min-width: 720px) { .todo-cta.top { display: inline-flex; } .todo-cta.bottom { display: none; } }
+  .todo-why { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+  .todo-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+  .todo-list li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+  .todo-list li::before { content: ""; position: absolute; left: 2px; top: .65em; width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .badge.u-urgent { background: var(--bad-soft); color: var(--bad); }
+  .badge.u-today { background: var(--warn-soft); color: var(--warn); }
+  .badge.u-later { background: var(--soft); color: var(--muted); }
   .muted { color: var(--muted); }
   .small { font-size: 13.5px; }
   .tiny { font-size: 12.5px; }
@@ -213,6 +227,8 @@ foreach ($counts as $n) {
   .btn.good:hover { background: var(--teal-hover); border-color: var(--teal-hover); color: #fff; }
   .btn.danger { color: var(--bad); border-color: #FCA5A5; }
   .btn.danger:hover { background: var(--bad-soft); color: var(--bad); border-color: var(--bad); }
+  a.danger-link { color: var(--bad); margin-left: 8px; white-space: nowrap; }
+  a.danger-link:hover { color: var(--crit); }
   .btn.small { min-height: 34px; padding: 5px 12px; font-size: 13.5px; }
   .btn.block { width: 100%; }
   .btn[disabled] { opacity: .5; cursor: not-allowed; }
@@ -304,11 +320,11 @@ foreach ($counts as $n) {
 <a class="skip" href="#main">Skip to content</a>
 <input type="checkbox" id="nav-toggle" aria-label="Show the menu">
 <header class="topbar">
-  <a class="logo" href="/" aria-label="Velotix Order Care: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="138" height="18"><span>Order care</span></a>
+  <a class="logo" href="/" aria-label="Velotix: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="138" height="18"></a>
   <label class="menu-btn" for="nav-toggle"><?= T::icon('menu') ?> Menu<?php if ($waiting > 0): ?> <span class="count" title="Waiting for someone"><?= $waiting ?></span><?php endif; ?></label>
 </header>
 <nav class="sidebar" aria-label="Main">
-  <div class="brandmark"><a href="/" aria-label="Velotix Order Care: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="153" height="20"></a><span>Order care</span></div>
+  <div class="brandmark"><a href="/" aria-label="Velotix: dashboard"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="153" height="20"></a></div>
   <div class="group">Daily work</div>
   <?php foreach ($nav as [$href, $label, $count, $icon, $hint]): ?>
     <a href="<?= T::e($href) ?>" title="<?= T::e($hint) ?>"<?= $current($href) ?>><?= T::icon($icon) ?><?= T::e($label) ?><?php if ((int) $count > 0): ?><span class="count" title="<?= (int) $count ?> waiting"><?= (int) $count ?></span><?php endif; ?></a>

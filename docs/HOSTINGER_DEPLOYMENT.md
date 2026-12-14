@@ -669,3 +669,46 @@ not linked to a store** pick the store and press **Link**. A row that reads "Pag
 gives no name)" is a page Pancake has no name for; open one of its orders in Pancake to see
 which store it is.
 
+### 10.7 To-do, clearing old checkout names, cleaner headings (2026-12-14)
+
+The owner: *"improve Your to-do. clear all stored orders from the old store names (Healwell
+Checkout v3, gentle nights, TrueForm Checkout, Mulleora Checkout); these checkout names are
+outdated"*, *"remove order care under VELOTIX"*, *"remove captions above header texts"*, and
+*"update the nav bar of mobile to dark"*.
+
+What changed:
+
+- **Your to-do** lists jobs, most urgent first, each marked **Urgent**, **Today** or **When you
+  can**, with up to three of the actual orders or customers and why it matters: orders to stop
+  before they ship (cancellation or "did not order"); customers waiting for a reply (urgent after
+  2 hours, longest wait first); cases past due; corrections to decide; other open cases; flagged
+  orders nobody is working on yet, each with its first step; and, for supervisors and admins,
+  pages not linked to a store. An order is listed under one job only.
+- **Clear stored orders of a page name no longer used.** Admin only: on **Stores**, *Clear its
+  orders* next to the page name opens a page showing what would happen; nothing is cleared until
+  the box is ticked and **Clear** pressed. Or on the server, for several names at once (below).
+  - **Only this platform's copy is removed. Pancake is not read or changed.** The cleared Pancake
+    order numbers are remembered, so the next sync does not bring them back even when they change
+    in Pancake.
+  - **Kept, whatever is asked:** an order whose customer was texted (a text reached the phone) or
+    who texted back, chatted or asked for a correction; the activity log and the correction
+    history; any customer who asked to stop receiving texts.
+  - Removed with each order: its timeline, risk history, unsent texts, automation runs, cases and
+    review links. A customer left with no order and no texts is removed too, and a store link on a
+    name with no orders left.
+  - Orders not yet delivered, returned or cancelled are counted in the preview: once cleared,
+    nobody here watches them for return risk.
+- The "Order care" line under the logo and the small captions above page headings are gone.
+- The phone top bar is dark, as on the desktop (it already was since `674d26a`; a white bar means
+  an older release is still installed).
+
+Install as in §10.2 (back up the database first, e.g. `rts-before-clear.sqlite`). Then, on the
+server, see what clearing the four old names would do; this changes nothing:
+
+```
+cd ~/rts-app && php bin/console orders:clear-source "Healwell Checkout v3" "gentle nights" "TrueForm Checkout" "Mulleora Checkout"
+```
+
+Names match whatever the letter case. If the numbers look right, run the same line again with
+`--confirm` at the end. To undo, put the backup back (§10.5).
+

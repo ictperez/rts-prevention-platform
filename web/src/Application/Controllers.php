@@ -184,6 +184,7 @@ final class Controllers
         $router->get('/changes', $staff($this->changes(...)));
         $router->get('/safety', $staff($this->safety(...)));
         $router->get('/stores', $staff($this->storesScreen(...)));
+        $router->get('/stores/clear', $staff($this->clearSourceScreen(...)));
         $router->get('/staff', $staff($this->staffScreen(...)));
         $router->get('/account', $staff($this->accountScreen(...)));
         $router->get('/activity', $staff($this->activityScreen(...)));
@@ -203,6 +204,7 @@ final class Controllers
         $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
         $router->post('/stores', $act($this->postStore(...)));
         $router->post('/stores/link', $act($this->postLinkSource(...)));
+        $router->post('/stores/clear', $act($this->postClearSource(...)));
         $router->post('/stores/{storeId}/delete', $act($this->postDeleteStore(...)));
         $router->post('/staff', $act($this->postAddStaff(...)));
         $router->post('/staff/{staffId}', $act($this->postUpdateStaff(...)));
@@ -236,21 +238,66 @@ final class Controllers
         $since = $this->now() - 86_400_000;
         $today = $this->app->orders->search(new OrderQuery(from: (new \DateTimeImmutable('@' . intdiv($since, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('Y-m-d')));
 
+        $chats = array_values(array_filter(
+            $this->app->conversations->recent(300),
+            static fn ($c): bool => $c->state->needsAttention(),
+        ));
+        $cases = $this->app->interventions->queue(100);
+        $changes = $this->app->changeRequests->withStatus(\Rts\Domain\Change\ChangeStatus::PENDING, 100);
+        $customers = $this->customerIndex();
+
+        // Order numbers and the first step, only for orders the to-do names.
+        $numbers = [];
+        $firstSteps = [];
+        foreach ($atRisk as $o) {
+            $numbers[$o->orderId] = $o->pancakeOrderId ?? $o->orderId;
+        }
+        foreach (array_slice($atRisk, 0, 20) as $o) {
+            foreach ($this->app->orders->latestRiskAssessment($o->orderId)?->reasons ?? [] as $r) {
+                $step = \Rts\Domain\Risk\ReasonCode::tryFrom($r['code'])?->nextStep() ?? '';
+                if ($step !== '') {
+                    $firstSteps[$o->orderId] = $step;
+                    break;
+                }
+            }
+        }
+        $orderIds = array_merge(
+            array_map(static fn ($c): string => $c->orderId, $cases),
+            array_map(static fn ($r): string => $r->orderId, $changes),
+        );
+        foreach (array_unique($orderIds) as $id) {
+            if (!isset($numbers[$id])) {
+                $order = $this->app->orders->find($id);
+                $numbers[$id] = $order?->pancakeOrderId ?? $id;
+            }
+        }
+        $role = $this->actor()->role;
+
         return Response::html(Template::page('dashboard', 'Dashboard', [
+            'todo' => TodoList::build(
+                $chats,
+                $cases,
+                $changes,
+                $atRisk,
+                $numbers,
+                $customers,
+                $firstSteps,
+                $role->canConfigure() ? $this->app->stores->unassignedKeys(20) : [],
+                $this->now(),
+                $role->canAct(),
+                $role->canConfigure(),
+            ),
             'stateCounts' => $this->app->orders->countsByState(),
             'riskCounts' => $this->app->orders->countsByRiskLevel(),
             'messageCounts' => $this->app->messages->countsByStatus(),
             'atRisk' => array_slice($atRisk, 0, 12),
             'atRiskTotal' => count($atRisk),
-            'customers' => $this->customerIndex(),
+            'customers' => $customers,
             'transport' => $this->app->sms->transportName(),
             'gates' => $this->app->gates->toArray(),
             'recipientScope' => $this->app->gates->recipientScopeSummary(),
             'recentTotal' => $today['total'],
-            'conversations' => array_slice(array_values(array_filter(
-                $this->app->conversations->recent(100),
-                static fn ($c): bool => $c->state->needsAttention(),
-            )), 0, 6),
+            'conversations' => array_slice($chats, 0, 6),
         ]));
     }
 
@@ -471,6 +518,29 @@ final class Controllers
         ]));
     }
 
+    /**
+     * What clearing one page's stored orders would do, before anything is
+     * cleared. Admin only.
+     *
+     * @param array<string,mixed> $server
+     */
+    private function clearSourceScreen(array $params, array $body = [], array $server = []): array
+    {
+        if (!$this->actor()->role->canAdminister()) {
+            return Response::html(Template::page('forbidden', 'Not allowed', ['what' => 'Only an admin can clear stored orders.']), 403);
+        }
+        $key = $this->queryOf($server)['key'] ?? '';
+        $key = is_string($key) ? $key : '';
+        if (!array_key_exists($key, $this->app->stores->orderCountsByKey())) {
+            return Response::html(Template::page('not_found', 'Page not found', ['path' => '/stores']), 404);
+        }
+
+        return Response::html(Template::page('store_clear', 'Clear stored orders', [
+            'key' => $key,
+            'preview' => $this->app->sourcePurge->preview([$key]),
+        ]));
+    }
+
     private function staffScreen(): array
     {
         if (!$this->actor()->role->canAdminister()) {
@@ -602,6 +672,16 @@ final class Controllers
     {
         $result = ($body['confirm'] ?? '') === 'yes'
             ? $this->app->staffActions->deleteStore($this->actor(), (string) ($params['storeId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/stores', $result);
+    }
+
+    private function postClearSource(array $params, array $body): array
+    {
+        $key = is_string($body['key'] ?? null) ? $body['key'] : '';
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->clearSourceOrders($this->actor(), $key, $this->now())
             : ActionResult::refused('Tick the box to confirm.');
 
         return $this->redirect('/stores', $result);

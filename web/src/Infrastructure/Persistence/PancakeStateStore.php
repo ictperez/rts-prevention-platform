@@ -48,6 +48,15 @@ final class PancakeStateStore
         ];
     }
 
+    /** True when staff cleared this Pancake order from the platform: the sync leaves it alone. */
+    public function isCleared(string $pancakeOrderId): bool
+    {
+        $stmt = $this->db->pdo->prepare('SELECT 1 FROM pancake_cleared_orders WHERE pancake_order_id = ?');
+        $stmt->execute([$pancakeOrderId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
     public function markSeen(string $pancakeOrderId, string $orderId, int $status, int $updatedAtMillis, int $nowMillis): void
     {
         $this->db->pdo->prepare(

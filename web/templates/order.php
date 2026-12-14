@@ -22,15 +22,14 @@ $line = match ($order->riskLevel->value) { 'CRITICAL', 'HIGH' => 'badline', 'MED
 <div class="crumb"><a href="/orders"><?= T::icon('back') ?>All orders</a></div>
 <div class="page-head">
   <div>
-    <span class="eyebrow"><?= $storeName !== null ? T::e($storeName) : 'Order' ?></span>
     <h1>Order <?= T::e($order->pancakeOrderId ?? $order->orderId) ?></h1>
   </div>
   <p class="sub row-gap">
     <span class="chip <?= T::statusTone($order->lifecycleState) ?>" title="Status in Pancake"><?= T::e(T::status($order->lifecycleState)) ?></span>
     <span title="Risk that this order comes back (score <?= T::e(number_format($order->riskScore, 1)) ?>)"><?= T::risk($order->riskLevel) ?> risk</span>
-    <span><?= T::e($customer?->name ?? '') ?></span>
-    <span class="muted">·</span>
-    <strong><?= T::e($order->totalPayable()) ?></strong> <span class="muted">to collect</span>
+    <?php if ($storeName !== null): ?><span class="chip" title="Store"><?= T::e($storeName) ?></span><?php endif; ?>
+    <?php if (($customer?->name ?? '') !== ''): ?><span><?= T::icon('users') ?> <?= T::e($customer->name) ?></span><?php endif; ?>
+    <span><strong><?= T::e($order->totalPayable()) ?></strong> <span class="muted">to collect</span></span>
   </p>
 </div>
 

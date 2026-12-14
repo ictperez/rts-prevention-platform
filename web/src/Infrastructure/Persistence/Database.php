@@ -691,6 +691,17 @@ final class Database
                 last_synced_at INTEGER NOT NULL
             )',
 
+            // Pancake orders staff cleared from the platform (their stored copy
+            // was deleted on purpose). The sync skips them, so a later change in
+            // Pancake does not bring them back.
+            'CREATE TABLE IF NOT EXISTS pancake_cleared_orders (
+                pancake_order_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                source_key TEXT NOT NULL,
+                cleared_at INTEGER NOT NULL,
+                cleared_by TEXT NOT NULL
+            )',
+
             // Where each order came from, as Pancake said it ("page_id:123").
             // Which field names the store is undocumented, so all candidate
             // values are kept and staff tie them to a store by name.

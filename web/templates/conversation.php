@@ -6,7 +6,6 @@ $resolved = $conversation->state->value === 'RESOLVED'; ?>
 <div class="crumb"><a href="/conversations"><?= T::icon('back') ?>All conversations</a></div>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Conversation</span>
     <h1><?= T::e($customer?->name ?? 'Customer') ?></h1>
   </div>
   <p class="sub row-gap">

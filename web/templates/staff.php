@@ -1,7 +1,6 @@
 <?php use Rts\Infrastructure\Http\Template as T; use Rts\Domain\Staff\StaffRole; ?>
 <div class="page-head">
   <div>
-    <span class="eyebrow">Setup</span>
     <h1>Staff accounts</h1>
   </div>
   <p class="sub">Everyone who works on the platform has their own sign-in, so every action is recorded under their name.</p>

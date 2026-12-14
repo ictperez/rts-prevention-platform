@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0F172A">
-<title>Sign in · Velotix Order Care</title>
+<title>Sign in · Velotix</title>
 <style>
   @font-face { font-family: "Outfit"; font-style: normal; font-weight: 300 800; font-display: swap;
                src: url("/assets/outfit-latin.woff2") format("woff2"); }
@@ -16,7 +16,6 @@
   .wrap { width: 100%; max-width: 400px; }
   .brand { text-align: center; margin-bottom: 22px; }
   .brand img { height: 22px; width: auto; }
-  .brand span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: #00A88E; margin-top: 8px; }
   form { background: #fff; border: 1px solid #1E293B; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
   h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
   p.sub { color: #475569; margin: 0 0 18px; font-size: 14.5px; }
@@ -33,7 +32,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="169" height="22"><span>Order care</span></div>
+  <div class="brand"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="169" height="22"></div>
   <form method="post" action="/login">
     <h1>Sign in</h1>
     <p class="sub">For Velotix staff. Use the email and password your admin gave you.</p>

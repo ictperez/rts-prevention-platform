@@ -233,6 +233,13 @@ final class PancakeSync
         }
         $id = (string) $id;
 
+        // Staff cleared this order from the platform: leave it out, unread.
+        if ($this->state->isCleared($id)) {
+            $report->cleared++;
+
+            return;
+        }
+
         // A list item already seen at this exact update needs no second read.
         $seen = $this->state->seen($id);
         $listedUpdate = self::millis($summary['updated_at'] ?? null);

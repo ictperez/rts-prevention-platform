@@ -11,6 +11,8 @@ final class PancakeSyncReport
     public int $fetched = 0;
     public int $unchanged = 0;
     public int $outsideWindow = 0;
+    /** Orders staff cleared from the platform, skipped without a read. */
+    public int $cleared = 0;
     public int $newWithAwareness = 0;
     public int $importedAsHistory = 0;
     public int $refreshed = 0;
@@ -48,6 +50,9 @@ final class PancakeSyncReport
         )];
         if ($this->outsideWindow > 0) {
             $lines[] = sprintf('ignored %d old order(s) outside the requested window', $this->outsideWindow);
+        }
+        if ($this->cleared > 0) {
+            $lines[] = sprintf('skipped %d order(s) cleared from the platform by staff', $this->cleared);
         }
         foreach ($this->refused as $id => $reasons) {
             $lines[] = sprintf('REFUSED Pancake order %s: %s', $id, implode('; ', $reasons));
