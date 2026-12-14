@@ -43,6 +43,30 @@ final class OrderConfirmationTemplate
     public const TEMPLATE_ID = 'tpl_order_confirmation_en_ph';
 
     /**
+     * "Received", not "confirmed": the owner's wording (2026-12-14). At this
+     * point the shop has only received the order; "confirmed" is a later
+     * step with its own text, and saying it first would make that text
+     * meaningless.
+     */
+    public const BODY = '{{brand_name}}: Hi {{customer_name}}, we received your order {{order_number}} '
+        . '({{item_summary}}). Please prepare {{total_payable}} '
+        . 'for payment on delivery to {{delivery_address}}. '
+        . 'If everything is correct, no action is needed. '
+        . 'You can reply to this message if anything needs to change. '
+        . 'Questions: {{support_contact}}';
+
+    /**
+     * The version 1 default, which said "is confirmed". Kept only so that
+     * `install` can recognise an unedited copy of it and upgrade it.
+     */
+    public const BODY_V1 = '{{brand_name}}: Hi {{customer_name}}, your order {{order_number}} '
+        . '({{item_summary}}) is confirmed. Please prepare {{total_payable}} '
+        . 'for payment on delivery to {{delivery_address}}. '
+        . 'If everything is correct, no action is needed. '
+        . 'You can reply to this message if anything needs to change. '
+        . 'Questions: {{support_contact}}';
+
+    /**
      * The default English template.
      *
      * A starting point stored as data on first run, not a hard-coded message:
@@ -51,13 +75,6 @@ final class OrderConfirmationTemplate
      */
     public static function default(int $nowMillis): SmsTemplate
     {
-        $body = '{{brand_name}}: Hi {{customer_name}}, your order {{order_number}} '
-            . '({{item_summary}}) is confirmed. Please prepare {{total_payable}} '
-            . 'for payment on delivery to {{delivery_address}}. '
-            . 'If everything is correct, no action is needed. '
-            . 'You can reply to this message if anything needs to change. '
-            . 'Questions: {{support_contact}}';
-
         return new SmsTemplate(
             templateId: self::TEMPLATE_ID,
             category: TemplateCategory::ORDER_CONFIRMATION,
@@ -65,7 +82,7 @@ final class OrderConfirmationTemplate
             description: 'Sent once at ORDER_CREATED. Awareness without requiring a click - '
                 . 'the customer must be able to recognise the order without opening anything.',
             language: 'en-PH',
-            body: $body,
+            body: self::BODY,
             variables: [
                 TemplateVariable::required('brand_name', 'The seller, first in the body - there is no sender ID'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),

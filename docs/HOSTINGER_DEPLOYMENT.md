@@ -438,6 +438,11 @@ why it helps prevent RTS (CLAUDE.md §2):
 | Shipped (2) | `COURIER_HANDOVER` | "naipadala na po … via J&T, tracking no. … sagutin ang tawag ng rider." | Prevents "unknown parcel" refusals and unanswered rider calls |
 | Received / Collected money (3, 16) | `DELIVERED` | "na-deliver na po … May tanong? Mag-reply lang po dito." | Closes the loop; a customer who did not get it can say so |
 
+The first text, sent when the order is created, now says **"we received your order"** instead
+of "is confirmed" (owner's wording, 2026-12-14): the order is only received at that point, and
+"confirmed" has its own text later. `install` rewords an unedited copy of the old first text as
+version 2; a first text an administrator edited is left alone.
+
 Rules built in:
 
 - **Only after the awareness text.** An order gets status texts only if its awareness text was

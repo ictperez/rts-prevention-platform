@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Rts\Application\App;
 use Rts\Application\Gates;
+use Rts\Application\TestOrders;
 use Rts\Domain\Messaging\MessageStatus;
 use Rts\Domain\Messaging\SendOutcome;
 use Rts\Domain\Order\Customer;
@@ -231,6 +232,58 @@ final class AwarenessMessageTest extends TestCase
 
         self::assertFalse($result->rendered);
         self::assertStringContainsString('no enabled ORDER_CONFIRMATION template', $result->reason);
+    }
+
+    // ---- wording ----
+
+    #[Test]
+    public function the_first_text_says_received_not_confirmed(): void
+    {
+        $app = $this->app();
+        $app->orderService->recordNewOrder($this->order(), self::NOW);
+        $body = $app->messages->outboxForOrder('ord_1')[0]['body'];
+
+        self::assertStringContainsString('we received your order ord_1', $body);
+        self::assertStringNotContainsString('confirmed', $body);
+    }
+
+    #[Test]
+    public function install_upgrades_an_unedited_confirmed_wording_to_received(): void
+    {
+        $app = $this->app();
+        $old = OrderConfirmationTemplate::default(self::NOW);
+        $app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+            $old->templateId, $old->category, $old->name, $old->description, $old->language,
+            OrderConfirmationTemplate::BODY_V1, $old->variables, $old->messageClass,
+            $old->expectedReplyContext, $old->enabled, $old->maxLength, 1,
+            self::NOW, self::NOW, 'system',
+        ));
+
+        (new TestOrders($app))->installDefaults(self::NOW + 1000);
+        $upgraded = $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
+
+        self::assertSame(OrderConfirmationTemplate::BODY, $upgraded->body);
+        self::assertSame(2, $upgraded->version);
+
+        (new TestOrders($app))->installDefaults(self::NOW + 2000);
+        self::assertSame(2, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->version, 'idempotent');
+    }
+
+    #[Test]
+    public function install_leaves_an_edited_first_text_alone(): void
+    {
+        $app = $this->app();
+        $edited = OrderConfirmationTemplate::default(self::NOW)->withBody(
+            '{{brand_name}}: {{customer_name}} {{order_number}} {{item_summary}} {{total_payable}} '
+            . '{{delivery_address}} {{support_contact}}',
+            'operator',
+            self::NOW,
+        );
+        $app->templates->save($edited);
+
+        (new TestOrders($app))->installDefaults(self::NOW + 1000);
+
+        self::assertSame($edited->body, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->body);
     }
 
     // ---- editing ----

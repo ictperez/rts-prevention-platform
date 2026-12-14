@@ -40,8 +40,16 @@ final class TestOrders
      */
     public function installDefaults(int $nowMillis): void
     {
-        if ($this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID) === null) {
+        $awareness = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
+        if ($awareness === null) {
             $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
+        } elseif ($awareness->body === OrderConfirmationTemplate::BODY_V1) {
+            // The old "is confirmed" default, never edited: reword it to
+            // "received" as a new version. Any other body is an
+            // administrator's edit and is left alone.
+            $this->app->templates->save(
+                $awareness->withBody(OrderConfirmationTemplate::BODY, 'system', $nowMillis),
+            );
         }
         if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null) {
             $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated($nowMillis));
