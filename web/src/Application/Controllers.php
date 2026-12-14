@@ -229,7 +229,8 @@ final class Controllers
         return $router;
     }
 
-    private function dashboard(): array
+    /** @param array<string,mixed> $server */
+    private function dashboard(array $params = [], array $body = [], array $server = []): array
     {
         $atRisk = array_values(array_filter(
             $this->app->orders->atOrAboveRisk(RiskLevel::MEDIUM, 60),
@@ -248,15 +249,14 @@ final class Controllers
 
         // Order numbers and the first step, only for orders the to-do names.
         $numbers = [];
-        $firstSteps = [];
+        $mainReasons = [];
         foreach ($atRisk as $o) {
             $numbers[$o->orderId] = $o->pancakeOrderId ?? $o->orderId;
         }
         foreach (array_slice($atRisk, 0, 20) as $o) {
             foreach ($this->app->orders->latestRiskAssessment($o->orderId)?->reasons ?? [] as $r) {
-                $step = \Rts\Domain\Risk\ReasonCode::tryFrom($r['code'])?->nextStep() ?? '';
-                if ($step !== '') {
-                    $firstSteps[$o->orderId] = $step;
+                if (($r['points'] ?? 0) > 0 && ($r['explain'] ?? '') !== '') {
+                    $mainReasons[$o->orderId] = mb_strtolower(mb_substr($r['explain'], 0, 1)) . mb_substr($r['explain'], 1);
                     break;
                 }
             }
@@ -281,7 +281,7 @@ final class Controllers
                 $atRisk,
                 $numbers,
                 $customers,
-                $firstSteps,
+                $mainReasons,
                 $role->canConfigure() ? $this->app->stores->unassignedKeys(20) : [],
                 $this->now(),
                 $role->canAct(),
@@ -290,14 +290,13 @@ final class Controllers
             'stateCounts' => $this->app->orders->countsByState(),
             'riskCounts' => $this->app->orders->countsByRiskLevel(),
             'messageCounts' => $this->app->messages->countsByStatus(),
-            'atRisk' => array_slice($atRisk, 0, 12),
+            'showAll' => ($this->queryOf($server)['all'] ?? '') === '1',
             'atRiskTotal' => count($atRisk),
             'customers' => $customers,
             'transport' => $this->app->sms->transportName(),
             'gates' => $this->app->gates->toArray(),
             'recipientScope' => $this->app->gates->recipientScopeSummary(),
             'recentTotal' => $today['total'],
-            'conversations' => array_slice($chats, 0, 6),
         ]));
     }
 

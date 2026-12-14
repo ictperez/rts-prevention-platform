@@ -3,7 +3,6 @@
   <div>
     <h1>Customers</h1>
   </div>
-  <p class="sub">Phone numbers are always shown masked, here and in every log. A customer who asked not to be texted is never texted again.</p>
 </div>
 <div class="card flush">
 <?php if ($customers === []): ?>

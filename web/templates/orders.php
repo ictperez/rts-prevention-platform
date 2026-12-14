@@ -16,7 +16,6 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
   <div>
     <h1>Orders</h1>
   </div>
-  <p class="sub">Every order from Pancake POS. Open one to see why it is flagged and what to do. Tabs follow the Pancake statuses.</p>
 </div>
 
 <nav class="tabs" aria-label="Order status">

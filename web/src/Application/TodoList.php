@@ -13,12 +13,12 @@ use Rts\Domain\Order\Order;
 use Rts\Domain\Order\RiskLevel;
 
 /**
- * The dashboard to-do: what a person should do now, most urgent first.
+ * The dashboard to-do: one line per task, most urgent first.
  *
- * Each item names the actual orders or customers (up to three) so the work
- * can start from the dashboard. An order appears under one item only, the most
- * urgent one, so the list does not count the same job twice. Pure: the
- * controller gathers the data, this decides the order and the wording.
+ * Each task starts with what to do ("Reply to Ana Cruz"), says the minimum
+ * about why, and links straight to where it is done. An order appears once,
+ * under its most urgent task. Pure: the controller gathers the data, this
+ * decides the order and the words.
  */
 final class TodoList
 {
@@ -26,10 +26,8 @@ final class TodoList
     public const TODAY = 'today';
     public const LATER = 'later';
 
-    /** A customer waiting longer than this makes the chats item urgent. */
+    /** A customer waiting longer than this is urgent. */
     public const CHAT_URGENT_AFTER_MS = 2 * 3_600_000;
-
-    private const SHOW = 3;
 
     /**
      * @param list<Conversation> $waitingChats conversations that need a person
@@ -38,9 +36,9 @@ final class TodoList
      * @param list<Order> $flagged open orders at Medium risk or above, worst first
      * @param array<string,string> $orderNumbers order id => number shown to staff
      * @param array<string,string> $customerNames customer id => name
-     * @param array<string,string> $firstSteps order id => the first thing to do
+     * @param array<string,string> $mainReasons order id => its main reason, in words
      * @param list<array{key:string,orders:int}> $unlinkedPages
-     * @return list<array{urgency:string,icon:string,title:string,why:string,href:string,cta:string,items:list<array{href:string,label:string,meta:string}>,more:int}>
+     * @return list<array{urgency:string,icon:string,title:string,meta:string,href:string,button:string}>
      */
     public static function build(
         array $waitingChats,
@@ -49,203 +47,150 @@ final class TodoList
         array $flagged,
         array $orderNumbers,
         array $customerNames,
-        array $firstSteps,
+        array $mainReasons,
         array $unlinkedPages,
         int $nowMillis,
         bool $canAct,
         bool $canConfigure,
     ): array {
-        $todo = [];
+        $tasks = [];
         $taken = [];
         $number = static fn (string $orderId): string => 'Order ' . ($orderNumbers[$orderId] ?? $orderId);
+        $name = static fn (string $customerId): string => $customerNames[$customerId] ?? '';
         $orderHref = static fn (string $orderId): string => '/orders/' . rawurlencode($orderId);
-        $verb = static fn (string $action): string => $canAct ? $action : 'See them';
+        $button = static fn (string $action): string => $canAct ? $action : 'Open';
+        $meta = static fn (string ...$parts): string => implode(' · ', array_filter($parts, static fn (string $p): bool => $p !== ''));
+        $add = static function (string $urgency, string $icon, string $title, string $meta, string $href, string $button) use (&$tasks): void {
+            $tasks[] = ['urgency' => $urgency, 'icon' => $icon, 'title' => $title, 'meta' => $meta, 'href' => $href, 'button' => $button];
+        };
 
-        // 1. Orders the customer will not accept: stop them before they ship.
+        // Orders the customer will not accept: stop them before they ship.
         $stop = [];
         foreach ($pendingChanges as $r) {
             if ($r->field === ChangeField::CANCELLATION && !isset($stop[$r->orderId])) {
-                $stop[$r->orderId] = ['since' => $r->createdAtMillis, 'meta' => 'customer asked to cancel'];
+                $stop[$r->orderId] = [$r->createdAtMillis, $r->customerId, 'asked to cancel'];
             }
         }
         foreach ($openCases as $c) {
             if (($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER) && !isset($stop[$c->orderId])) {
-                $stop[$c->orderId] = ['since' => $c->createdAtMillis, 'meta' => lcfirst($c->type->describe())];
+                $stop[$c->orderId] = [$c->createdAtMillis, $c->customerId, $c->classificationIntent === 'DID_NOT_ORDER' ? 'says they did not order' : 'will not accept it'];
             }
         }
-        if ($stop !== []) {
-            uasort($stop, static fn (array $a, array $b): int => $a['since'] <=> $b['since']);
-            $items = [];
-            foreach ($stop as $orderId => $s) {
-                $taken[$orderId] = true;
-                $items[] = ['href' => $orderHref($orderId), 'label' => $number($orderId), 'meta' => $s['meta']];
-            }
-            $todo[] = self::item(
-                self::URGENT,
-                'alert',
-                self::plural(count($stop), 'order') . ' to stop before ' . (count($stop) === 1 ? 'it ships' : 'they ship'),
-                'The customer will not accept ' . (count($stop) === 1 ? 'it' : 'them') . '. Hold or cancel in Pancake before packing; a refused parcel is paid for both ways.',
-                '/interventions',
-                $verb('Open cases'),
-                $items,
-            );
+        uasort($stop, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        foreach ($stop as $orderId => [, $customerId, $why]) {
+            $taken[$orderId] = true;
+            $add(self::URGENT, 'alert', 'Stop ' . lcfirst($number($orderId)) . ' before it ships', $meta($name($customerId), $why), $orderHref($orderId), 'Open');
         }
 
-        // 2. Customers waiting for a reply, longest wait first.
-        if ($waitingChats !== []) {
-            $since = static fn (Conversation $c): int => $c->lastInboundAtMillis ?? $c->updatedAtMillis;
-            usort($waitingChats, static fn (Conversation $a, Conversation $b): int => $since($a) <=> $since($b));
-            $oldest = $nowMillis - $since($waitingChats[0]);
-            $items = [];
-            foreach ($waitingChats as $c) {
-                if ($c->orderId !== null) {
-                    $taken[$c->orderId] = true;
-                }
-                $items[] = [
-                    'href' => '/conversations/' . rawurlencode($c->conversationId),
-                    'label' => $customerNames[$c->customerId] ?? 'Customer',
-                    'meta' => 'waiting ' . self::duration($nowMillis - $since($c)),
-                ];
-            }
-            $n = count($waitingChats);
-            $todo[] = self::item(
-                $oldest >= self::CHAT_URGENT_AFTER_MS ? self::URGENT : self::TODAY,
-                'chat',
-                self::plural($n, 'customer') . ' waiting for a reply',
-                'Longest wait: ' . self::duration($oldest) . '. A quick answer keeps the customer ready to receive the parcel.',
-                '/conversations',
-                $verb('Answer'),
-                $items,
-            );
-        }
-
-        // 3. Cases past their due time, then 5. the rest of the open cases.
-        $overdue = [];
-        $other = [];
-        foreach ($openCases as $c) {
-            if (isset($taken[$c->orderId])) {
-                continue;
-            }
-            if ($c->isOverdue($nowMillis)) {
-                $overdue[] = $c;
-            } else {
-                $other[] = $c;
-            }
-        }
-        $caseItem = static function (RtsIntervention $c) use ($number, $orderHref, $nowMillis): array {
-            return [
-                'href' => $orderHref($c->orderId),
-                'label' => $number($c->orderId),
-                'meta' => lcfirst($c->type->describe()) . ($c->isOverdue($nowMillis) && $c->dueAtMillis !== null
-                    ? ' · due ' . self::duration($nowMillis - $c->dueAtMillis) . ' ago' : ''),
-            ];
-        };
-        if ($overdue !== []) {
-            usort($overdue, static fn (RtsIntervention $a, RtsIntervention $b): int => (int) $a->dueAtMillis <=> (int) $b->dueAtMillis);
-            foreach ($overdue as $c) {
+        // Customers waiting for a reply, longest wait first.
+        $since = static fn (Conversation $c): int => $c->lastInboundAtMillis ?? $c->updatedAtMillis;
+        usort($waitingChats, static fn (Conversation $a, Conversation $b): int => $since($a) <=> $since($b));
+        foreach ($waitingChats as $c) {
+            if ($c->orderId !== null) {
                 $taken[$c->orderId] = true;
             }
-            $todo[] = self::item(
-                self::URGENT,
-                'clock',
-                self::plural(count($overdue), 'case') . ' past due',
-                'These were due to be sorted already. Each one says what to do.',
-                '/interventions',
-                $verb('Follow up'),
-                array_map($caseItem, $overdue),
+            $waited = $nowMillis - $since($c);
+            $add(
+                $waited >= self::CHAT_URGENT_AFTER_MS ? self::URGENT : self::TODAY,
+                'chat',
+                'Reply to ' . ($name($c->customerId) !== '' ? $name($c->customerId) : 'a customer'),
+                'waiting ' . self::duration($waited),
+                '/conversations/' . rawurlencode($c->conversationId),
+                $button('Reply'),
             );
         }
 
-        // 4. Corrections waiting for a decision.
+        // Cases: the one thing to do about an at-risk order.
+        $cases = array_values(array_filter($openCases, static fn (RtsIntervention $c): bool => !isset($taken[$c->orderId])));
+        usort($cases, static fn (RtsIntervention $a, RtsIntervention $b): int => [!$a->isOverdue($nowMillis), $a->dueAtMillis ?? PHP_INT_MAX] <=> [!$b->isOverdue($nowMillis), $b->dueAtMillis ?? PHP_INT_MAX]);
+        foreach ($cases as $c) {
+            $taken[$c->orderId] = true;
+            $overdue = $c->isOverdue($nowMillis);
+            $add(
+                $overdue ? self::URGENT : self::TODAY,
+                $overdue ? 'clock' : 'flag',
+                self::caseTask($c->type),
+                $meta($number($c->orderId), $name($c->customerId), $overdue && $c->dueAtMillis !== null ? 'overdue ' . self::duration($nowMillis - $c->dueAtMillis) : ''),
+                $orderHref($c->orderId),
+                $button('Open'),
+            );
+        }
+
+        // Corrections the customer sent, oldest first.
         $changes = array_values(array_filter(
             $pendingChanges,
             static fn (OrderChangeRequest $r): bool => $r->field !== ChangeField::CANCELLATION && !isset($taken[$r->orderId]),
         ));
-        if ($changes !== []) {
-            usort($changes, static fn (OrderChangeRequest $a, OrderChangeRequest $b): int => $a->createdAtMillis <=> $b->createdAtMillis);
-            $items = [];
-            foreach ($changes as $r) {
-                $taken[$r->orderId] = true;
-                $items[] = [
-                    'href' => $orderHref($r->orderId),
-                    'label' => $number($r->orderId),
-                    'meta' => mb_strtolower($r->field->label()) . ' · ' . self::duration($nowMillis - $r->createdAtMillis),
-                ];
-            }
-            $todo[] = self::item(
+        usort($changes, static fn (OrderChangeRequest $a, OrderChangeRequest $b): int => $a->createdAtMillis <=> $b->createdAtMillis);
+        foreach ($changes as $r) {
+            $taken[$r->orderId] = true;
+            $add(
                 self::TODAY,
                 'edit',
-                self::plural(count($changes), 'correction') . ' to decide',
-                'Customers sent new details. Fix them in Pancake before the parcel is packed, then mark them done.',
+                'Review the new ' . self::fieldWord($r->field),
+                $meta($number($r->orderId), $name($r->customerId), self::duration($nowMillis - $r->createdAtMillis) . ' ago'),
                 '/changes',
-                $verb('Review'),
-                $items,
+                $button('Review'),
             );
         }
 
-        if ($other !== []) {
-            foreach ($other as $c) {
-                $taken[$c->orderId] = true;
+        // Flagged orders nobody is working on yet.
+        foreach ($flagged as $o) {
+            if (isset($taken[$o->orderId])) {
+                continue;
             }
-            $todo[] = self::item(
-                self::TODAY,
-                'flag',
-                self::plural(count($other), 'open case') . ' on at-risk orders',
-                'Contact the customer or fix the order, then press Done or Could not sort it.',
-                '/interventions',
-                $verb('Follow up'),
-                array_map($caseItem, $other),
+            $add(
+                $o->riskLevel === RiskLevel::CRITICAL ? self::URGENT : self::TODAY,
+                'box',
+                'Check ' . lcfirst($number($o->orderId)),
+                $meta($name($o->customerId), ucfirst(strtolower($o->riskLevel->value)) . ' risk', $mainReasons[$o->orderId] ?? ''),
+                $orderHref($o->orderId),
+                $button('Open'),
             );
         }
 
-        // 6. Flagged orders nobody is working on yet.
-        $untouched = array_values(array_filter($flagged, static fn (Order $o): bool => !isset($taken[$o->orderId])));
-        if ($untouched !== []) {
-            $critical = false;
-            $items = [];
-            foreach ($untouched as $o) {
-                $critical = $critical || $o->riskLevel === RiskLevel::CRITICAL;
-                $step = $firstSteps[$o->orderId] ?? '';
-                $items[] = [
-                    'href' => $orderHref($o->orderId),
-                    'label' => $number($o->orderId) . (isset($customerNames[$o->customerId]) ? ' · ' . $customerNames[$o->customerId] : ''),
-                    'meta' => ucfirst(strtolower($o->riskLevel->value)) . ' risk' . ($step !== '' ? ': ' . $step : ''),
-                ];
+        // Setup: a page without a store sends texts without a store name.
+        if ($canConfigure) {
+            foreach ($unlinkedPages as $p) {
+                $page = str_starts_with($p['key'], 'page:') ? substr($p['key'], 5) : $p['key'];
+                $add(self::LATER, 'store', 'Link “' . $page . '” to a store', $p['orders'] . ' order' . ($p['orders'] === 1 ? '' : 's'), '/stores', 'Link');
             }
-            $todo[] = self::item(
-                $critical ? self::URGENT : self::TODAY,
-                'alert',
-                self::plural(count($untouched), 'flagged order') . ' nobody is working on',
-                'No case, chat or correction is open on ' . (count($untouched) === 1 ? 'it' : 'them') . ' yet. Do the first step shown.',
-                '/orders?attention=1&sort=risk',
-                $verb('Check them'),
-                $items,
-            );
-        }
-
-        // 7. Setup: pages without a store send texts without a store name.
-        if ($canConfigure && $unlinkedPages !== []) {
-            $orders = array_sum(array_column($unlinkedPages, 'orders'));
-            $todo[] = self::item(
-                self::LATER,
-                'store',
-                self::plural(count($unlinkedPages), 'page') . ' not linked to a store',
-                'Texts for their ' . self::plural($orders, 'order') . ' start without a store name.',
-                '/stores',
-                'Link them',
-                array_map(static fn (array $p): array => [
-                    'href' => '/stores',
-                    'label' => str_starts_with($p['key'], 'page:') ? substr($p['key'], 5) : $p['key'],
-                    'meta' => self::plural($p['orders'], 'order'),
-                ], $unlinkedPages),
-            );
         }
 
         $rank = [self::URGENT => 0, self::TODAY => 1, self::LATER => 2];
-        $position = array_flip(array_keys($todo));
-        uksort($todo, static fn (int $a, int $b): int => [$rank[$todo[$a]['urgency']], $position[$a]] <=> [$rank[$todo[$b]['urgency']], $position[$b]]);
+        $position = array_flip(array_keys($tasks));
+        uksort($tasks, static fn (int $a, int $b): int => [$rank[$tasks[$a]['urgency']], $position[$a]] <=> [$rank[$tasks[$b]['urgency']], $position[$b]]);
 
-        return array_values($todo);
+        return array_values($tasks);
+    }
+
+    /** A case as a short thing to do. */
+    public static function caseTask(InterventionType $type): string
+    {
+        return match ($type) {
+            InterventionType::VERIFY_CONTACT => 'Check the phone number',
+            InterventionType::COMPLETE_ADDRESS => 'Get the full address',
+            InterventionType::CONFIRM_INTENT => 'Confirm the customer still wants it',
+            InterventionType::RESCHEDULE_DELIVERY => 'Agree a delivery time',
+            InterventionType::HOLD_DISPATCH => 'Hold the order before it ships',
+            InterventionType::RECOVER_FAILED_DELIVERY => 'Rebook the failed delivery',
+            InterventionType::LAST_CHANCE_CONTACT => 'Call before it is returned',
+            InterventionType::CANCEL_ORDER => 'Cancel the order in Pancake',
+        };
+    }
+
+    private static function fieldWord(ChangeField $field): string
+    {
+        return match ($field) {
+            ChangeField::ADDRESS_LINE => 'address',
+            ChangeField::BARANGAY => 'barangay',
+            ChangeField::CITY_MUNICIPALITY => 'city',
+            ChangeField::PROVINCE => 'province',
+            ChangeField::CONTACT_NUMBER => 'phone number',
+            ChangeField::RECIPIENT_NAME => 'receiver',
+            ChangeField::ITEMS => 'items',
+            ChangeField::CANCELLATION => 'cancellation',
+        };
     }
 
     /** How long, in a few words: "40 min", "3 h", "2 days". */
@@ -259,28 +204,5 @@ final class TodoList
             $m < 1440 => intdiv($m, 60) . ' h',
             default => intdiv($m, 1440) . (intdiv($m, 1440) === 1 ? ' day' : ' days'),
         };
-    }
-
-    private static function plural(int $n, string $word): string
-    {
-        return $n . ' ' . $word . ($n === 1 ? '' : 's');
-    }
-
-    /**
-     * @param list<array{href:string,label:string,meta:string}> $items
-     * @return array{urgency:string,icon:string,title:string,why:string,href:string,cta:string,items:list<array{href:string,label:string,meta:string}>,more:int}
-     */
-    private static function item(string $urgency, string $icon, string $title, string $why, string $href, string $cta, array $items): array
-    {
-        return [
-            'urgency' => $urgency,
-            'icon' => $icon,
-            'title' => $title,
-            'why' => $why,
-            'href' => $href,
-            'cta' => $cta,
-            'items' => array_slice($items, 0, self::SHOW),
-            'more' => max(0, count($items) - self::SHOW),
-        ];
     }
 }

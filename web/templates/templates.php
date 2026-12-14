@@ -4,8 +4,6 @@ $canEdit = isset($staffRole) && $staffRole->canConfigure(); ?>
   <div>
     <h1>SMS templates</h1>
   </div>
-  <p class="sub">The wording customers receive, one template per order status. Each edit is saved as a new version, so a text sent last month can still be explained.
-    <?= $canEdit ? '' : 'Supervisors and admins can edit.' ?></p>
 </div>
 
 <?php if ($templates === []): ?>

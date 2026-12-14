@@ -3,7 +3,6 @@
   <div>
     <h1>Staff accounts</h1>
   </div>
-  <p class="sub">Everyone who works on the platform has their own sign-in, so every action is recorded under their name.</p>
 </div>
 
 <details class="help-box">

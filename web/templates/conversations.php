@@ -4,7 +4,6 @@ $tabs = ['attention' => 'Needs reply', 'waiting' => 'Waiting on customer', 'done
   <div>
     <h1>Conversations</h1>
   </div>
-  <p class="sub">Texts from customers. Answer the ones under <strong>Needs reply</strong> first: a reply like "wala ako sa bahay bukas" warns us the delivery will fail, hours before it does.</p>
 </div>
 
 <nav class="tabs" aria-label="Show">

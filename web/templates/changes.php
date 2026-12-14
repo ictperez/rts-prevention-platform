@@ -9,8 +9,6 @@ $tone = static fn (string $s): string => $s === 'APPLIED' ? 'SUCCESS' : ($s === 
   <div>
     <h1>Corrections</h1>
   </div>
-  <p class="sub">What customers asked us to fix. Each one is only a <strong>request</strong>, never a change:
-    nothing on an order changes until a person approves it, and every change is recorded. Make the change in Pancake.</p>
 </div>
 
 <div class="row-gap" style="margin-bottom:14px">
@@ -40,6 +38,7 @@ $tone = static fn (string $s): string => $s === 'APPLIED' ? 'SUCCESS' : ($s === 
         </tr>
       <?php endforeach; ?>
     </table></div>
+    <p class="muted small" style="padding:10px 18px 14px;margin:0">Nothing changes on an order until a person makes the change in Pancake.</p>
   <?php endif; ?>
 </div>
 

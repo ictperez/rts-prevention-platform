@@ -4,13 +4,12 @@ $keptN = count($preview['kept']); ?>
 <div class="crumb"><a href="/stores"><?= T::icon('back') ?>Stores</a></div>
 <div class="page-head">
   <div><h1>Clear orders from “<?= T::e(T::source($key)) ?>”</h1></div>
-  <p class="sub">Use this for a checkout or page name that is no longer used. It removes the orders from this platform only.
-    Pancake keeps every order as it is, and these orders are not brought back by the next sync.</p>
 </div>
 
-<div class="card <?= $clearN > 0 ? 'badline' : 'accent' ?>">
+<div class="card">
   <h2>What will happen</h2>
   <ul class="reasons">
+    <li>Only this platform's copy is removed. Pancake keeps every order as it is, and the next sync does not bring these back.</li>
     <li><strong><?= $clearN ?></strong> order<?= $clearN === 1 ? '' : 's' ?> removed from this platform, with their timeline, risk history, unsent texts and cases.</li>
     <?php if ($preview['stillMoving'] > 0): ?>
       <li><strong><?= (int) $preview['stillMoving'] ?></strong> of them are not delivered, returned or cancelled yet. Once cleared, nobody here watches them for return risk.</li>
@@ -51,7 +50,7 @@ $keptN = count($preview['kept']); ?>
 
 <?php if ($clearN > 0): ?>
 <div class="card flush">
-  <h2>To be cleared <span class="muted small">newest first<?= $clearN > 50 ? ', first 50 of ' . $clearN : '' ?></span></h2>
+  <h2>To be cleared<?= $clearN > 50 ? ' <span class="muted small">first 50 of ' . $clearN . '</span>' : '' ?></h2>
   <div class="table-wrap"><table class="rtable click">
     <tr class="head"><th>Order</th><th>Status</th><th>Created</th></tr>
     <?php foreach (array_slice($preview['clear'], 0, 50) as $o):

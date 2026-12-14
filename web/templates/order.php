@@ -18,7 +18,7 @@ foreach ($reasons as $r) {
         $steps[] = $step;
     }
 }
-$line = match ($order->riskLevel->value) { 'CRITICAL', 'HIGH' => 'badline', 'MEDIUM' => 'warnline', default => 'accent' }; ?>
+?>
 <div class="crumb"><a href="/orders"><?= T::icon('back') ?>All orders</a></div>
 <div class="page-head">
   <div>
@@ -33,7 +33,7 @@ $line = match ($order->riskLevel->value) { 'CRITICAL', 'HIGH' => 'badline', 'MED
   </p>
 </div>
 
-<div class="card <?= $line ?>">
+<div class="card">
   <h2>What to do next</h2>
   <?php if (!$open): ?>
     <p class="muted">Nothing. This order is finished (<?= T::e(strtolower(T::status($order->lifecycleState))) ?>).</p>

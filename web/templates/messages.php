@@ -3,8 +3,6 @@
   <div>
     <h1>Texts sent</h1>
   </div>
-  <p class="sub">Every text the platform made, and every text customers sent in. The full conversation with one customer is on Conversations.
-    Sent through: <?= T::e($transport) ?>.</p>
 </div>
 
 <div class="card">

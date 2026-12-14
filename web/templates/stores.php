@@ -7,8 +7,6 @@ $describe = static fn (string $key): string => T::source($key); ?>
   <div>
     <h1>Stores</h1>
   </div>
-  <p class="sub">Each order remembers the Facebook page or account it came from in Pancake. Link each page to a store: that store's
-    name then starts every text to its customers, and orders can be filtered and sorted by store.</p>
 </div>
 
 <details class="help-box" <?= $stores === [] ? 'open' : '' ?>>

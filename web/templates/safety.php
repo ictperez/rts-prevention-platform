@@ -13,8 +13,6 @@ $guards = [
   <div>
     <h1>Safety switches</h1>
   </div>
-  <p class="sub">Everything that reaches outside the platform has a switch. Each one starts in its safe position, and if a setting is missing or
-    unreadable it counts as safe. Only the owner changes them, in the server's settings file; this screen shows where they stand.</p>
 </div>
 <div class="card flush">
   <div class="table-wrap"><table class="rtable">

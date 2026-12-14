@@ -17,8 +17,7 @@
   .brand { text-align: center; margin-bottom: 22px; }
   .brand img { height: 22px; width: auto; }
   form { background: #fff; border: 1px solid #1E293B; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
-  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
-  p.sub { color: #475569; margin: 0 0 18px; font-size: 14.5px; }
+  h1 { font-size: 24px; margin: 0 0 16px; letter-spacing: -.02em; }
   label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; color: #334155; }
   input { width: 100%; font: inherit; padding: 11px 12px; min-height: 46px; border: 1.5px solid #CBD5E1; border-radius: 8px; }
   input:focus { outline: none; border-color: #00826F; box-shadow: 0 0 0 3px rgba(0,130,111,.16); }
@@ -35,7 +34,6 @@
   <div class="brand"><img src="/assets/velotix-logo-white.png" alt="Velotix" width="169" height="22"></div>
   <form method="post" action="/login">
     <h1>Sign in</h1>
-    <p class="sub">For Velotix staff. Use the email and password your admin gave you.</p>
     <?php if (($error ?? '') !== ''): ?>
       <div class="error" role="alert"><?= T::e($error) ?></div>
     <?php endif; ?>

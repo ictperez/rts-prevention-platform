@@ -3,8 +3,6 @@
   <div>
     <h1>Automations</h1>
   </div>
-  <p class="sub">The rules that send texts on their own: <strong>when</strong> an order reaches a status, <strong>if</strong> the conditions hold,
-    <strong>then</strong> do the actions. Rules are settings, not code, so they cannot run anything else. Every text still passes the safety switches.</p>
 </div>
 
 <div class="card">

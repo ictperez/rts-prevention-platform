@@ -717,3 +717,14 @@ cd ~/rts-app && php bin/console orders:clear-source "Healwell Checkout v3" "gent
 Names match whatever the letter case. If the numbers look right, run the same line again with
 `--confirm` at the end. To undo, put the backup back (§10.5).
 
+**Dashboard redesign (owner, same day):** *"I still don't like Your to-do ... it looks wordy or
+overwhelming"*, *"remove the highlight at the left"*, *"remove similar subtexts under header on
+all pages"*, *"it's not inviting"*. The dashboard now opens with a dark Velotix band holding the
+date, the texts on/off switch and the four numbers. Under it, **To do** is one line per task,
+starting with what to do ("Reply to Maria Santos", "Check order 5003", "Get the full address"),
+with an icon coloured by urgency and one button; the first 8 show, with "Show all". Beside it,
+**Orders by risk** is a thin bar split by level with a labelled count for each, and **Texts**
+counts texts by status. The coloured left edges on cards and the explanation lines under every
+page heading are gone; the Corrections page keeps one line saying nothing changes on an order
+until a person changes it in Pancake.
+

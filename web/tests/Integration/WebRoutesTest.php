@@ -94,9 +94,9 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/')['body'];
 
-        self::assertStringContainsString('Needs attention', $body);
-        self::assertStringContainsString('ord_1', $body);
-        self::assertStringContainsString('HIGH', $body);
+        self::assertStringContainsString('To do', $body);
+        self::assertStringContainsString('Check order ord_1', $body);
+        self::assertStringContainsString('High risk', $body);
     }
 
     #[Test]
@@ -106,7 +106,7 @@ final class WebRoutesTest extends TestCase
         // capable of messaging a customer right now.
         $body = $this->get('/')['body'];
 
-        self::assertStringContainsString('Texts are not being sent', $body);
+        self::assertStringContainsString('Texts off', $body);
         self::assertStringContainsString('FAKE', $body);
     }
 
@@ -158,9 +158,9 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/')['body']; // ord_1 is stored at High risk
 
-        self::assertStringContainsString('Your to-do', $body);
-        self::assertStringContainsString('nobody is working on', $body);
+        self::assertStringContainsString('Check order ord_1', $body);
         self::assertStringContainsString('href="/orders/ord_1"', $body);
+        self::assertStringNotContainsString('border-left: 4px', $body, 'no coloured edge on cards');
     }
 
     #[Test]
@@ -336,8 +336,14 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/changes')['body'];
 
-        self::assertStringContainsString('never a change', $body);
-        self::assertStringContainsString('nothing on an order changes until a person approves', $body);
+        $this->app->changeRequests->save(new \Rts\Domain\Change\OrderChangeRequest(
+            'req_1', 'ord_1', 'cus_1', \Rts\Domain\Change\ChangeField::BARANGAY, 'Poblacion', 'San Antonio',
+            \Rts\Domain\Change\ChangeSource::INBOUND_SMS, 'ref', \Rts\Domain\Change\ReviewRoute::HUMAN, 'HIGH', 1_700_000_000_000,
+        ));
+
+        $body = $this->get('/changes')['body'];
+
+        self::assertStringContainsString('Nothing changes on an order until a person makes the change in Pancake', $body);
     }
 
     #[Test]

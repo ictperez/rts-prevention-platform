@@ -5,7 +5,6 @@ $tone = static fn (string $s): string => $s === 'OPEN' ? 'FAILED' : ($s === 'RES
   <div>
     <h1>Cases</h1>
   </div>
-  <p class="sub">A case is one at-risk order and the one thing to do about it. Overdue cases come first. When you have dealt with it, close it and say what happened.</p>
 </div>
 
 <div class="row-gap" style="margin-bottom:14px">
@@ -19,7 +18,7 @@ $tone = static fn (string $s): string => $s === 'OPEN' ? 'FAILED' : ($s === 'RES
   <div class="card"><div class="empty"><strong>No open cases</strong>A case opens on its own when an order is at High risk or a customer's reply needs a person.</div></div>
 <?php else: ?>
   <?php foreach ($queue as $i): $o = $orders[$i->orderId] ?? null; $overdue = $i->dueAtMillis !== null && $i->isOverdue($now); ?>
-    <div class="card <?= $overdue ? 'badline' : 'warnline' ?>">
+    <div class="card">
       <div class="row-gap">
         <strong style="font-size:16px"><?= T::e($i->type->describe()) ?></strong>
         <?php if ($i->dueAtMillis !== null): ?>

@@ -3,126 +3,115 @@ $sending = !empty($gates['SMS_ALLOW_SEND']);
 $chats = (int) ($navCounts['conversations'] ?? 0);
 $highCritical = (int) (($riskCounts['CRITICAL'] ?? 0) + ($riskCounts['HIGH'] ?? 0));
 $urgentN = count(array_filter($todo, static fn (array $t): bool => $t['urgency'] === 'urgent'));
-$labels = ['urgent' => 'Urgent', 'today' => 'Today', 'later' => 'When you can']; ?>
-<div class="page-head">
-  <div>
-    <h1>Today's work</h1>
+$limit = 8;
+$shown = $showAll ? $todo : array_slice($todo, 0, $limit);
+$today = (new \DateTimeImmutable('@' . intdiv((int) $now, 1000)))->setTimezone(new \DateTimeZone('Asia/Manila'))->format('l, j F');
+$levels = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'];
+$riskTotal = array_sum(array_map(static fn (string $l): int => (int) ($riskCounts[$l] ?? 0), $levels));
+$textTotal = array_sum(array_map('intval', $messageCounts)); ?>
+<section class="hero" aria-labelledby="hero-h">
+  <div class="hero-top">
+    <div>
+      <h1 id="hero-h">Today's work</h1>
+      <div class="hero-date"><?= T::e($today) ?></div>
+    </div>
+    <a class="hero-pill <?= $sending ? 'on' : 'off' ?>" href="/safety">
+      <?= T::icon($sending ? 'send' : 'shield') ?> <?= $sending ? 'Texts on · ' . T::e($recipientScope) : 'Texts off' ?>
+    </a>
   </div>
-  <p class="sub">Orders likely to come back to us (RTS), and what to do about each one. The risk of every order is worked out again whenever something changes.</p>
-</div>
-
-<div class="notice <?= $sending ? 'warn' : 'okay' ?>">
-  <?= T::icon($sending ? 'alert' : 'shield') ?>
-  <strong>Texts are <?= $sending ? 'being sent' : 'not being sent' ?>.</strong>
-  <?php if ($sending): ?>
-    The phone gateway sends them. Who they can reach: <?= T::e($recipientScope) ?>
-  <?php else: ?>
-    Every text waits in the outbox until the owner switches sending on.
-  <?php endif; ?>
-  <a class="small" href="/safety">Safety switches</a>
-</div>
-
-<div class="card <?= $todo === [] ? 'accent' : ($urgentN > 0 ? 'badline' : 'warnline') ?>">
-  <h2>Your to-do
-    <?php if ($todo !== []): ?><span class="muted small"><?= count($todo) ?> item<?= count($todo) === 1 ? '' : 's' ?><?= $urgentN > 0 ? ', ' . $urgentN . ' urgent' : '' ?>, most urgent first</span><?php endif; ?>
-  </h2>
-  <?php if ($todo === []): ?>
-    <p class="muted" style="margin:0"><?= T::icon('check') ?> All clear. No customer is waiting and no open order is flagged.</p>
-  <?php else: ?>
-    <ol class="todo">
-      <?php foreach ($todo as $t): ?>
-        <li class="todo-item u-<?= T::e($t['urgency']) ?>">
-          <div class="todo-head">
-            <span class="badge u-<?= T::e($t['urgency']) ?>"><?= T::e($labels[$t['urgency']] ?? '') ?></span>
-            <a class="todo-title" href="<?= T::e($t['href']) ?>"><?= T::icon($t['icon']) ?> <?= T::e($t['title']) ?></a>
-            <a class="btn small todo-cta top" href="<?= T::e($t['href']) ?>"><?= T::e($t['cta']) ?> <?= T::icon('arrow') ?></a>
-          </div>
-          <p class="todo-why"><?= T::e($t['why']) ?></p>
-          <?php if ($t['items'] !== []): ?>
-            <ul class="todo-list">
-              <?php foreach ($t['items'] as $i): ?>
-                <li><a href="<?= T::e($i['href']) ?>"><?= T::e($i['label']) ?></a> <span class="muted"><?= T::e($i['meta']) ?></span></li>
-              <?php endforeach; ?>
-              <?php if ($t['more'] > 0): ?><li class="muted"><a href="<?= T::e($t['href']) ?>">and <?= (int) $t['more'] ?> more</a></li><?php endif; ?>
-            </ul>
-          <?php endif; ?>
-          <a class="btn small todo-cta bottom" href="<?= T::e($t['href']) ?>"><?= T::e($t['cta']) ?> <?= T::icon('arrow') ?></a>
-        </li>
-      <?php endforeach; ?>
-    </ol>
-  <?php endif; ?>
-</div>
-
-<div class="tiles">
-  <a class="tile <?= $atRiskTotal > 0 ? 'alert' : '' ?>" href="/orders?attention=1&amp;sort=risk">
-    <div class="n"><?= (int) $atRiskTotal ?></div><div class="k">Orders needing attention</div><span class="go">See them →</span></a>
-  <a class="tile" href="/orders?risk%5B0%5D=CRITICAL&amp;risk%5B1%5D=HIGH&amp;sort=risk">
-    <div class="n"><?= $highCritical ?></div><div class="k">High or critical risk</div><span class="go">See them →</span></a>
-  <a class="tile" href="/conversations">
-    <div class="n"><?= $chats ?></div><div class="k">Chats waiting for a reply</div><span class="go">Open chats →</span></a>
-  <a class="tile" href="/orders">
-    <div class="n"><?= (int) $recentTotal ?></div><div class="k">Orders since yesterday</div><span class="go">All orders →</span></a>
-</div>
+  <div class="hero-stats">
+    <a class="stat" href="/orders?attention=1&amp;sort=risk">
+      <span class="stat-icon"><?= T::icon('alert') ?></span>
+      <span class="stat-n<?= $atRiskTotal > 0 ? ' hot' : '' ?>"><?= (int) $atRiskTotal ?></span>
+      <span class="stat-k">Need attention</span></a>
+    <a class="stat" href="/orders?risk%5B0%5D=CRITICAL&amp;risk%5B1%5D=HIGH&amp;sort=risk">
+      <span class="stat-icon"><?= T::icon('flag') ?></span>
+      <span class="stat-n"><?= $highCritical ?></span>
+      <span class="stat-k">High or critical risk</span></a>
+    <a class="stat" href="/conversations">
+      <span class="stat-icon"><?= T::icon('chat') ?></span>
+      <span class="stat-n"><?= $chats ?></span>
+      <span class="stat-k">Waiting for a reply</span></a>
+    <a class="stat" href="/orders">
+      <span class="stat-icon"><?= T::icon('box') ?></span>
+      <span class="stat-n"><?= (int) $recentTotal ?></span>
+      <span class="stat-k">New since yesterday</span></a>
+  </div>
+</section>
 
 <div class="grid2">
-  <div class="card flush">
-    <h2>Needs attention <span class="muted small">open orders at Medium risk or above, worst first</span></h2>
-    <?php if ($atRisk === []): ?>
-      <div class="empty"><strong>Nothing flagged</strong>No open order is at Medium risk or above.</div>
-    <?php else: ?>
-      <div class="table-wrap"><table class="rtable click">
-        <tr class="head"><th>Order</th><th>Risk</th><th>Status</th><th>To collect</th></tr>
-        <?php foreach ($atRisk as $o): ?>
-          <tr>
-            <td class="lead"><a class="row" href="/orders/<?= T::e($o->orderId) ?>"><?= T::e($o->pancakeOrderId ?? $o->orderId) ?></a>
-              <div class="muted tiny"><?= T::e($customers[$o->customerId] ?? '') ?></div></td>
-            <td data-label="Risk"><?= T::risk($o->riskLevel) ?></td>
-            <td data-label="Status"><span class="chip <?= T::statusTone($o->lifecycleState) ?>"><?= T::e(T::status($o->lifecycleState)) ?></span></td>
-            <td data-label="To collect"><?= T::e($o->totalPayable()) ?></td>
-          </tr>
-        <?php endforeach; ?>
-      </table></div>
-      <?php if ($atRiskTotal > count($atRisk)): ?>
-        <div class="pager"><span class="muted small">Showing <?= count($atRisk) ?> of <?= (int) $atRiskTotal ?></span>
-          <a class="btn small" href="/orders?attention=1&amp;sort=risk">See all</a></div>
-      <?php endif; ?>
-    <?php endif; ?>
-  </div>
-
-  <div>
-    <div class="card flush">
-      <h2>Chats waiting for you</h2>
-      <?php if ($conversations === []): ?>
-        <div class="empty"><strong>No one waiting</strong>Customer replies that need a person show up here.</div>
-      <?php else: ?>
-        <table class="rtable click">
-          <?php foreach ($conversations as $c): ?>
-            <tr><td class="lead"><a class="row" href="/conversations/<?= T::e($c->conversationId) ?>"><?= T::e($customers[$c->customerId] ?? 'Customer') ?></a>
-              <div class="muted tiny">last message <?= T::e(T::ago($c->lastInboundAtMillis ?? $c->updatedAtMillis, $now)) ?></div></td></tr>
-          <?php endforeach; ?>
-        </table>
+  <section class="card flush" aria-labelledby="todo-h">
+    <div class="todo-top">
+      <h2 id="todo-h">To do</h2>
+      <?php if ($todo !== []): ?>
+        <span class="count-pill"><?= count($todo) ?></span>
+        <?php if ($urgentN > 0): ?><span class="urgent-word small"><?= $urgentN ?> urgent</span><?php endif; ?>
       <?php endif; ?>
     </div>
-
-    <div class="card">
-      <h2>All orders by risk</h2>
-      <div class="row-gap">
-        <?php foreach (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'] as $level): ?>
-          <a href="/orders?risk%5B0%5D=<?= T::e($level) ?>" title="Show these orders"><span class="risk r-<?= T::e($level) ?>"><?= T::e(T::words($level)) ?> · <?= (int) ($riskCounts[$level] ?? 0) ?></span></a>
-        <?php endforeach; ?>
+    <?php if ($todo === []): ?>
+      <div class="caught-up">
+        <span class="caught-up-icon"><?= T::icon('check') ?></span>
+        <strong>All caught up</strong>
+        <span class="muted">Nothing needs you right now.</span>
       </div>
-      <hr>
-      <h2>Texts by status</h2>
-      <?php if ($messageCounts === []): ?>
-        <p class="muted small">No texts yet.</p>
-      <?php else: ?>
-        <div class="row-gap">
-          <?php foreach ($messageCounts as $status => $n): ?>
-            <a href="/messages" class="chip"><?= T::e(T::words((string) $status)) ?> · <?= (int) $n ?></a>
+    <?php else: ?>
+      <ul class="tasks">
+        <?php foreach ($shown as $t): ?>
+          <li class="task">
+            <span class="task-icon u-<?= T::e($t['urgency']) ?>"><?= T::icon($t['icon']) ?></span>
+            <a class="task-main" href="<?= T::e($t['href']) ?>">
+              <span class="task-title"><?= T::e($t['title']) ?></span>
+              <span class="task-meta"><?php if ($t['urgency'] === 'urgent'): ?><span class="urgent-word">Urgent</span> · <?php endif; ?><?= T::e($t['meta']) ?></span>
+            </a>
+            <a class="btn small task-btn" href="<?= T::e($t['href']) ?>" tabindex="-1" aria-hidden="true"><?= T::e($t['button']) ?></a>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+      <?php if (count($todo) > count($shown)): ?>
+        <div class="pager"><a href="/?all=1">Show all <?= count($todo) ?></a></div>
+      <?php elseif ($showAll && count($todo) > $limit): ?>
+        <div class="pager"><a href="/">Show fewer</a></div>
+      <?php endif; ?>
+    <?php endif; ?>
+  </section>
+
+  <div>
+    <section class="card" aria-labelledby="risk-h">
+      <div class="card-top"><h2 id="risk-h">Orders by risk</h2><span class="muted small"><?= $riskTotal ?> orders</span></div>
+      <?php if ($riskTotal > 0): ?>
+        <div class="segbar" role="img" aria-label="Orders by risk: <?= T::e(implode(', ', array_map(static fn (string $l): string => T::words($l) . ' ' . (int) ($riskCounts[$l] ?? 0), $levels))) ?>">
+          <?php foreach ($levels as $level): $n = (int) ($riskCounts[$level] ?? 0); if ($n === 0) { continue; } ?>
+            <span class="seg s-<?= T::e($level) ?>" style="flex-grow:<?= $n ?>" title="<?= T::e(T::words($level)) ?>: <?= $n ?>"></span>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
+      <ul class="legend-list">
+        <?php foreach ($levels as $level): $n = (int) ($riskCounts[$level] ?? 0); ?>
+          <li><a href="/orders?risk%5B0%5D=<?= T::e($level) ?>">
+            <span class="swatch s-<?= T::e($level) ?>"></span>
+            <span class="legend-name"><?= T::e(T::words($level)) ?></span>
+            <span class="legend-n"><?= $n ?></span>
+            <span class="legend-pct"><?= $riskTotal > 0 ? (int) round($n * 100 / $riskTotal) . '%' : '' ?></span>
+          </a></li>
+        <?php endforeach; ?>
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="texts-h">
+      <div class="card-top"><h2 id="texts-h">Texts</h2><span class="muted small"><?= $textTotal ?> in all</span></div>
+      <?php if ($messageCounts === []): ?>
+        <p class="muted small" style="margin:0">None yet.</p>
+      <?php else: ?>
+        <ul class="legend-list">
+          <?php foreach ($messageCounts as $status => $n): ?>
+            <li><a href="/messages">
+              <span class="legend-name"><?= T::e(T::words((string) $status)) ?></span>
+              <span class="legend-n"><?= (int) $n ?></span>
+            </a></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
       <p class="muted tiny" style="margin:10px 0 0">Sent through: <?= T::e($transport) ?></p>
-    </div>
+    </section>
   </div>
 </div>
