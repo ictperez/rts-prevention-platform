@@ -171,6 +171,53 @@ final class OwnerControlsTest extends TestCase
     }
 
     #[Test]
+    public function going_live_is_typed_out_by_an_admin_and_reaches_customers(): void
+    {
+        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+
+        self::assertFalse($this->post($supervisor, '/safety/mode', ['mode' => 'LIVE', 'confirm_text' => 'LIVE'])['ok']);
+        $untyped = $this->post($admin, '/safety/mode', ['mode' => 'LIVE', 'confirm_text' => 'yes']);
+        self::assertFalse($untyped['ok']);
+        self::assertStringContainsString('LIVE', $untyped['message']);
+        self::assertFalse($this->app()->gates->smsAllowSend);
+
+        self::assertTrue($this->post($admin, '/safety/mode', ['mode' => 'LIVE', 'confirm_text' => ' live '])['ok']);
+        $gates = $this->app()->gates;
+        self::assertTrue($gates->smsAllowSend);
+        self::assertTrue($gates->smsToAllCustomers);
+        self::assertStringContainsString('paused → live', $this->app()->staffAudit->recentForAction('SAFETY_SWITCH')[0]['detail']);
+    }
+
+    #[Test]
+    public function a_supervisor_can_leave_live_for_test_mode_but_not_start_sending(): void
+    {
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $viewer = $this->signedIn(StaffRole::VIEWER, 'look@example.test');
+
+        // Sending off in the setup file: starting test mode sends to real phones.
+        $refused = $this->post($supervisor, '/safety/mode', ['mode' => 'TEST']);
+        self::assertFalse($refused['ok']);
+        self::assertFalse($this->app()->gates->smsAllowSend);
+
+        $this->app()->gateSettings->set('SMS_RECIPIENT_SCOPE', 'ALL_CUSTOMERS', 'test', self::NOW);
+        $this->app()->gateSettings->set('SMS_ALLOW_SEND', 'true', 'test', self::NOW);
+        self::assertFalse($this->post($viewer, '/safety/mode', ['mode' => 'TEST'])['ok']);
+        self::assertTrue($this->post($supervisor, '/safety/mode', ['mode' => 'TEST'])['ok']);
+        $gates = $this->app()->gates;
+        self::assertTrue($gates->smsAllowSend);
+        self::assertFalse($gates->smsToAllCustomers, 'test mode: test phones only');
+
+        $page = $this->get($supervisor, '/safety')['body'];
+        self::assertStringContainsString('<h2>Live</h2>', $page);
+        self::assertStringContainsString('<h2>Test mode</h2>', $page);
+        self::assertStringContainsString('Test phones', $page);
+        self::assertStringContainsString('SIMs', $page);
+        self::assertStringNotContainsString('How texts are sent', $page);
+        self::assertStringNotContainsString('Go live</button>', $page, 'only an admin is offered going live');
+    }
+
+    #[Test]
     public function test_phones_are_added_masked_and_a_customer_number_is_refused(): void
     {
         $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
@@ -227,6 +274,15 @@ final class OwnerControlsTest extends TestCase
         self::assertStringContainsString('value="Maria Santos"', $list);
         self::assertStringContainsString('value="Wireless earbuds"', $list);
         self::assertStringNotContainsString('0101', $list);
+
+        // Every search box asks for suggestions, none until something is typed,
+        // and the main one just says Search.
+        foreach (['/orders', '/customers', '/search'] as $path) {
+            $page = $this->get($this->signedIn(StaffRole::AGENT, 'agent@example.test'), $path)['body'];
+            self::assertGreaterThanOrEqual(2, substr_count($page, 'data-suggest="search-suggest"'), $path);
+            self::assertStringNotContainsString(' list="search-suggest"', $page, $path);
+        }
+        self::assertStringContainsString('placeholder="Search" aria-label="Search"', $page);
     }
 
     #[Test]
@@ -310,6 +366,11 @@ final class OwnerControlsTest extends TestCase
         // The list's on/off button leaves the rules alone.
         self::assertTrue($this->post($supervisor, '/automations/' . $id, ['enabled' => '0', 'back' => '/automations'])['ok']);
         self::assertFalse($this->app()->automations->find($id)->enabled);
+
+        // Saving rules leaves on/off alone; the list shows a switch.
+        $this->post($supervisor, '/automations/' . $id, ['rules' => '1', 'min_amount' => '500']);
+        self::assertFalse($this->app()->automations->find($id)->enabled);
+        self::assertStringContainsString('role="switch" aria-checked="false"', $this->get($supervisor, '/automations')['body']);
     }
 
     #[Test]

@@ -17,7 +17,7 @@ $link = static function (array $over) use ($filter, $search): string {
   <?php if ($filter !== ''): ?><input type="hidden" name="show" value="<?= T::e($filter) ?>"><?php endif; ?>
   <span class="search-field"><?= T::icon('search') ?>
     <label class="sr-only" for="cust-q">Find a customer</label>
-    <input id="cust-q" type="search" name="q" value="<?= T::e($search) ?>" list="search-suggest" autocomplete="off" placeholder="Name, or the last 4 digits of the number">
+    <input id="cust-q" type="search" name="q" value="<?= T::e($search) ?>" data-suggest="search-suggest" autocomplete="off" placeholder="Name, or the last 4 digits of the number">
   </span>
   <button class="btn" type="submit">Find</button>
   <?php if ($search !== ''): ?><a class="btn" href="<?= T::e($link(['q' => ''])) ?>">Clear</a><?php endif; ?>

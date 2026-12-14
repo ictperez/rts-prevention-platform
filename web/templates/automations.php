@@ -20,31 +20,20 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
       $skipped = ($c['SKIPPED_CONDITIONS'] ?? 0) + ($c['SKIPPED_DUPLICATE'] ?? 0);
       $extra = array_values(array_filter($a->conditions, [R::class, 'isEditable'])); ?>
     <section class="card auto-card <?= $a->enabled ? 'is-on' : 'is-off' ?>">
-      <div class="auto-flow">
-        <span class="switch-icon"><?= T::icon('zap') ?></span>
-        <div class="auto-main">
-          <div class="auto-when"><span class="muted tiny">When</span> <?= T::e(R::when($a->trigger)) ?></div>
-          <div class="auto-then"><?= T::icon('arrow') ?>
-            <?php foreach ($a->actions as $i => $action): ?><?= $i > 0 ? ', then ' : '' ?><?= T::e(R::describeAction($action, $templateNames)) ?><?php endforeach; ?></div>
-          <?php if ($extra !== []): ?>
-            <div class="auto-rules"><?php foreach ($extra as $cond): ?><span class="chip teal"><?= T::e(R::describe($cond, $storeNames)) ?></span><?php endforeach; ?></div>
-          <?php endif; ?>
-        </div>
-        <div class="auto-side">
-          <span class="state-pill <?= $a->enabled ? 'on' : 'off' ?>"><?= $a->enabled ? 'On' : 'Off' ?></span>
-          <span class="muted tiny"><?= $done ?> done · <?= $skipped ?> skipped · 30 days</span>
-        </div>
-      </div>
-      <div class="auto-actions">
-        <?php if ($canEdit): ?>
-          <form method="post" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>"><?= T::csrf() ?>
-            <input type="hidden" name="back" value="/automations">
-            <input type="hidden" name="enabled" value="<?= $a->enabled ? '0' : '1' ?>">
-            <button class="btn small <?= $a->enabled ? '' : 'good' ?>" type="submit"><?= T::icon('power') ?><?= $a->enabled ? 'Switch off' : 'Switch on' ?></button>
-          </form>
+      <span class="switch-icon"><?= T::icon('zap') ?></span>
+      <div class="auto-main">
+        <div class="auto-when"><span class="muted tiny">When</span> <?= T::e(R::when($a->trigger)) ?></div>
+        <div class="auto-then"><?= T::icon('arrow') ?>
+          <span><?php foreach ($a->actions as $i => $action): ?><?= $i > 0 ? ', then ' : '' ?><?= T::e(R::describeAction($action, $templateNames)) ?><?php endforeach; ?></span></div>
+        <?php if ($extra !== []): ?>
+          <div class="auto-rules"><?php foreach ($extra as $cond): ?><span class="chip teal"><?= T::e(R::describe($cond, $storeNames)) ?></span><?php endforeach; ?></div>
         <?php endif; ?>
-        <a class="btn small" href="/automations/<?= T::e(rawurlencode($a->automationId)) ?>"><?= T::icon($canEdit ? 'edit' : 'arrow') ?><?= $canEdit ? 'Rules and test' : 'Details' ?></a>
+        <div class="auto-meta muted tiny">
+          <span><?= $done ?> done · <?= $skipped ?> skipped in 30 days</span>
+          <a href="/automations/<?= T::e(rawurlencode($a->automationId)) ?>"><?= $canEdit ? 'Rules and test' : 'Details' ?> <?= T::icon('arrow') ?></a>
+        </div>
       </div>
+      <?= T::toggle($a->enabled, '/automations/' . rawurlencode($a->automationId), ['back' => '/automations', 'enabled' => $a->enabled ? '0' : '1'], $a->name, $canEdit) ?>
     </section>
   <?php endforeach; ?>
   </div>

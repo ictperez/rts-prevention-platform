@@ -115,15 +115,19 @@ final class WebRoutesTest extends TestCase
     {
         // The Velotix font and logo are served from public/assets. The CSP
         // lets the staff screens load fonts and images from this site and
-        // nowhere else, and still no script at all.
+        // nowhere else. The only script is this site's own file for search
+        // suggestions: no inline script, no 'unsafe-inline' for scripts.
         $response = $this->get('/');
         $csp = $response['headers']['Content-Security-Policy'];
 
         self::assertStringContainsString("default-src 'none'", $csp);
         self::assertStringContainsString("font-src 'self'", $csp);
         self::assertStringContainsString("img-src 'self'", $csp);
-        self::assertStringNotContainsString('script-src', $csp);
-        self::assertStringNotContainsString('<script', $response['body']);
+        self::assertStringContainsString("script-src 'self';", $csp);
+        self::assertStringNotContainsString("'unsafe-eval'", $csp);
+        self::assertSame(1, preg_match_all('/<script\b/', $response['body']));
+        self::assertStringContainsString('<script src="/assets/suggest.js" defer></script>', $response['body']);
+        self::assertFileExists(__DIR__ . '/../../public/assets/suggest.js');
         self::assertStringNotContainsString('https://', $response['body']);
         self::assertStringContainsString('/assets/outfit-latin.woff2', $response['body']);
         foreach (['outfit-latin.woff2', 'velotix-logo-white.png', 'OFL-Outfit.txt'] as $asset) {

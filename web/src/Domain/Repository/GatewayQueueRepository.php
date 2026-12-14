@@ -46,9 +46,13 @@ interface GatewayQueueRepository
      * either queued or holding a lease that has lapsed. Ordered by priority
      * then age, so the oldest urgent message goes first.
      *
+     * With `$onlyTo` (test mode), only messages to those numbers are offered;
+     * the rest stay queued, untouched, until they expire.
+     *
+     * @param list<string>|null $onlyTo E.164 numbers, or null for any recipient
      * @return list<QueuedMessage> with `leaseExpiresAtMillis` already set
      */
-    public function lease(string $deviceId, int $max, int $nowMillis, int $leaseSeconds): array;
+    public function lease(string $deviceId, int $max, int $nowMillis, int $leaseSeconds, ?array $onlyTo = null): array;
 
     /**
      * Applies one acknowledgement.
@@ -72,8 +76,12 @@ interface GatewayQueueRepository
      */
     public function expireStale(int $nowMillis, int $limit = 200): array;
 
-    /** How many messages this device could still be handed right now. */
-    public function availableCount(string $deviceId, int $nowMillis): int;
+    /**
+     * How many messages this device could still be handed right now.
+     *
+     * @param list<string>|null $onlyTo as for {@see lease()}
+     */
+    public function availableCount(string $deviceId, int $nowMillis, ?array $onlyTo = null): int;
 
     /** Outstanding work per device: the only input the router needs. */
     public function outstandingCountsByDevice(int $nowMillis): array;

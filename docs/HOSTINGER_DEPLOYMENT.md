@@ -739,43 +739,45 @@ name should be changed to the store name"*, and a new favicon.
 
 What changed:
 
-- **Safety switches work from the screen.** *Sending texts* and *Reading orders from Pancake*
-  each have an On/Off switch. A setting made here is stored in the database and **replaces the
-  value in `.env`** until changed again; until then the screen says "From the setup file".
-  - Switching **on** is for an admin and needs the box ticked. Switching **off** is open to
-    supervisors too, so anyone senior can stop texts at once. Each change is in the activity
-    log with the person's name.
-  - Switching sending off also holds texts already waiting for the phone; they go when it is
-    switched on again, unless they have expired. Texts the platform refused while sending was
-    off are not sent later.
-- **How texts are sent.** Lists the SIMs that send (masked number, online or last seen, texts
-  waiting) and shows one of two modes:
-  - **Test mode**: texts go only to the test phones listed under it. An admin adds a test
-    phone; a supervisor can remove one. A number that belongs to a customer is refused.
-  - **Customers**: texts go to customers. Switching to it needs the word `CUSTOMERS` typed.
-    **Do not switch to it until SMART has answered in writing and the legal review is done
-    (§8).** Coming back to Test mode is one button.
-  - A new SIM is still added on the server (§4: `gateway:issue-code`, then
-    `gateway:activate`); it then appears in this list.
-- Pancake writes, courier bookings and AI actions are shown **locked off**: nothing behind
-  them is built, so they cannot be switched on.
-- **Search** on every screen (the box in the side bar; the magnifier on a phone). Typing
-  suggests stores, order numbers, customer names, products, cities and waybills already
-  stored; phone numbers are never suggested. An exact order number or waybill opens the order.
+- **Safety switches: Live or Test mode** (owner: *"it should just have Live and Test Mode.
+  Live is for all customers. Test Mode is for the staff phone"*). A choice made here is stored
+  in the database and **replaces the value in `.env`** until changed again; until then the
+  screen says "From the setup file". Each change is in the activity log with the person's name.
+  - **Test mode**: texts go only to the staff test phones. Customers get nothing. Texts queued
+    for customers while Live are held and expire. Leaving Live for test mode is open to
+    supervisors, so anyone senior can stop customer texts at once.
+  - **Live**: every customer gets the texts for their own orders. Admin only; it needs the word
+    `LIVE` typed. **Do not go live until SMART has answered in writing and the legal review is
+    done (§8).**
+  - With the current `.env` (`SMS_ALLOW_SEND=false`) the screen shows Test mode as **not
+    started**: nothing is sent, not even to the test phones, until an admin presses **Start test
+    mode**.
+- **Test phones** and **SIMs** have their own boxes. An admin adds a test phone; a supervisor can
+  remove one; a number that belongs to a customer is refused. The SIM list shows each phone's
+  masked number, whether it is online and how many texts wait. A new SIM is still added on the
+  server (§4: `gateway:issue-code`, then `gateway:activate`); it then appears in the list.
+- **Orders from Pancake** has its own on/off switch (on: admin; off: supervisor and up).
+- **Search** on every screen (the box in the side bar; the magnifier on a phone), and the
+  search boxes on Orders, Customers and the automation test. Once something is typed, they
+  suggest stores, order numbers, customer names, products, cities and waybills already
+  stored; nothing is suggested in an empty box, and phone numbers never are. An exact order
+  number or waybill opens the order. (This uses one small script file of the site's own,
+  `assets/suggest.js`; the screens still work without it, without suggestions.)
 - **Customers**: tabs (ordering now, at risk now, returned before, ordered 2+ times, asked not
   to be texted), and a page per customer with orders, how many were received or returned,
   amounts paid and still to collect, conversations and the last texts.
 - **SMS Templates** no longer show version numbers (each save is still kept). The store name
   in a text is now written `{{store_name}}`; `install` renames `{{brand_name}}` in the saved
   templates, keeping the rest of the wording.
-- **Automations** are listed in order-journey order with what each did in the last 30 days.
-  A supervisor can switch one on or off and add rules: order amount between two values, risk
+- **Automations** are listed in order-journey order with an on/off switch and what each did
+  in the last 30 days. A supervisor can switch one on or off and add rules: order amount between two values, risk
   level at most, complete address only, chosen stores. *Try it on an order* shows whether it
   would send, rule by rule, and sends nothing.
 - A new tab icon (favicon).
 
 Install as in §10.2, backing up the database first (e.g. `rts-before-switches.sqlite`). After
-`install`, open **Safety switches** and check that it matches what you expect: with nothing
-changed on the screen, it shows the `.env` values.
+`install`, open **Safety switches**: with nothing changed on the screen it shows Test mode,
+not started, and your test phone. Press **Start test mode** only when you want the test
+phone to receive texts.
 
 To undo a switch, use the screen. To undo the release, put the backup back (§10.5).

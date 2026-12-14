@@ -53,8 +53,8 @@ explicit production release is authorized:
 
 - **No production credentials.** Sandbox/test accounts only.
 - **No real SMS sends.** `SMS_ALLOW_SEND=false` — messages go to a local outbox.
-  On the live site an admin can switch it on the Safety screen; to customers
-  only after the owner's written decision.
+  On the live site an admin chooses Live or Test mode on the Safety screen;
+  Live (customers) only after the owner's written decision.
 - **No writes to real Pancake orders.** `PANCAKE_ALLOW_WRITES=false`.
 - **No real courier bookings.** `JNT_ALLOW_BOOKING=false`.
 - **No customer PII in the repository.** No CSV dumps, no screenshots with
@@ -232,14 +232,14 @@ platform's stored orders from a page name no longer used (Stores screen, or
 all audit stay, and the sync does not bring cleared orders back. Owner steps:
 `docs/HOSTINGER_DEPLOYMENT.md` §10.7.
 
-**Owner controls (2026-12-14).** The Safety screen switches sending texts and
-reading Pancake on and off at any time (on: admin, with a confirmation; off:
-supervisor and up; every change logged). "How texts are sent" lists the SIMs
-and is either Test mode (only the test phones listed there) or Customers, which
-stays the owner's decision. A search box on every screen suggests stored data;
+**Owner controls (2026-12-14).** The Safety screen is one choice: Live (texts
+to every customer; admin only, typed out, and the owner's decision) or Test mode
+(texts to the staff test phones only). Test phones, SIMs and reading Pancake
+have their own boxes; every change is logged. Every search box suggests stored
+data once something is typed;
 customers have their own page with order history and returns; template screens
 show no version numbers and the store name variable is `{{store_name}}`;
-automations show recent results, take extra rules and can be tried on an order
+automations have an on/off switch, show recent results, take extra rules and can be tried on an order
 without sending. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.8.
 
 Still open from the feasibility pass: the WebCake compatibility test, the RTS

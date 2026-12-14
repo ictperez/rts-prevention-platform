@@ -9,11 +9,11 @@ $riskChoices = ['' => 'Any risk', 'NONE' => 'No risk only', 'LOW' => 'Low or no 
   <div>
     <h1><?= T::e($a->name) ?></h1>
     <div class="row-gap head-chips">
-      <span class="state-pill <?= $a->enabled ? 'on' : 'off' ?>"><?= $a->enabled ? 'On' : 'Off' ?></span>
       <span class="chip"><?= T::e(R::when($a->trigger)) ?></span>
       <?php foreach ($a->actions as $action): ?><span class="chip teal"><?= T::e(R::describeAction($action, $templateNames)) ?></span><?php endforeach; ?>
     </div>
   </div>
+  <?= T::toggle($a->enabled, '/automations/' . rawurlencode($a->automationId), ['back' => '/automations/' . rawurlencode($a->automationId), 'enabled' => $a->enabled ? '0' : '1'], $a->name, $canEdit) ?>
 </div>
 
 <div class="grid2">
@@ -21,8 +21,7 @@ $riskChoices = ['' => 'Any risk', 'NONE' => 'No risk only', 'LOW' => 'Low or no 
     <?= T::csrf() ?>
     <input type="hidden" name="rules" value="1">
     <h2>Rules</h2>
-    <label class="toggle-row"><input type="checkbox" name="enabled" value="1" <?= $a->enabled ? 'checked' : '' ?> <?= $canEdit ? '' : 'disabled' ?>>
-      <span><strong>On</strong><span class="muted small">Runs every time: <?= T::e(lcfirst(R::when($a->trigger))) ?>.</span></span></label>
+    <p class="muted small">Runs every time: <?= T::e(lcfirst(R::when($a->trigger))) ?>.<?= $a->enabled ? '' : ' It is off now, so it runs on nothing.' ?></p>
 
     <h3 class="sub-title">Always checked</h3>
     <ul class="rule-list fixed">
@@ -63,7 +62,7 @@ $riskChoices = ['' => 'Any risk', 'NONE' => 'No risk only', 'LOW' => 'Low or no 
       <h2>Try it on an order</h2>
       <form method="get" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>" class="row-gap">
         <label class="sr-only" for="test-q">Order number</label>
-        <input id="test-q" type="search" name="test" value="<?= T::e($testQuery) ?>" list="search-suggest" autocomplete="off" placeholder="Order number" style="flex:1 1 160px; width:auto">
+        <input id="test-q" type="search" name="test" value="<?= T::e($testQuery) ?>" data-suggest="search-suggest" autocomplete="off" placeholder="Order number" style="flex:1 1 160px; width:auto">
         <button class="btn" type="submit">Check</button>
       </form>
       <?php if ($test !== null): ?>

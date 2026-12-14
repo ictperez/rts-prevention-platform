@@ -143,6 +143,29 @@ final class Template
     }
 
     /** An amount as staff read it: "₱1,250" or "₱1,250.50". Pesos get the sign; other currencies their code. */
+    /**
+     * An on/off switch: a one-button form, so it works with no script.
+     *
+     * @param array<string,string> $fields hidden fields besides the CSRF token
+     */
+    public static function toggle(bool $on, string $action, array $fields, string $label, bool $canChange): string
+    {
+        $state = $on ? 'On' : 'Off';
+        $knob = '<span class="toggle' . ($on ? ' is-on' : '') . '" aria-hidden="true"><span class="knob"></span></span>';
+        $words = '<span class="toggle-word">' . $state . '</span>';
+        if (!$canChange) {
+            return '<span class="toggle-wrap is-locked" title="' . self::e($label . ': ' . strtolower($state)) . '">' . $words . $knob . '</span>';
+        }
+        $hidden = '';
+        foreach ($fields as $name => $value) {
+            $hidden .= '<input type="hidden" name="' . self::e($name) . '" value="' . self::e($value) . '">';
+        }
+
+        return '<form class="toggle-form" method="post" action="' . self::e($action) . '">' . self::csrf() . $hidden
+            . '<button class="toggle-wrap" type="submit" role="switch" aria-checked="' . ($on ? 'true' : 'false') . '" aria-label="'
+            . self::e($label . ': ' . strtolower($state) . '. Switch ' . ($on ? 'off' : 'on')) . '">' . $words . $knob . '</button></form>';
+    }
+
     public static function money(float $amount, string $currency = 'PHP'): string
     {
         $decimals = abs($amount - round($amount)) < 0.005 ? 0 : 2;

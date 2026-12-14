@@ -12,8 +12,8 @@ $nothing = $q !== '' && $orders['total'] === 0 && $found['customers'] === [] && 
 <form method="get" action="/search" class="card search-big" role="search">
   <label class="sr-only" for="search-page-q">Search</label>
   <span class="search-field"><?= T::icon('search') ?>
-    <input id="search-page-q" type="search" name="q" value="<?= T::e($q) ?>" list="search-suggest" autocomplete="off"
-      placeholder="Order number, customer, store, page, product, city or tracking number" <?= $q === '' ? 'autofocus' : '' ?>>
+    <input id="search-page-q" type="search" name="q" value="<?= T::e($q) ?>" data-suggest="search-suggest" autocomplete="off"
+      placeholder="Search" <?= $q === '' ? 'autofocus' : '' ?>>
   </span>
   <button class="btn primary" type="submit">Search</button>
 </form>

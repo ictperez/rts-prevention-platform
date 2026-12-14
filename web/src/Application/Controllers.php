@@ -44,10 +44,11 @@ final class Controllers
     /**
      * Headers on every staff page. No caching (a shared computer's back
      * button must not show an order book after sign-out), no framing, no
-     * referrer beyond this site, and a CSP that permits no script at all -
-     * the operator screens have none. Fonts and images may come from this
-     * site only (the Velotix font and logo in public/assets); nothing is
-     * loaded from anywhere else.
+     * referrer beyond this site, and a CSP that permits only this site's own
+     * script file (public/assets/suggest.js, which makes search suggestions
+     * wait for typing): no inline script, so injected markup still cannot
+     * run. Fonts and images may come from this site only (the Velotix font
+     * and logo in public/assets); nothing is loaded from anywhere else.
      */
     private const STAFF_HEADERS = [
         'Content-Type' => 'text/html; charset=utf-8',
@@ -57,7 +58,7 @@ final class Controllers
         'X-Frame-Options' => 'DENY',
         'X-Robots-Tag' => 'noindex, nofollow, noarchive',
         'Content-Security-Policy' =>
-            "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; "
             . "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     ];
 
@@ -211,6 +212,7 @@ final class Controllers
         $router->post('/automations/{automationId}', $act($this->postAutomation(...)));
         $router->post('/safety', $act($this->postSafetySwitch(...)));
         $router->post('/safety/numbers', $act($this->postSafetyNumber(...)));
+        $router->post('/safety/mode', $act($this->postTextMode(...)));
         $router->post('/stores', $act($this->postStore(...)));
         $router->post('/stores/link', $act($this->postLinkSource(...)));
         $router->post('/stores/clear', $act($this->postClearSource(...)));
@@ -1069,6 +1071,14 @@ final class Controllers
         }
 
         return $this->redirect('/safety', $result);
+    }
+
+    private function postTextMode(array $params, array $body): array
+    {
+        $mode = is_string($body['mode'] ?? null) ? $body['mode'] : '';
+        $confirmed = strtoupper(trim((string) ($body['confirm_text'] ?? ''))) === 'LIVE';
+
+        return $this->redirect('/safety', $this->app->staffActions->setTextMode($this->actor(), $mode, $confirmed, $this->now()));
     }
 
     private function postSafetyNumber(array $params, array $body): array

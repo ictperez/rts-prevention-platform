@@ -28,7 +28,7 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
   <input type="hidden" name="tab" value="<?= T::e($query->tab) ?>">
   <label class="field" for="q">Find an order</label>
   <div class="row-gap" style="flex-wrap:nowrap">
-    <input id="q" type="search" name="q" value="<?= T::e($query->search) ?>" placeholder="Search orders" aria-describedby="q-hint">
+    <input id="q" type="search" name="q" data-suggest="search-suggest" autocomplete="off" value="<?= T::e($query->search) ?>" placeholder="Search orders" aria-describedby="q-hint">
     <button class="btn primary" type="submit"><?= T::icon('search') ?>Search</button>
   </div>
   <p class="field-hint" id="q-hint">Order no., customer name, last 4 digits of the phone, or J&amp;T waybill.</p>

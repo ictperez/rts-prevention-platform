@@ -459,7 +459,8 @@ final class StaffActions
         if ($a === null) {
             return ActionResult::refused('No such automation.');
         }
-        $enabled = ($input['enabled'] ?? '') === '1';
+        // Only the on/off switch sends `enabled`; saving rules leaves it as it is.
+        $enabled = array_key_exists('enabled', $input) ? $input['enabled'] === '1' : $a->enabled;
         $conditions = isset($input['rules']) ? AutomationRules::apply(
             $a->conditions,
             $input,
@@ -533,6 +534,67 @@ final class StaffActions
         $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', $name, sprintf('%s: %s → %s', $label, $words[$current] ?? $current, $words[$value]), $now);
 
         return ActionResult::ok($label . ': ' . $words[$value] . '.');
+    }
+
+    public const MODE_LIVE = 'LIVE';
+    public const MODE_TEST = 'TEST';
+
+    /**
+     * The one choice on the Safety screen (owner, 2026-12-14: "it should just
+     * have Live and Test Mode. Live is for all customers. Test Mode is for the
+     * staff phone").
+     *
+     * Live: sending on, to every customer. Admin only, confirmed by typing.
+     * Test mode: sending on, to the test phones only. Leaving Live for test
+     * mode narrows who is reached, so a supervisor may; starting to send at
+     * all (from a setup where sending was off) is an admin's call.
+     *
+     * The recipient scope is always written before sending is opened, so
+     * there is no instant at which sending is on with the wider scope by
+     * accident.
+     */
+    public function setTextMode(StaffUser $actor, string $mode, bool $confirmed, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can change this.');
+        }
+        if ($mode !== self::MODE_LIVE && $mode !== self::MODE_TEST) {
+            return ActionResult::refused('That is not a choice here.');
+        }
+        $gates = $this->app->currentGates();
+        $live = $gates->smsAllowSend && $gates->smsToAllCustomers;
+        $testing = $gates->smsAllowSend && !$gates->smsToAllCustomers;
+        $by = 'staff:' . $actor->email;
+        $before = $live ? 'live' : ($testing ? 'test mode' : 'paused');
+
+        if ($mode === self::MODE_LIVE) {
+            if ($live) {
+                return ActionResult::ok('Texts are already live.');
+            }
+            if (!$actor->role->canAdminister()) {
+                return ActionResult::refused('Only an admin can go live.');
+            }
+            if (!$confirmed) {
+                return ActionResult::refused('Nothing changed. Type LIVE in the box to confirm.');
+            }
+            $this->app->gateSettings->set(GateSettings::SMS_RECIPIENT_SCOPE, Gates::SCOPE_ALL_CUSTOMERS, $by, $now);
+            $this->app->gateSettings->set(GateSettings::SMS_ALLOW_SEND, 'true', $by, $now);
+            $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', 'TEXT_MODE', sprintf('Texts: %s → live (all customers)', $before), $now);
+
+            return ActionResult::ok('Live. Customers now get their texts.');
+        }
+
+        if ($testing) {
+            return ActionResult::ok('Test mode is already on.');
+        }
+        if (!$gates->smsAllowSend && !$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can start sending texts.');
+        }
+        $this->app->gateSettings->set(GateSettings::SMS_RECIPIENT_SCOPE, Gates::SCOPE_ALLOWLIST, $by, $now);
+        $this->app->gateSettings->set(GateSettings::SMS_ALLOW_SEND, 'true', $by, $now);
+        $this->app->staffAudit->record($actor, 'SAFETY_SWITCH', 'switch', 'TEXT_MODE', sprintf('Texts: %s → test mode (test phones only)', $before), $now);
+
+        return ActionResult::ok('Test mode. Texts go only to the test phones; customers get nothing.');
     }
 
     /** Adds a test phone: in test mode, texts go only to these. Admin only. */

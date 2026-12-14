@@ -99,11 +99,12 @@ final class PdoGatewayQueueRepository implements GatewayQueueRepository
         return $row === false ? null : self::hydrate($row);
     }
 
-    public function lease(string $deviceId, int $max, int $nowMillis, int $leaseSeconds): array
+    public function lease(string $deviceId, int $max, int $nowMillis, int $leaseSeconds, ?array $onlyTo = null): array
     {
-        if ($max < 1) {
+        if ($max < 1 || $onlyTo === []) {
             return [];
         }
+        [$toSql, $toArgs] = self::recipientFilter($onlyTo);
 
         $leased = [];
         $this->db->pdo->beginTransaction();
@@ -113,7 +114,7 @@ final class PdoGatewayQueueRepository implements GatewayQueueRepository
                 'SELECT * FROM gateway_outbound_queue
                  WHERE device_id = ?
                    AND expires_at > ?
-                   AND (state = ? OR (state = ? AND lease_expires_at <= ?))
+                   AND (state = ? OR (state = ? AND lease_expires_at <= ?))' . $toSql . '
                  ORDER BY CASE priority WHEN \'HIGH\' THEN 0 WHEN \'NORMAL\' THEN 1 ELSE 2 END,
                           created_at,
                           gateway_message_id
@@ -125,7 +126,8 @@ final class PdoGatewayQueueRepository implements GatewayQueueRepository
                 QueueState::QUEUED->value,
                 QueueState::LEASED->value,
                 $nowMillis,
-                $max,
+                ...$toArgs,
+                ...[$max],
             ]);
 
             $leaseExpiresAt = $nowMillis + ($leaseSeconds * 1000);
@@ -243,13 +245,17 @@ final class PdoGatewayQueueRepository implements GatewayQueueRepository
         return $expired;
     }
 
-    public function availableCount(string $deviceId, int $nowMillis): int
+    public function availableCount(string $deviceId, int $nowMillis, ?array $onlyTo = null): int
     {
+        if ($onlyTo === []) {
+            return 0;
+        }
+        [$toSql, $toArgs] = self::recipientFilter($onlyTo);
         $stmt = $this->db->pdo->prepare(
             'SELECT COUNT(*) AS n FROM gateway_outbound_queue
               WHERE device_id = ?
                 AND expires_at > ?
-                AND (state = ? OR (state = ? AND lease_expires_at <= ?))',
+                AND (state = ? OR (state = ? AND lease_expires_at <= ?))' . $toSql,
         );
         $stmt->execute([
             $deviceId,
@@ -257,9 +263,24 @@ final class PdoGatewayQueueRepository implements GatewayQueueRepository
             QueueState::QUEUED->value,
             QueueState::LEASED->value,
             $nowMillis,
+            ...$toArgs,
         ]);
 
         return (int) ($stmt->fetch()['n'] ?? 0);
+    }
+
+    /**
+     * @param list<string>|null $onlyTo
+     * @return array{0:string,1:list<string>}
+     */
+    private static function recipientFilter(?array $onlyTo): array
+    {
+        if ($onlyTo === null) {
+            return ['', []];
+        }
+        $onlyTo = array_values(array_map('strval', $onlyTo));
+
+        return [' AND to_e164 IN (' . implode(',', array_fill(0, count($onlyTo), '?')) . ')', $onlyTo];
     }
 
     public function outstandingCountsByDevice(int $nowMillis): array

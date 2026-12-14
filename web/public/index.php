@@ -21,7 +21,7 @@ if ($assetPath === '/favicon.ico') {
     $assetPath = '/assets/favicon-32.png';
 }
 if (str_starts_with($assetPath, '/assets/')) {
-    $assetTypes = ['png' => 'image/png', 'svg' => 'image/svg+xml', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8'];
+    $assetTypes = ['png' => 'image/png', 'svg' => 'image/svg+xml', 'js' => 'text/javascript; charset=utf-8', 'woff2' => 'font/woff2', 'txt' => 'text/plain; charset=utf-8'];
     $assetName = substr($assetPath, strlen('/assets/'));
     $assetFile = __DIR__ . '/assets/' . $assetName;
     $assetType = $assetTypes[pathinfo($assetName, PATHINFO_EXTENSION)] ?? null;

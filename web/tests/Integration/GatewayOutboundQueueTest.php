@@ -106,10 +106,34 @@ final class GatewayOutboundQueueTest extends TestCase
         self::assertSame(200, $held->status);
         self::assertSame([], $held->body['messages']);
 
-        // Switched on again, the same message is handed out.
-        $harness->useTrafficGates(Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true']));
+        // Live again, the same message is handed out.
+        $harness->useTrafficGates(Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_SCOPE' => 'ALL_CUSTOMERS']));
         $lease = $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers());
         self::assertCount(1, $lease->body['messages']);
+    }
+
+    #[Test]
+    public function test_mode_hands_out_only_texts_to_the_test_phones(): void
+    {
+        $harness = new GatewayHarness();
+        // Queued while live: one to a customer, one to a test phone.
+        $harness->enqueue(to: '+639990000001', body: 'Kitchen Co: order 10432 confirmed.');
+        $harness->enqueue(to: '+639990000002', body: 'Kitchen Co: order 10433 confirmed.');
+
+        $harness->useTrafficGates(Gates::fromEnvironment([
+            'SMS_ALLOW_SEND' => 'true',
+            'SMS_RECIPIENT_SCOPE' => 'ALLOWLIST',
+            'SMS_RECIPIENT_ALLOWLIST' => '+639990000002',
+        ]));
+        $lease = $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers());
+
+        self::assertCount(1, $lease->body['messages']);
+        self::assertSame('+639990000002', $lease->body['messages'][0]['to']);
+        self::assertSame(0, $lease->body['queue_depth_remaining']);
+
+        // With no test phone at all, nothing is handed out.
+        $harness->useTrafficGates(Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true']));
+        self::assertSame([], $harness->traffic()->leaseMessages(['max' => '5'], $harness->headers())->body['messages']);
     }
 
     #[Test]

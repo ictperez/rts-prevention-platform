@@ -125,11 +125,16 @@ final class GatewayTrafficApi
         // a PHP worker open for the duration, and the device already paces
         // itself with next_poll_after_seconds. Returning immediately is always
         // contract-legal - it is what wait=0 asks for.
-        $leased = $this->queue->lease($device->deviceId, $max, $now, $this->config->leaseSeconds);
+        // Test mode holds anything queued for a customer while it was live:
+        // only texts to the test phones are handed out.
+        $onlyTo = $this->gates !== null && !$this->gates->smsToAllCustomers
+            ? array_values($this->gates->recipientAllowlist)
+            : null;
+        $leased = $this->queue->lease($device->deviceId, $max, $now, $this->config->leaseSeconds, $onlyTo);
 
         return ApiResult::ok([
             'messages' => array_map(static fn (QueuedMessage $m): array => $m->toWire(), $leased),
-            'queue_depth_remaining' => $this->queue->availableCount($device->deviceId, $now),
+            'queue_depth_remaining' => $this->queue->availableCount($device->deviceId, $now, $onlyTo),
             // Come back promptly while there is work, slowly when there is not.
             // These are the two config values that already mean exactly this.
             'next_poll_after_seconds' => $leased === []
