@@ -287,3 +287,30 @@ the test.
 A message held while the gate was closed is **not** released when it opens: it stays `QUEUED` in
 the outbox and was never put on the device's queue. Only orders created after the gate opens are
 sent.
+
+### Live tests 5.2 and 5.3 results (2026-12-14)
+
+**5.2 Outbound: passed.** Before the test, `gates` showed `SMS_ALLOW_SEND true`,
+`SMS_RECIPIENT_SCOPE` empty and recipient scope `ALLOWLIST – only +63••••••9727`. `test-order`
+created `ord_test_9827cf18`; its `ORDER_CONFIRMATION` went onto the device queue. The text
+arrived on the staff phone from the SMART SIM. The queue entry ended `DONE`, `leases:1`,
+`DELIVERED`.
+
+- **The message first sat at `QUEUED leases:0`.** The phone had not polled in the two days since
+  5.1. Opening the gateway app on the vivo got it moving; the owner had not yet said whether a
+  force stop was also needed. This points to vivo's background-app restrictions stopping the
+  foreground service. Before real use, the app needs an unrestricted battery setting, and stale
+  polling needs an alert (a device with no lease attempts while work is waiting).
+- **A SMART delivery report came back** (`DELIVERED`). This is one observation on one message.
+  It is evidence for the U16 delivery-report item on the SMART SIM, not yet a closed
+  verification.
+
+**5.3 "Yes" in context: passed.** The staff phone replied `Yes`. Classified
+`ORDER_INFORMATION_CORRECT` (0.80, KEYWORD), *rule oic_exact_0 resolved against
+ORDER_DETAILS_CONFIRMATION*; `NOT_CONFIRMED` cleared and risk went to **NONE, 0.0**; no
+intervention. This is the mirror image of the 5.1 check, where the same word on an unsent
+message went to a human.
+
+**Gate closed again** right after: `gates` showed `SMS_ALLOW_SEND false`.
+
+The live loop is now proven in both directions on real radio, staff phones only.
