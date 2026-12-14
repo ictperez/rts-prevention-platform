@@ -693,7 +693,7 @@ Each slice ends with something runnable and tested.
 | **7** | **Gateway API in PHP** ✅ | The four endpoints in `web/`, contract-parity tests against the Kotlin bootstrap, and JDK-generated interop vectors for the signature encodings. 689 tests |
 | **8** | **Gateway traffic API** ✅ | Lease/ack/status/inbound, a crash-safe queue whose lease is a timestamp, the device's own payload guard run over real responses, and a fake Android device driving the whole loop locally. 821 tests |
 | **9** | **Hosting + live-loop test** 🟡 code-complete, not deployed | Staff sign-in, a staff-only recipient allowlist, `test-order`, a deploy bootstrap for Hostinger (`rts.velotix.eu`, SQLite), gateway 0.2.0, and a reply-context fix. 853 tests. Deployment and the three live tests are in `docs/HOSTINGER_DEPLOYMENT.md` |
-| 10 | Pancake / J&T | Only after their UNKNOWNs are closed |
+| 10 | Pancake POS, read-only ingest | **Code-complete 2026-12-14**: GET-only client, edge mapping, cron sync, `PANCAKE_ALLOW_READS` gate. J&T remains a later slice, after U5–U7 |
 
 Slices 2-8 need no phone, no hosting and no vendor credentials.
 

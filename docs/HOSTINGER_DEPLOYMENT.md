@@ -224,7 +224,8 @@ answering it (fixed 2026-12-12; before that it was read as a confirmation).
 
 - **Reach customers.** `SMS_RECIPIENT_SCOPE=ALL_CUSTOMERS` is a separate, later decision that
   needs the SMART answer, the owner's written approval and the §13 compliance review.
-- **Connect to Pancake or J&T.** Slice 10, once their API documentation is in hand (U1–U7).
+- **Write to Pancake, or connect to J&T.** Slice 10 (§9) only *reads* Pancake orders;
+  `PANCAKE_ALLOW_WRITES` stays closed and J&T waits for its documentation (U5–U7).
 - **Run on MySQL.** See §1.
 - **Pin the server certificate in the app.** The debug build does not pin. A Let's Encrypt
   certificate usually changes key on each renewal, so pinning the leaf would break the gateway
@@ -297,8 +298,7 @@ arrived on the staff phone from the SMART SIM. The queue entry ended `DONE`, `le
 `DELIVERED`.
 
 - **The message first sat at `QUEUED leases:0`.** The phone had not polled in the two days since
-  5.1. Opening the gateway app on the vivo got it moving; the owner had not yet said whether a
-  force stop was also needed. This points to vivo's background-app restrictions stopping the
+  5.1. Opening the gateway app on the vivo got it moving; no force stop was needed. This points to vivo's background-app restrictions stopping the
   foreground service. Before real use, the app needs an unrestricted battery setting, and stale
   polling needs an alert (a device with no lease attempts while work is waiting).
 - **A SMART delivery report came back** (`DELIVERED`). This is one observation on one message.
@@ -314,3 +314,114 @@ message went to a human.
 **Gate closed again** right after: `gates` showed `SMS_ALLOW_SEND false`.
 
 The live loop is now proven in both directions on real radio, staff phones only.
+
+---
+
+## 9. Slice 10: read orders from Pancake POS (read-only)
+
+This connects the platform to the owner's Pancake shop **for reading only**. New orders become
+platform orders, their status follows Pancake, and an order created after the start takes the
+same awareness path as `test-order`. Nothing is ever written to Pancake: the client can only
+issue GET requests, and `PANCAKE_ALLOW_WRITES` stays closed.
+
+**What it does not change:** who can receive an SMS. With `SMS_RECIPIENT_SCOPE` empty, only the
+numbers on `SMS_RECIPIENT_ALLOWLIST` can be reached. A real customer's awareness message is
+created and held `QUEUED` in the outbox, and **is never sent later**, even after the scope is
+widened. Widening it to customers waits for SMART's written answer (U17) and the owner's
+decision.
+
+### 9.1 Update the application
+
+1. Back up the database first (§3.5): `cp ~/rts-data/rts.sqlite ~/rts-data/rts-before-slice10.sqlite`.
+2. Upload the new `rts-web-<commit>.zip` to the home directory and extract it over the old one:
+   `cd ~ && unzip -o rts-web-<commit>.zip`. The zip holds no `.env`, so your configuration is
+   kept.
+3. `cd ~/rts-app && php bin/console install && php bin/console doctor`. `install` adds the two
+   new tables; it changes no existing data.
+
+### 9.2 Create a read-only API key in Pancake POS
+
+1. POS → **Settings → Apps → Webhook/API → API Key** → Add.
+2. Give it **read-only** access (GET only) if offered, and restrict it to the server's IP if
+   offered. The server's outgoing IP is shown in hPanel (CHECK where; it is usually on the
+   hosting plan's overview page). An IP-restricted key that is used from anywhere else fails
+   with error 114, which is the point.
+3. **Do not paste the key into chat, email or a ticket.** It goes only into the server's `.env`.
+
+### 9.3 Put the key in `.env` and find the shop
+
+Over SSH:
+
+```bash
+cd ~/rts-app
+nano .env
+```
+
+Set `PANCAKE_API_KEY=` to the key and `PANCAKE_ALLOW_READS=true`. Leave `PANCAKE_SHOP_ID` empty
+for now. Save, then:
+
+```bash
+php bin/console pancake:shops
+```
+
+It prints each shop id and name the key can read. Put the right id into `.env` as
+`PANCAKE_SHOP_ID=`.
+
+### 9.4 Check the amounts before importing anything
+
+```bash
+php bin/console pancake:probe
+```
+
+It reads up to five orders changed in the last 7 days (`pancake:probe 30` for 30 days) and
+prints, for each, the Pancake status and what the platform maps it to, `order_currency`, `cod`,
+`total_price`, `money_to_collect`, and the COD amount the platform would show the customer.
+Phones are masked; no names or addresses are printed.
+
+**Open the same orders in the POS and compare the COD amounts.** They must match exactly. If the
+platform shows 100 times too much or too little, stop and report it: the currency unit is
+documented but has not yet been observed on a real shop.
+
+The first two lines report whether Pancake reads the date window as seconds or milliseconds
+(not documented). If it prints a `WARNING`, stop and report it.
+
+### 9.5 Start, then schedule the sync
+
+```bash
+php bin/console pancake:start
+php bin/console pancake:sync -v
+```
+
+`pancake:start` marks *now*: orders created after it get the awareness message (subject to the
+gates); orders created before it are imported as history and never messaged. Running it again
+changes nothing.
+
+Then add a cron job: hPanel → **Advanced → Cron Jobs**, command
+
+```
+/usr/bin/php /home/<account>/rts-app/bin/console pancake:sync
+```
+
+every **5 minutes** to start with. CHECK in hPanel which PHP path the cron form expects and
+the shortest interval the plan allows. The sync is quiet when nothing changed, prints a summary
+when it did, and exits non-zero only when a read failed. Two runs never overlap (file lock in
+`rts-data/`). `doctor` warns when no complete pass has happened for 15 minutes.
+
+### 9.6 The end-to-end test (staff phone only)
+
+1. In Pancake POS, create an order whose **delivery phone is the staff test phone** (the one on
+   `SMS_RECIPIENT_ALLOWLIST`), cash on delivery, any item.
+2. Wait for the next cron run, or run `php bin/console pancake:sync -v` yourself. The order
+   appears on the dashboard as `ord_pk_<pancake id>`.
+3. With `SMS_ALLOW_SEND` closed, its awareness message is held in the outbox. To send it, the
+   gate must be open **before** the sync imports the order: open `SMS_ALLOW_SEND`, create the
+   order, let the sync run, check the phone, close the gate again. This needs the owner's
+   written instruction, as for test 5.2.
+4. Change the order's status in Pancake (for example to Confirmed, then Shipped) and watch the
+   platform order follow it after each sync.
+
+### 9.7 Undo
+
+- Stop reading: clear `PANCAKE_ALLOW_READS` in `.env` and remove the cron job.
+- Revoke the key in POS → Settings → Apps → Webhook/API if it may have leaked. Rotate first,
+  then tell the owner (CLAUDE.md §3.3).

@@ -5,6 +5,8 @@
 | **Date read** | 2026-12-12 |
 | **Source** | Pancake POS Open API, `https://pos.pancake.vn/developers/api/en` (reached from `api-docs.pancake.vn` → `docs.pancake.biz/pos/api/` → that page) |
 | **Status** | **Documented, not yet verified against the owner's shop.** Nothing here has been called. No API key exists in this project |
+| **Re-read** | 2026-12-14, for slice 10: list and single-order endpoints, fields, currency unit, errors |
+| **Implemented** | Slice 10, read-only: `web/src/Infrastructure/Pancake/`, `web/src/Domain/Pancake/`, `web/src/Application/PancakeSync.php`. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §9 |
 
 The owner pointed to `https://docs.pancake.biz/pancake/st-f12/st-p1`. That page documents the
 **Pancake chat/inbox** API ("messages, conversations and more"), not Pancake POS. The POS API
@@ -27,14 +29,36 @@ Not yet read: `…/webhook` (webhook configuration API), `/developers/mcp/en`, `
 | Get order | `GET /shops/{SHOP_ID}/orders/{ORDER_ID}` | — |
 | Customer | `bill_full_name`, `bill_phone_number`, `customer.name`, `shipping_address.{full_name, phone_number, address, full_address, province_id, district_id, commune_id}` | How PH barangay/city/province map to these ids |
 | Items | `items[]`: `product_id`, `variation_id`, `quantity`, `variation_info` | — |
-| Money | `cod`, `total_price`, `buyer_paid_amount`, `money_to_collect`. Integers; whole-unit currencies as shown, "other currencies ×100" | **Is PHP stored as pesos or centavos? UNKNOWN.** Verify on a real order before any amount is shown to a customer |
+| Money | `cod`, `total_price`, `buyer_paid_amount`, `money_to_collect`. Integers in the unit named by `order_currency`. 2026-12-14 re-read: `PHP` is whole pesos; the POS-internal code `PHP100` is centavos (×100) | **Documented, not observed.** The mapper reads `cod` with the unit from `order_currency` and refuses an order whose currency is missing or unknown. `pancake:probe` prints the raw fields so the owner can compare them with the POS screen before `pancake:start` |
+| List response | `{data, page_number, page_size, success, total_entries, total_pages}`. The list items lack `order_currency`, the money totals and the address names | The sync reads each changed order in full with the single-order call; the list is only used to find what changed |
+| Date window unit | `startDateTime`/`endDateTime` as unix timestamps | **Seconds or milliseconds: not stated.** The sync sends seconds; `pancake:probe` asks both ways and warns if only milliseconds return orders |
 | Courier | `partner.partner_id`, `partner.partner_name`, `partner.extend_code` (tracking number), `partner.extend_update[]`, `tracking_link` | Does `extend_update[]` carry J&T delivery attempts and failure reasons? Bears directly on D4 and U5–U7 |
 | Webhooks | Settings → Apps → Webhook/API → Webhook URL. HTTPS only; custom headers allowed; data types include `orders`, `customers`. POST JSON (`WebhookOrderResponse`). Must answer 2xx within 30 s; retried after 10 and 30 more minutes, then dropped | **No signature scheme documented.** Authenticate with a secret custom header, and keep polling as the backstop (§14.4) since retries stop after about 40 minutes |
 | Rate limits | Reads < 30/s; writes < 100/s; HTTP 429, error 106, `Retry-After: 1` | — |
 | Errors | `success:false`, `message`, `error_code`: 105 invalid key, 106 rate limit, 109 too many wrong keys (5-minute lock), 114 IP not allowed | — |
 | Writes (never call while `PANCAKE_ALLOW_WRITES` is closed) | `POST/PUT /shops/{SHOP_ID}/orders[/{ID}]`, `POST …/order_source`, `POST …/orders_returned`, `POST …/orders/arrange_shipment` | Some POSTs are reads (`get_tracking_url`, …): the client must allow-list read paths, not block by HTTP method alone |
 
-## Status vocabulary (`status`) and a first, unapproved mapping to §5
+## Status vocabulary (`status`) and the mapping slice 10 uses
+
+**Still a proposal for the owner to approve.** Slice 10 implements it in
+`web/src/Domain/Pancake/PancakeStatusMap.php` with the cautious choices noted below: where a
+code's meaning is not settled it maps to `UNKNOWN`, which is recorded and leaves the order where
+it was, rather than guessed.
+
+| Code | Pancake | Slice 10 maps to |
+| --- | --- | --- |
+| 0, 17 | New, Waiting for confirmation | `ORDER_CREATED` |
+| 1 | Confirmed | `ORDER_CONFIRMED` |
+| 11, 12, 13, 20 | Restocking, Wait for printing, Printed, Purchased | `ORDER_PROCESSING` |
+| 8, 9 | Packaging, Waiting for pick up | `ORDER_PACKED` |
+| 2 | Shipped | `COURIER_HANDOVER` (J&T tracking, later, moves it on) |
+| 3, 16 | Received, Collected money | `DELIVERED` |
+| 4, 5 | Returning, Returned | `RTS` |
+| 6 | Canceled | `UNKNOWN` until D7 decides how cancellation is modelled |
+| 7 | Deleted recently | `UNKNOWN`: owner decision |
+| 15 | Partial return | `UNKNOWN`: owner decision |
+
+The original proposal, kept for the record:
 
 | Code | Pancake | Proposed §5 state |
 | --- | --- | --- |
@@ -55,10 +79,17 @@ Not yet read: `…/webhook` (webhook configuration API), `/developers/mcp/en`, `
 This is a proposal for review, not a decision. Any code not in the table maps to `UNKNOWN` and
 raises a `SystemEvent` (§5.4).
 
-## What the owner needs to do, when slice 10 starts (not before)
+## Who gets an awareness SMS from a Pancake order
 
-1. In Pancake POS, create a **shop** API key (Settings → Apps → Webhook/API → API Key). Restrict
-   it to the Hostinger server's IP if Pancake allows that.
-2. Put the key into the server's `.env` over SSH. **Never** paste it into chat, a ticket or the
-   repository.
-3. Note the **shop id**. The URL of the POS dashboard usually shows it (CHECK).
+- Only an order **created after `pancake:start`** and still at or before `ORDER_PACKED` when first
+  seen takes the normal intake path, so the `ORDER_CREATED` automation fires. Everything else is
+  imported as **history**: stored where Pancake says it is, never messaged.
+- The phone is the delivery recipient's (`shipping_address.phone_number`), falling back to the
+  billing phone. A number that does not normalise to `+63…` is kept raw and not messaged.
+- Every message still passes the send gates. With `SMS_RECIPIENT_SCOPE` at its default only the
+  staff allowlist is reachable; a customer's message stays `QUEUED` in the outbox and is never
+  released later, even when the scope is widened.
+
+## What the owner needs to do
+
+The steps are in `docs/HOSTINGER_DEPLOYMENT.md` §9.

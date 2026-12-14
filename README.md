@@ -117,7 +117,7 @@ datastore, and deployment target are all open decisions — see *Next steps*.
     ├── ANDROID_GATEWAY_DEVICE_CHECKLIST.md     # A–Z physical device tests (stage 1)
     ├── GATEWAY_TEST_ENVIRONMENT_LOG.md         # Carrier/device/Android/SIM per run
     ├── SMART_VERIFICATION_CHECKLIST.md         # SMART-only; a Globe/DITO run closes nothing here
-    └── HOSTINGER_DEPLOYMENT.md                 # Slice 9: rts.velotix.eu setup and the live-loop test
+    └── HOSTINGER_DEPLOYMENT.md                 # Slices 9–10: rts.velotix.eu setup, live-loop test, Pancake sync
 ```
 
 Two application modules exist. The first is `android-gateway/` — the MVP SMS transport
@@ -181,22 +181,26 @@ cloud/
 
 ## Next steps
 
-Slices 1–8 of the web application are complete, and the gateway app has been
-installed and launched on the production handset (vivo V2246, SMART SIM —
-`docs/GATEWAY_TEST_ENVIRONMENT_LOG.md`, RUN-2026-12-10-A).
+Slices 1–9 are complete. Slice 9 is live at `https://rts.velotix.eu` with the
+gateway enrolled on the SMART SIM. Live tests 5.1–5.3 passed on real radio,
+staff phones only, and `SMS_ALLOW_SEND` is closed again
+([`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §8).
 
-**Slice 9 — hosting and the live-loop test — is code-complete and not yet
-deployed.** It added staff sign-in, a staff-numbers-only send allowlist, a
-`test-order` command and gateway 0.2.0. What remains is the owner's:
+**Slice 10 — reading orders from Pancake POS, read-only — is code-complete and
+not yet deployed.** What remains is the owner's, in
+[`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §9:
 
-1. **Provision Hostinger** for `rts.velotix.eu` with SSH, PHP 8.3 and SSL, then
-   follow [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md).
-2. **Run live test 5.1** (inbound only, no sending): a staff phone texts the
-   SMART number and the order's risk and intervention change on screen.
-3. **Send the SMART enquiry** ([`docs/SMART_VERIFICATION_CHECKLIST.md`](docs/SMART_VERIFICATION_CHECKLIST.md)).
-   Its answer, plus the owner's written OK, is what allows live test 5.2
-   (one awareness SMS to a staff phone).
-4. **Obtain the Pancake API documentation** — slice 10 cannot start without it.
+1. Deploy the new release and create a read-only, IP-restricted shop API key
+   in POS; put it in the server's `.env` only.
+2. `pancake:shops`, then `pancake:probe`: check the COD amounts against the
+   POS screen before anything is imported.
+3. `pancake:start`, then a cron job for `pancake:sync`.
+4. End-to-end test: a Pancake order addressed to the staff phone.
+5. **Send the SMART enquiry** ([`docs/SMART_VERIFICATION_CHECKLIST.md`](docs/SMART_VERIFICATION_CHECKLIST.md)).
+   Customers are reached only after its answer and the owner's decision to
+   widen `SMS_RECIPIENT_SCOPE`.
+6. Decide how cancelled, deleted and partially returned Pancake orders are
+   modelled (D7, U4).
 
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
