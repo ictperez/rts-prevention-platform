@@ -186,8 +186,8 @@ gateway enrolled on the SMART SIM. Live tests 5.1–5.3 passed on real radio,
 staff phones only, and `SMS_ALLOW_SEND` is closed again
 ([`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §8).
 
-**Slice 10 — reading orders from Pancake POS, read-only — is code-complete and
-not yet deployed.** What remains is the owner's, in
+**Slice 10 — reading orders from Pancake POS, read-only — is deployed and
+syncing (2026-12-14).** What remains is the owner's, in
 [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) §9:
 
 1. Deploy the new release and create a read-only, IP-restricted shop API key
