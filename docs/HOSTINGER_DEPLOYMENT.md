@@ -1006,19 +1006,25 @@ This covers the orders that had a text queued. An order synced before `pancake:s
 got a first text still gets none (§9).
 
 **Messages.** Conversations and Texts sent are now one screen, **Messages**, in the menu with
-the number of customers waiting for a reply:
+the number of customers waiting for a reply. The owner, on the first version: *"we may have
+thousands of customers and threads in the messages. it should be just like a table and can be
+clicked to open the conversation"*.
 
-- **Left:** every customer we texted or who texted us, newest first, with the last text and a
-  tag: Needs reply, Waiting on customer, "N not sent yet", or the last text's status. Tabs: All,
-  Needs reply, Waiting on customer, Not sent yet. Search by name, order number or the last 4
-  digits of the phone.
-- **Right:** the chosen customer's texts both ways, in order. Each of ours says whether it was
-  queued, sent, delivered or cancelled, and why it was cancelled. Above it the buttons (ask to
-  confirm, customer confirmed, mark done, open order), below it the reply box, then the order
-  and its cases.
-- **On a phone:** the list first; tap a customer for the thread; "All messages" goes back.
-- "Our texts by status" and "Texts from unknown numbers" sit under the list.
-- Old links to Conversations still work and open the same customer on Messages.
+- **The list** is a full-width table, 50 customers a page, the most recent texts first:
+  customer and masked phone, their latest order with its risk, the last text (ours or theirs),
+  a status (Needs reply, Waiting on customer, "N not sent yet", or the last text's status), and
+  when. Customers who need a reply have a dot. Tabs: All, Needs reply, Waiting on customer, Not
+  sent yet. Search by name, order number or the last 4 digits of the phone. Measured on a test
+  copy with 5,000 customers: about 30 ms a page, searching included.
+- **Click a row** to open that customer's texts both ways, in order, on a page of its own. Each
+  of ours says whether it was queued, sent, delivered or cancelled, and why it was cancelled.
+  The buttons (ask to confirm, customer confirmed, mark done, open order) and the reply box are
+  with the chat; the order and its cases are beside it. "All messages" goes back to the same
+  tab, search and page.
+- On a phone the table becomes one card per customer.
+- "Our texts by status" and "Texts from unknown numbers" sit under the table.
+- Old links to Conversations still work and open the same customer.
+- `install` adds two database indexes for this (texts by customer, orders by customer).
 
 Nothing to set up: upload the zip, run `install` and `doctor` as in §10.12.
 

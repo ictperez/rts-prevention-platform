@@ -334,7 +334,11 @@ final class WebRoutesTest extends TestCase
         $thread = $this->get('/messages?c=' . rawurlencode($conversation->customerId));
         self::assertStringContainsString('class="bubble in"', $thread['body']);
         self::assertStringContainsString('/conversations/' . $conversation->conversationId . '/reply', $thread['body'], 'replies still go to the conversation');
-        self::assertSame(1, preg_match_all('/class="inbox-item[ "]/', $this->get('/messages?show=attention')['body']));
+        self::assertStringNotContainsString('class="bubble', $list['body'], 'the list does not open a thread by itself');
+        self::assertStringContainsString('href="/messages?c=' . rawurlencode($conversation->customerId) . '"', $list['body'], 'a row opens the customer');
+        self::assertStringContainsString('All messages', $thread['body'], 'the thread has its own page, with the way back');
+        self::assertSame(1, preg_match_all('/<a class="row" href="\/messages\?/', $this->get('/messages?show=attention')['body']));
+        self::assertSame(0, preg_match_all('/<a class="row" href="\/messages\?/', $this->get('/messages?show=queued')['body']));
         self::assertStringContainsString('No match', $this->get('/messages?q=nobody-by-this-name')['body']);
         self::assertSame('/messages?show=attention', $this->get('/conversations?show=attention')['headers']['Location'], 'old links still land');
     }

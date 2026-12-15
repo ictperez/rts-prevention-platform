@@ -12,8 +12,10 @@ use Rts\Domain\Order\Order;
 /**
  * The Messages screen (owner, 2026-12-15: "Texts sent should have the list and
  * like a conversation like window. so conversations and texts sent i think
- * should only be one"): one row per customer we texted or who texted us, most
- * recent first, and for the chosen customer every text both ways, in order.
+ * should only be one"). The list is a paged table, one row per customer we
+ * texted or who texted us, most recent first (owner: "we may have thousands of
+ * customers... it should be just like a table and can be clicked to open the
+ * conversation"). A customer's texts both ways open on their own page.
  *
  * Read only. Replies and "Mark done" still go through the conversation they
  * belong to, with the same checks as before.
@@ -22,75 +24,117 @@ final class MessageInbox
 {
     public const TABS = ['all' => 'All', 'attention' => 'Needs reply', 'waiting' => 'Waiting on customer', 'queued' => 'Not sent yet'];
 
-    private const LIMIT = 300;
+    public const PER_PAGE = 50;
 
     public function __construct(private readonly App $app)
     {
     }
 
     /**
-     * @return array{rows: list<array{customer: Customer, lastAt: int, preview: string, fromCustomer: bool, lastStatus: string, bucket: string, queued: int}>, counts: array<string,int>}
+     * One page of customers, newest activity first, worked out in the
+     * database so thousands of customers stay quick: only the rows shown are
+     * read in detail.
+     *
+     * @return array{rows: list<array{customer: Customer, lastAt: int, preview: string, fromCustomer: bool, lastStatus: string, bucket: string, queued: int, order: ?array{orderId: string, number: string, risk: \Rts\Domain\Order\RiskLevel}}>, counts: array<string,int>, total: int, page: int, pages: int}
      */
-    public function list(string $tab, string $search): array
+    public function list(string $tab, string $search, int $page = 1): array
     {
         $pdo = $this->app->db->pdo;
-        $ids = $pdo->query(
-            "SELECT customer_id, MAX(at) AS last_at FROM (
-                 SELECT customer_id, created_at AS at FROM sms_outbox WHERE customer_id IS NOT NULL
-                 UNION ALL
-                 SELECT c.customer_id, m.created_at FROM conversation_messages m
-                   JOIN conversations c ON c.conversation_id = m.conversation_id
-             ) GROUP BY customer_id ORDER BY last_at DESC LIMIT " . self::LIMIT,
-        )->fetchAll();
+        [$searchSql, $searchArgs] = $this->searchFilter($search);
+        $base = "WITH last AS (
+                SELECT customer_id, MAX(at) AS last_at FROM (
+                    SELECT customer_id, created_at AS at FROM sms_outbox WHERE customer_id IS NOT NULL
+                    UNION ALL
+                    SELECT c.customer_id, m.created_at FROM conversation_messages m
+                      JOIN conversations c ON c.conversation_id = m.conversation_id
+                ) GROUP BY customer_id
+            ), base AS (
+                SELECT l.customer_id, l.last_at,
+                       EXISTS (SELECT 1 FROM conversations c WHERE c.customer_id = l.customer_id AND c.state IN ('OPEN', 'PENDING_STAFF')) AS attention,
+                       (SELECT c.state FROM conversations c WHERE c.customer_id = l.customer_id ORDER BY c.updated_at DESC LIMIT 1) AS latest_state,
+                       (SELECT COUNT(*) FROM sms_outbox o WHERE o.customer_id = l.customer_id AND o.status = 'QUEUED') AS queued
+                  FROM last l JOIN customers cu ON cu.customer_id = l.customer_id
+                 WHERE {$searchSql}
+            )";
+        $tabSql = [
+            'all' => '1',
+            'attention' => 'attention = 1',
+            'waiting' => "attention = 0 AND latest_state = 'PENDING_CUSTOMER'",
+            'queued' => 'queued > 0',
+        ];
+
+        $stmt = $pdo->prepare($base . " SELECT COUNT(*) AS n_all, COALESCE(SUM({$tabSql['attention']}), 0) AS n_attention,
+                COALESCE(SUM({$tabSql['waiting']}), 0) AS n_waiting, COALESCE(SUM({$tabSql['queued']}), 0) AS n_queued FROM base");
+        $stmt->execute($searchArgs);
+        $c = $stmt->fetch();
+        $counts = ['all' => (int) $c['n_all'], 'attention' => (int) $c['n_attention'], 'waiting' => (int) $c['n_waiting'], 'queued' => (int) $c['n_queued']];
+
+        $total = $counts[$tab] ?? $counts['all'];
+        $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        $page = min(max(1, $page), $pages);
+        $stmt = $pdo->prepare($base . ' SELECT * FROM base WHERE ' . ($tabSql[$tab] ?? '1')
+            . ' ORDER BY last_at DESC, customer_id LIMIT ' . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE));
+        $stmt->execute($searchArgs);
 
         $lastOut = $pdo->prepare('SELECT body, status, created_at FROM sms_outbox WHERE customer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1');
         $lastIn = $pdo->prepare(
             "SELECT m.body, m.created_at FROM conversation_messages m JOIN conversations c ON c.conversation_id = m.conversation_id
               WHERE c.customer_id = ? AND m.direction = 'INBOUND' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1",
         );
-        $queued = $pdo->prepare("SELECT COUNT(*) FROM sms_outbox WHERE customer_id = ? AND status = 'QUEUED'");
-        $ordered = $pdo->prepare('SELECT 1 FROM orders WHERE customer_id = ? AND (order_id LIKE ? ESCAPE \'\\\' OR pancake_order_id LIKE ? ESCAPE \'\\\') LIMIT 1');
+        $lastOrder = $pdo->prepare('SELECT order_id, pancake_order_id, rts_risk_level FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1');
 
-        $needle = mb_strtolower(trim($search));
         $rows = [];
-        $counts = array_fill_keys(array_keys(self::TABS), 0);
-        foreach ($ids as $r) {
+        foreach ($stmt->fetchAll() as $r) {
             $customer = $this->app->customers->find((string) $r['customer_id']);
-            if ($customer === null || ($needle !== '' && !$this->matches($customer, $needle, $ordered))) {
+            if ($customer === null) {
                 continue;
             }
             $lastOut->execute([$customer->customerId]);
             $out = $lastOut->fetch() ?: null;
             $lastIn->execute([$customer->customerId]);
             $in = $lastIn->fetch() ?: null;
-            $queued->execute([$customer->customerId]);
-            $waiting = (int) $queued->fetchColumn();
+            $lastOrder->execute([$customer->customerId]);
+            $o = $lastOrder->fetch() ?: null;
             $fromCustomer = $in !== null && ($out === null || (int) $in['created_at'] >= (int) $out['created_at']);
             $latest = $fromCustomer ? $in : $out;
-            $bucket = $this->bucket($this->conversationsOf($customer->customerId));
 
-            $row = [
+            $rows[] = [
                 'customer' => $customer,
                 'lastAt' => (int) $r['last_at'],
                 'preview' => (string) ($latest['body'] ?? ''),
                 'fromCustomer' => $fromCustomer,
                 'lastStatus' => $fromCustomer ? '' : (string) ($out['status'] ?? ''),
-                'bucket' => $bucket,
-                'queued' => $waiting,
+                'bucket' => (int) $r['attention'] === 1 ? 'attention'
+                    : ($r['latest_state'] === null ? 'none' : ($r['latest_state'] === ConversationState::PENDING_CUSTOMER->value ? 'waiting' : 'done')),
+                'queued' => (int) $r['queued'],
+                'order' => $o === null ? null : [
+                    'orderId' => (string) $o['order_id'],
+                    'number' => (string) ($o['pancake_order_id'] ?? $o['order_id']),
+                    'risk' => \Rts\Domain\Order\RiskLevel::tryFrom((string) $o['rts_risk_level']) ?? \Rts\Domain\Order\RiskLevel::NONE,
+                ],
             ];
-            $counts['all']++;
-            $in_tab = ['all' => true, 'attention' => $bucket === 'attention', 'waiting' => $bucket === 'waiting', 'queued' => $waiting > 0];
-            foreach ($in_tab as $key => $yes) {
-                if ($yes && $key !== 'all') {
-                    $counts[$key]++;
-                }
-            }
-            if ($in_tab[$tab] ?? false) {
-                $rows[] = $row;
-            }
         }
 
-        return ['rows' => $rows, 'counts' => $counts];
+        return ['rows' => $rows, 'counts' => $counts, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    /** @return array{0: string, 1: list<string>} name, order number, or the last digits of the phone */
+    private function searchFilter(string $search): array
+    {
+        $needle = mb_strtolower(trim($search));
+        if ($needle === '') {
+            return ['1', []];
+        }
+        $like = '%' . addcslashes($needle, '%_\\') . '%';
+        $digits = preg_match('/^\d{4,}$/', $needle) === 1 ? '%' . $needle : '';
+
+        return [
+            "(LOWER(cu.name) LIKE ? ESCAPE '\\'
+              OR (? <> '' AND cu.phone_e164 LIKE ?)
+              OR EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = cu.customer_id
+                         AND (LOWER(o.order_id) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(o.pancake_order_id, '')) LIKE ? ESCAPE '\\')))",
+            [$like, $digits, $digits, $like, $like],
+        ];
     }
 
     /**
@@ -157,35 +201,5 @@ final class MessageInbox
             fn (string $id): ?Conversation => $this->app->conversations->find($id),
             $stmt->fetchAll(\PDO::FETCH_COLUMN),
         )));
-    }
-
-    /** @param list<Conversation> $conversations */
-    private function bucket(array $conversations): string
-    {
-        foreach ($conversations as $c) {
-            if ($c->state->needsAttention()) {
-                return 'attention';
-            }
-        }
-        if ($conversations === []) {
-            return 'none';
-        }
-
-        return $conversations[0]->state === ConversationState::PENDING_CUSTOMER ? 'waiting' : 'done';
-    }
-
-    private function matches(Customer $customer, string $needle, \PDOStatement $ordered): bool
-    {
-        if (str_contains(mb_strtolower($customer->name), $needle)) {
-            return true;
-        }
-        $digits = preg_replace('/\D/', '', $needle) ?? '';
-        if (strlen($digits) >= 4 && strlen($digits) === strlen($needle) && str_ends_with($customer->phoneE164, $digits)) {
-            return true;
-        }
-        $like = '%' . addcslashes($needle, '%_\\') . '%';
-        $ordered->execute([$customer->customerId, $like, $like]);
-
-        return $ordered->fetchColumn() !== false;
     }
 }

@@ -325,6 +325,13 @@ final class Database
                 updated_at INTEGER NOT NULL
             )',
 
+            // The Messages list reads texts per customer (2026-12-15).
+            'CREATE INDEX IF NOT EXISTS idx_sms_outbox_customer
+             ON sms_outbox (customer_id, created_at)',
+
+            'CREATE INDEX IF NOT EXISTS idx_orders_customer
+             ON orders (customer_id, created_at)',
+
             'CREATE INDEX IF NOT EXISTS idx_conversations_customer
              ON conversations (customer_id, order_id)',
 

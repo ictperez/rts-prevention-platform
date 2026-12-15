@@ -416,8 +416,9 @@ final class Controllers
     }
 
     /**
-     * Messages: customers on the left, the chosen one's texts both ways on the
-     * right (owner, 2026-12-15). Replaces Conversations and Texts sent.
+     * Messages: a paged table of customers; a row opens that customer's texts
+     * both ways on a page of its own (owner, 2026-12-15). Replaces
+     * Conversations and Texts sent.
      */
     private function messages(array $params = [], array $body = [], array $server = []): array
     {
@@ -425,24 +426,36 @@ final class Controllers
         $tab = (string) ($query['show'] ?? 'all');
         $tab = array_key_exists($tab, MessageInbox::TABS) ? $tab : 'all';
         $search = mb_substr(trim((string) ($query['q'] ?? '')), 0, 80);
-        $list = $this->app->inbox->list($tab, $search);
+        $page = max(1, (int) ($query['page'] ?? 1));
         $chosen = (string) ($query['c'] ?? '');
-        $thread = $chosen !== '' ? $this->app->inbox->thread($chosen, (string) ($query['conv'] ?? '')) : null;
-        $order = $thread['order'] ?? null;
+        if ($chosen === '') {
+            $list = $this->app->inbox->list($tab, $search, $page);
 
-        return Response::html(Template::page('messages', $thread !== null ? $thread['customer']->name . ' · Messages' : 'Messages', [
+            return Response::html(Template::page('messages', 'Messages', [
+                'tab' => $tab,
+                'search' => $search,
+                'list' => $list,
+                'counts' => $this->app->messages->countsByStatus(),
+                'quarantined' => $this->app->inboundMessages->quarantined(20),
+            ]));
+        }
+
+        // One customer's texts, opened from the list, on a page of its own.
+        $thread = $this->app->inbox->thread($chosen, (string) ($query['conv'] ?? ''));
+        if ($thread === null) {
+            return Response::html(Template::page('not_found', 'Customer not found', ['path' => '/messages?c=' . $chosen]), 404);
+        }
+        $order = $thread['order'];
+
+        return Response::html(Template::page('message_thread', $thread['customer']->name . ' · Messages', [
             'tab' => $tab,
             'search' => $search,
-            'rows' => $list['rows'],
-            'tabCounts' => $list['counts'],
-            'chosen' => $chosen,
+            'page' => $page,
             'thread' => $thread,
             'order' => $order,
             'assessment' => $order !== null ? $this->app->orders->latestRiskAssessment($order->orderId) : null,
             'interventions' => $order !== null ? $this->app->interventions->forOrder($order->orderId) : [],
             'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
-            'counts' => $this->app->messages->countsByStatus(),
-            'quarantined' => $this->app->inboundMessages->quarantined(20),
             'gates' => $this->app->gates->toArray(),
         ]));
     }

@@ -263,8 +263,9 @@ or Placed to sort; click again to reverse. Phones get the same buttons above
 the list. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.13.
 
 **Messages, and waiting texts in the current wording (2026-12-15).**
-Conversations and Texts sent are one Messages screen: customers on the left,
-each one's texts both ways on the right, with every text's status. Texts still
+Conversations and Texts sent are one Messages screen: a paged table of
+customers; a row opens that customer's texts both ways, with every text's
+status. Texts still
 waiting to go take the current wording by themselves at `install` and every
 Pancake sync; the "cancel queued" and "send again" buttons are gone. Owner
 steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.14.

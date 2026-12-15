@@ -544,6 +544,32 @@ final class StaffActionsTest extends TestCase
     }
 
     #[Test]
+    public function the_messages_list_is_paged_newest_first_and_searchable(): void
+    {
+        $app = $this->app(self::NOW);
+        for ($i = 1; $i <= 55; $i++) {
+            $app->customers->save(new \Rts\Domain\Order\Customer(sprintf('cus_%02d', $i), sprintf('Buyer %02d', $i), sprintf('+6390000%05d', $i)));
+            $this->order(sprintf('ord_%02d', $i), createdAt: self::NOW + $i * 1000, customerId: sprintf('cus_%02d', $i));
+        }
+        $inbox = $this->app(self::NOW)->inbox;
+
+        $first = $inbox->list('all', '', 1);
+        self::assertSame(55, $first['total']);
+        self::assertSame(2, $first['pages']);
+        self::assertCount(50, $first['rows']);
+        self::assertSame('Buyer 55', $first['rows'][0]['customer']->name, 'newest first');
+        self::assertSame('ord_55', $first['rows'][0]['order']['number']);
+        self::assertCount(5, $inbox->list('all', '', 2)['rows']);
+        self::assertSame(2, $inbox->list('all', '', 99)['page'], 'a page past the end shows the last');
+        self::assertSame(55, $first['counts']['queued'], 'sending is closed, so every first text waits');
+
+        self::assertSame(['Buyer 07'], array_map(static fn (array $r): string => $r['customer']->name, $inbox->list('all', 'buyer 07', 1)['rows']));
+        self::assertSame(1, $inbox->list('all', 'ord_12', 1)['total'], 'by order number');
+        self::assertSame(1, $inbox->list('all', '00031', 1)['total'], 'by the last digits of the phone');
+        self::assertSame(0, $inbox->list('all', '%', 1)['total'], 'a wildcard is searched for literally');
+    }
+
+    #[Test]
     public function an_automation_on_a_text_that_is_off_sends_nothing(): void
     {
         $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
