@@ -373,6 +373,24 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
+    public function new_then_shipped_then_delivered_sends_the_first_text_and_the_shipped_text_only(): void
+    {
+        // The owner's own path in Pancake (2026-12-15): New, then Shipped, then Delivered.
+        $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->sync->start(self::START);
+        $inserted = self::utc(self::NOW - 600_000);
+        $this->moveTo(3011, '09000000901', $inserted, 0, self::NOW);
+        $this->moveTo(3011, '09000000901', $inserted, 2, self::NOW + 60_000, ['partner' => ['extend_code' => 'JT900011']]);
+        $this->moveTo(3011, '09000000901', $inserted, 3, self::NOW + 120_000);
+
+        self::assertSame([
+            'COURIER_RECEIVED' => 'SENT',
+            'ORDER_CONFIRMATION' => 'SENT',
+        ], $this->outboxByCategory('ord_pk_3011'), 'skipping Packed in Pancake skips the packed text; Delivered sends nothing');
+        self::assertSame(LifecycleState::DELIVERED, $this->app->orders->find('ord_pk_3011')->lifecycleState);
+    }
+
+    #[Test]
     public function status_texts_to_a_customer_are_held_by_the_recipient_scope(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
