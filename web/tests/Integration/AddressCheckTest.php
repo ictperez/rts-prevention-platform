@@ -69,7 +69,7 @@ final class AddressCheckTest extends TestCase
 
         self::assertSame(RiskLevel::MEDIUM, $assessment->level);
         self::assertTrue($assessment->hasReason(ReasonCode::ADDRESS_UNCLEAR));
-        self::assertStringContainsString('address check', ReasonCode::ADDRESS_UNCLEAR->nextStep());
+        self::assertStringContainsString('confirm the address', ReasonCode::ADDRESS_UNCLEAR->nextStep());
     }
 
     #[Test]
@@ -141,7 +141,7 @@ final class AddressCheckTest extends TestCase
 
         $ask = $task($build(['ord_1' => ['kind' => 'unclear', 'sentAt' => null, 'repliedAt' => null]], self::NOW));
         self::assertSame('Confirm the address of order 131607', $ask['title']);
-        self::assertSame('/orders/ord_1#address-check', $ask['href']);
+        self::assertSame('/orders/ord_1?do=ask&ask=address#actions', $ask['href'], 'straight to the text, previewed');
         self::assertSame('Ask', $ask['button']);
         self::assertSame(TodoList::TODAY, $ask['urgency']);
 
@@ -173,9 +173,13 @@ final class AddressCheckTest extends TestCase
         self::assertStringContainsString('Confirm the address of order ord_1', $dashboard);
 
         $page = (string) $this->app(self::NOW)->router()->dispatch('GET', '/orders/ord_1', [], $server)['body'];
-        self::assertStringContainsString('id="address-check"', $page);
+        self::assertStringContainsString('Ask to confirm address', $page);
+        self::assertStringContainsString('Mark as confirmed', $page);
+        self::assertStringNotContainsString('/orders/ord_1/address-check', $page, 'nothing to send before the preview');
+        $page = (string) $this->app(self::NOW)->router()->dispatch('GET', '/orders/ord_1', [], $server + ['QUERY_STRING' => 'do=ask&ask=address'])['body'];
         self::assertStringContainsString('/orders/ord_1/address-check', $page);
         self::assertStringContainsString('pakikumpirma po ang address', $page, 'the text the customer gets, before it is sent');
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE message_id LIKE 'msg_ADDRCHECK_%'")->fetchColumn(), 'a preview sends nothing');
 
         $hash = hash('sha256', explode('=', $server['HTTP_COOKIE'], 2)[1]);
         $s = $this->db->pdo->prepare('SELECT csrf_token FROM staff_sessions WHERE session_hash = ?');

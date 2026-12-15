@@ -305,6 +305,11 @@ address looks unclear or is missing a part get a "Confirm the address" to-do
 and a button on the order page that shows the text first; a YES clears an
 unclear address. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.20.
 
+**One action bar (2026-12-15).** Orders and Messages share Ask to confirm
+(order or address, previewed), Send a saved text and Mark as confirmed. The
+order page shows short steps with their actions, and flags the reasons beside
+the order details instead of a separate card. §10.21.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

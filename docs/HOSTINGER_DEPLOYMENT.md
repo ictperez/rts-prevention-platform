@@ -1238,3 +1238,22 @@ confirmation. For the to-do list with orders that has suspicious address."
 
 **Owner steps.** Back up, install the zip, `php bin/console install` (adds the new text, on). Nothing
 is sent by the install: the address check goes only when a person presses the button.
+
+### 10.21 One action bar on orders and Messages (owner, 2026-12-15)
+
+The order page and a customer's Messages page share one row of buttons, each opening its own
+panel below (no script):
+
+- **Ask to confirm**: choose **Ask to confirm order** or **Ask to confirm address** (and the
+  order, on Messages), press **Preview** to see the exact text, then **Send**. The panel says when
+  it cannot go now (asked 3 times, or less than 12 hours ago) and disables Send.
+- **Send a saved text**: as before (§10.19), now beside the other two.
+- **Mark as confirmed** (was "The customer already confirmed by phone or chat" and "Customer
+  confirmed"): pick how they confirmed and press **Mark as confirmed**.
+
+The order page is shorter: **What to do** lists one short step per reason, each with the action
+that does it ("Ask to confirm address" opens the address text, previewed). "Why it is flagged" and
+the Address check card are gone: the reasons are a warning icon beside the risk in **Order
+details** (hover or tap to read them), and an unclear or missing part of the address is flagged on
+its own row. The dashboard's **Ask** opens the address text, previewed. Nothing to run on the
+server beyond installing the zip.

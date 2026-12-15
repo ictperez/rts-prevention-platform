@@ -217,8 +217,8 @@ final class WebRoutesTest extends TestCase
     {
         $body = $this->get('/orders/ord_1')['body'];
 
-        self::assertStringContainsString('Why it is flagged', $body);
-        self::assertStringContainsString('What to do next', $body);
+        self::assertStringContainsString('What to do', $body);
+        self::assertStringContainsString('Order details', $body);
         self::assertStringContainsString('IN_TRANSIT', $body);
     }
 
@@ -244,8 +244,8 @@ final class WebRoutesTest extends TestCase
 
         $body = $this->get('/orders/ord_gap')['body'];
 
-        self::assertStringContainsString('Based only on this order', $body);
-        self::assertStringContainsString('Send the address check to get the missing part', $body, 'the next step says what to do');
+        self::assertStringContainsString('class="flag', $body, 'why it is flagged, beside the detail it is about');
+        self::assertStringContainsString('Ask the customer for the missing part of the address', $body, 'the next step says what to do');
         self::assertStringContainsString('barangay', $body);
         self::assertStringContainsString('province', $body);
     }

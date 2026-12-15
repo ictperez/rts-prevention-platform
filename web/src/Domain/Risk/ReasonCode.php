@@ -86,22 +86,37 @@ enum ReasonCode: string
     public function nextStep(): string
     {
         return match ($this) {
-            self::NOT_CONFIRMED => 'Ask the customer to confirm. A reply of OO or YES clears this.',
-            self::INVALID_PHONE => 'Call the number. If it is wrong, reach the customer through the page they ordered from and fix the number in Pancake.',
-            self::INCOMPLETE_ADDRESS => 'Send the address check to get the missing part, or call, before the order is packed. Then correct it in Pancake.',
-            self::ADDRESS_UNCLEAR => 'Send the address check, or call for a landmark or house number. A reply of OO or YES clears this.',
-            self::ADDRESS_CORRECTION_PENDING => 'Open Corrections and decide on the new address before the order ships.',
-            self::CONTACT_CORRECTION_PENDING => 'Open Corrections and decide on the new contact number.',
-            self::RECIPIENT_CORRECTION_PENDING => 'Open Corrections and decide on the new recipient.',
-            self::ACTIVE_REVIEW_UNANSWERED => 'The customer did not answer our text. Call them.',
-            self::CANCELLATION_REQUESTED => 'Cancel this order in Pancake POS before it ships (the platform does not change Pancake). A cancelled order costs less than a return.',
-            self::DID_NOT_ORDER => 'Do not ship. Check whether it is a duplicate or a mistaken order, then cancel it in Pancake POS.',
+            self::NOT_CONFIRMED => 'Ask the customer to confirm the order.',
+            self::INVALID_PHONE => 'Call the number. If it is wrong, fix it in Pancake.',
+            self::INCOMPLETE_ADDRESS => 'Ask the customer for the missing part of the address, then fix it in Pancake.',
+            self::ADDRESS_UNCLEAR => 'Ask the customer to confirm the address.',
+            self::ADDRESS_CORRECTION_PENDING => 'Decide on the new address in Corrections before it ships.',
+            self::CONTACT_CORRECTION_PENDING => 'Decide on the new contact number in Corrections.',
+            self::RECIPIENT_CORRECTION_PENDING => 'Decide on the new recipient in Corrections.',
+            self::ACTIVE_REVIEW_UNANSWERED => 'Call the customer: they did not answer our text.',
+            self::CANCELLATION_REQUESTED => 'Cancel the order in Pancake POS before it ships.',
+            self::DID_NOT_ORDER => 'Do not ship. Cancel the order in Pancake POS.',
             self::CUSTOMER_UNAVAILABLE => 'Agree a delivery day with the customer and tell J&T.',
             self::DELIVERY_FAILED_ONCE => 'Contact the customer today, before the next delivery attempt.',
-            self::DELIVERY_FAILED_REPEAT => 'Last chance: call the customer now. Without contact the parcel will come back.',
-            self::COMMS_INDICATE_DIFFICULTY => 'Read the customer\'s message in the conversation and reply.',
-            self::NO_RESPONSE_TO_CRITICAL => 'The customer has not answered a delivery text. Call them.',
+            self::DELIVERY_FAILED_REPEAT => 'Call the customer now: last chance before it comes back.',
+            self::COMMS_INDICATE_DIFFICULTY => 'Read the customer\'s message and reply.',
+            self::NO_RESPONSE_TO_CRITICAL => 'Call the customer: they did not answer a delivery text.',
             default => '',
+        };
+    }
+
+    /**
+     * The order-page action that does this step, if there is one: "ask" with
+     * what to ask ("order" or "address"), "changes" or "messages".
+     */
+    public function stepAction(): ?string
+    {
+        return match ($this) {
+            self::NOT_CONFIRMED, self::ACTIVE_REVIEW_UNANSWERED, self::NO_RESPONSE_TO_CRITICAL => 'ask:order',
+            self::INCOMPLETE_ADDRESS, self::ADDRESS_UNCLEAR => 'ask:address',
+            self::ADDRESS_CORRECTION_PENDING, self::CONTACT_CORRECTION_PENDING, self::RECIPIENT_CORRECTION_PENDING => 'changes',
+            self::COMMS_INDICATE_DIFFICULTY, self::CUSTOMER_UNAVAILABLE => 'messages',
+            default => null,
         };
     }
 

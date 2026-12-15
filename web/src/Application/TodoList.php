@@ -139,7 +139,7 @@ final class TodoList
                 $overdue ? 'clock' : 'flag',
                 self::caseTask($c->type),
                 $meta($number($c->orderId), $name($c->customerId), $overdue && $c->dueAtMillis !== null ? 'overdue ' . self::duration($nowMillis - $c->dueAtMillis) : ''),
-                $orderHref($c->orderId) . ($c->type === InterventionType::COMPLETE_ADDRESS ? '#address-check' : ''),
+                $orderHref($c->orderId) . ($c->type === InterventionType::COMPLETE_ADDRESS ? '?do=ask&ask=address#actions' : ''),
                 $button('Open'),
             );
         }
@@ -172,10 +172,11 @@ final class TodoList
             $a = $addressOrders[$o->orderId] ?? null;
             if ($a !== null) {
                 $why = $a['kind'] === 'missing' ? 'part of the address is missing' : 'the address may be hard to find';
-                $href = $orderHref($o->orderId) . '#address-check';
+                $href = $orderHref($o->orderId);
                 if ($a['sentAt'] === null) {
+                    // Straight to the address text, previewed, ready to send.
                     $add($o->riskLevel === RiskLevel::CRITICAL ? self::URGENT : self::TODAY, 'send',
-                        'Confirm the address of ' . lcfirst($number($o->orderId)), $meta($name($o->customerId), $why), $href, $button('Ask'));
+                        'Confirm the address of ' . lcfirst($number($o->orderId)), $meta($name($o->customerId), $why), $href . '?do=ask&ask=address#actions', $button('Ask'));
                 } elseif ($a['repliedAt'] !== null && $a['repliedAt'] >= $a['sentAt']) {
                     $add(self::TODAY, 'chat', 'Check the address reply for ' . lcfirst($number($o->orderId)),
                         $meta($name($o->customerId), 'fix the address in Pancake POS if it changed'), $href, $button('Open'));

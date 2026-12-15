@@ -379,6 +379,30 @@ foreach ($counts as $n) {
   .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%;
                       background: var(--teal); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
   .reply-box { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  /* The action bar: buttons side by side, each opening its panel below (no script). */
+  .acts { margin-top: 4px; }
+  .act-radio { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+  .act-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .act-buttons label.btn { cursor: pointer; }
+  .act-panel { display: none; position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+  #act-ask:checked ~ .p-ask, #act-text:checked ~ .p-text, #act-mark:checked ~ .p-mark { display: block; }
+  #act-ask:checked ~ .act-buttons label[for="act-ask"], #act-text:checked ~ .act-buttons label[for="act-text"], #act-mark:checked ~ .act-buttons label[for="act-mark"] { box-shadow: 0 0 0 2px var(--teal); }
+  #act-ask:focus-visible ~ .act-buttons label[for="act-ask"], #act-text:focus-visible ~ .act-buttons label[for="act-text"], #act-mark:focus-visible ~ .act-buttons label[for="act-mark"] { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .act-close { position: absolute; top: 10px; right: 14px; font-size: 13px; color: var(--faint); cursor: pointer; }
+  .act-close:hover { color: var(--text); }
+  .act-panel .send-text-pick { padding-right: 52px; }
+  /* A flag beside a detail: hover or tap to read why. */
+  .flag { position: relative; display: inline-flex; align-items: center; color: var(--bad); cursor: help; margin-left: 6px; vertical-align: -2px; }
+  .flag.warm { color: #B45309; }
+  .flag svg.i { width: 16px; height: 16px; flex-basis: 16px; }
+  .flag:hover::after, .flag:focus::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
+    background: var(--ink); color: #fff; font-size: 12.5px; line-height: 1.45; font-weight: 500; padding: 8px 10px; border-radius: 8px;
+    width: max-content; max-width: min(300px, 70vw); white-space: pre-line; box-shadow: 0 6px 18px rgba(15,23,42,.18); }
+  .flagged { color: var(--bad); font-weight: 600; }
+  .todo-steps { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+  .todo-steps li { display: flex; gap: 10px; align-items: baseline; font-size: 15px; }
+  .todo-steps li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); flex: 0 0 8px; transform: translateY(-1px); }
+  .todo-steps a { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
   .send-text-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .send-text-pick label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; }
   .send-text-pick select { width: 100%; }

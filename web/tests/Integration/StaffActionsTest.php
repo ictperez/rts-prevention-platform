@@ -747,15 +747,14 @@ final class StaffActionsTest extends TestCase
 
         $this->order();
         $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
-        self::assertStringContainsString('Ask customer to confirm by text', $this->get($agent, '/orders/ord_1')['body']);
+        self::assertStringContainsString('Ask to confirm order', $this->get($agent, '/orders/ord_1')['body']);
 
         $app->templates->save($app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST)->withEnabled(false, 'lead@example.test', self::NOW + 2));
         $app->templates->save($app->templates->find('tpl_order_review_en_ph')->withEnabled(false, 'lead@example.test', self::NOW + 2));
         (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 3);
         self::assertFalse($app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST)->enabled, 'a person switched it off: left off');
         $page = $this->get($agent, '/orders/ord_1')['body'];
-        self::assertStringNotContainsString('Ask customer to confirm by text', $page, 'no button that can only fail');
-        self::assertStringContainsString('The confirmation text is switched off', $page);
+        self::assertStringNotContainsString('Ask to confirm order', $page, 'no choice that can only fail');
     }
 
     #[Test]

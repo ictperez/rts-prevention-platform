@@ -28,29 +28,20 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
 <div>
   <div class="card">
       <?php if ($canAct): ?>
-        <div class="row-gap thread-actions" style="margin-top:0">
-          <?php if ($order !== null && !$order->lifecycleState->isTerminal()): ?>
-            <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
-              <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-              <button class="btn small primary" type="submit" title="Texts the customer asking them to reply OO or YES"><?= T::icon('send') ?>Ask to confirm</button>
-            </form>
-            <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/record-confirmation">
-              <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>"><input type="hidden" name="how" value="sms">
-              <button class="btn small good" type="submit" title="The customer already said yes in this chat: record it and bring the risk back to None"><?= T::icon('check') ?>Customer confirmed</button>
-            </form>
-          <?php endif; ?>
-          <?php if ($conversation !== null): ?>
-            <form class="inline" method="post" action="/conversations/<?= T::e($conversation->conversationId) ?>/state">
-              <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-              <?php if ($conversation->state->value === 'RESOLVED'): ?>
-                <input type="hidden" name="resolved" value="0"><button class="btn small" type="submit">Reopen</button>
-              <?php else: ?>
-                <input type="hidden" name="resolved" value="1"><button class="btn small" type="submit" title="Nothing more to answer"><?= T::icon('check') ?>Mark done</button>
-              <?php endif; ?>
-            </form>
-          <?php endif; ?>
-          <?php if ($order !== null): ?><a class="btn small" href="/orders/<?= T::e($order->orderId) ?>"><?= T::icon('box') ?>Open order</a><?php endif; ?>
-        </div>
+        <?php $extra = '';
+          if ($conversation !== null) {
+              $done = $conversation->state->value === 'RESOLVED';
+              $extra .= '<form class="inline" method="post" action="/conversations/' . T::e($conversation->conversationId) . '/state">' . T::csrf()
+                  . '<input type="hidden" name="back" value="' . T::e($back) . '"><input type="hidden" name="resolved" value="' . ($done ? '0' : '1') . '">'
+                  . '<button class="btn" type="submit"' . ($done ? '' : ' title="Nothing more to answer"') . '>' . ($done ? 'Reopen' : T::icon('check') . 'Mark done') . '</button></form>';
+          }
+          if ($order !== null) {
+              $extra .= '<a class="btn" href="/orders/' . T::e($order->orderId) . '">' . T::icon('box') . 'Open order</a>';
+          }
+          $keep = array_filter(['c' => $customer->customerId, 'conv' => $conversation?->conversationId] + $listQuery, static fn ($v): bool => $v !== null && $v !== '');
+          echo T::render('_actions', ['actions' => $actions, 'customer' => $customer, 'getPath' => '/messages', 'getHidden' => $keep,
+              'back' => $back, 'extra' => $extra, 'markHow' => 'sms', 'sending' => $sending]); ?>
+        <div style="height:14px"></div>
       <?php endif; ?>
 
       <?php if ($thread['items'] === []): ?>
@@ -114,49 +105,6 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
         </form>
       <?php endif; ?>
 
-      <?php if ($canAct && !$customer->suppressed && $customerOrders !== [] && $savedTexts !== []):
-        $hp = $handPreview ?? null;
-        $pickedOrder = $hp['orderId'] ?? ($order?->orderId ?? $customerOrders[0]->orderId);
-        $pickedText = $hp['templateId'] ?? array_key_first($savedTexts); ?>
-        <details class="more" id="send-text" <?= $hp !== null ? 'open' : '' ?>>
-          <summary>Send a saved text</summary>
-          <div>
-            <form method="get" action="/messages#send-text" class="send-text-pick">
-              <input type="hidden" name="c" value="<?= T::e($customer->customerId) ?>">
-              <?php if ($conversation !== null): ?><input type="hidden" name="conv" value="<?= T::e($conversation->conversationId) ?>"><?php endif; ?>
-              <?php foreach ($listQuery as $k => $v): ?><input type="hidden" name="<?= T::e((string) $k) ?>" value="<?= T::e((string) $v) ?>"><?php endforeach; ?>
-              <label><span class="field">Text</span>
-                <select name="tpl">
-                  <?php foreach ($savedTexts as $id => $t): ?>
-                    <option value="<?= T::e($id) ?>" <?= $id === $pickedText ? 'selected' : '' ?>><?= T::e($t['name']) ?><?= $t['on'] ? '' : ' (off for automatic sending)' ?></option>
-                  <?php endforeach; ?>
-                </select></label>
-              <label><span class="field">For order</span>
-                <select name="ord">
-                  <?php foreach ($customerOrders as $o): ?>
-                    <option value="<?= T::e($o->orderId) ?>" <?= $o->orderId === $pickedOrder ? 'selected' : '' ?>><?= T::e(($o->pancakeOrderId ?? $o->orderId) . ' · ' . T::status($o->lifecycleState)) ?></option>
-                  <?php endforeach; ?>
-                </select></label>
-              <button class="btn small" type="submit">Preview</button>
-            </form>
-            <?php if ($hp !== null): ?>
-              <?php if ($hp['ok']): ?>
-                <div class="thread" style="margin-top:12px"><div class="bubble out held"><?= T::e($hp['body']) ?>
-                  <div class="meta">Preview · <?= (int) $hp['parts'] ?> part(s) · not sent yet</div></div></div>
-                <form method="post" action="/orders/<?= T::e($hp['orderId']) ?>/send-text" class="row-gap" style="margin-top:8px">
-                  <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>"><input type="hidden" name="template_id" value="<?= T::e($hp['templateId']) ?>">
-                  <span class="muted tiny"><?= $sending ? 'Sends through the phone, subject to test mode or Live.' : 'Sending is off: the text waits until it is switched on.' ?></span>
-                  <button class="btn primary" type="submit" style="margin-left:auto"><?= T::icon('send') ?>Send this text</button>
-                </form>
-              <?php else: ?>
-                <p class="small" style="margin-top:10px"><span class="chip bad">Cannot be made</span> <?= T::e($hp['problem']) ?></p>
-              <?php endif; ?>
-            <?php endif; ?>
-            <p class="field-hint">For when an automatic text did not go. Pick the text and the order, check the preview, then send. It goes through the phone like any text, and a text that is off for automatic sending can still be sent here.</p>
-          </div>
-        </details>
-      <?php endif; ?>
-
       <?php if ($canAct && !$customer->suppressed): ?>
         <details class="more">
           <summary>Customer asked to stop receiving texts</summary>
@@ -180,16 +128,11 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
         <dt>Order</dt><dd><a href="/orders/<?= T::e($order->orderId) ?>"><?= T::e($order->pancakeOrderId ?? $order->orderId) ?></a>
           <?php if ($storeName !== null): ?> <span class="chip info"><?= T::e($storeName) ?></span><?php endif; ?></dd>
         <dt>Status</dt><dd><span class="chip <?= T::statusTone($order->lifecycleState) ?>"><?= T::e(T::status($order->lifecycleState)) ?></span></dd>
-        <dt>Risk</dt><dd><?= T::risk($order->riskLevel) ?></dd>
+        <dt>Risk</dt><dd><?= T::risk($order->riskLevel) ?><?php if ($assessment !== null && $assessment->reasons !== []): $tip = implode("\n", $assessment->explanations()); ?><span class="flag" tabindex="0" role="img" aria-label="<?= T::e($tip) ?>" data-tip="<?= T::e($tip) ?>"><?= T::icon('alert') ?></span><?php endif; ?></dd>
         <dt>To collect (COD)</dt><dd><?= T::e($order->totalPayable()) ?></dd>
         <dt>Items</dt><dd><?= T::e($order->itemSummary()) ?></dd>
         <dt>Address</dt><dd><?= T::e(trim($order->addressLine . ', ' . $order->shortAddress(), ', ')) ?></dd>
       </dl>
-      <?php if ($assessment !== null && $assessment->reasons !== []): ?>
-        <details class="more"><summary>Why it is flagged</summary>
-          <ul class="reasons small"><?php foreach ($assessment->explanations() as $line): ?><li><?= T::e($line) ?></li><?php endforeach; ?></ul>
-        </details>
-      <?php endif; ?>
       <?php foreach ($interventions as $i): ?>
         <div style="border-top:1px solid var(--line); padding:8px 0" class="small">
           <strong><?= T::e($i->type->describe()) ?></strong>

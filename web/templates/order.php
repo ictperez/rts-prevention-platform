@@ -3,23 +3,63 @@ $canAct = isset($staffRole) && $staffRole->canAct();
 $open = !$order->lifecycleState->isTerminal();
 $elevated = in_array($order->riskLevel->value, ['MEDIUM', 'HIGH', 'CRITICAL'], true);
 $sending = !empty($gates['SMS_ALLOW_SEND']);
-$lastConfirmRequest = null;
-foreach ($outbox as $m) {
-    if (str_starts_with((string) $m['message_id'], 'msg_CONFIRM_')) { $lastConfirmRequest = $m; break; }
-}
-$addressIssue = $addressFindings !== [];
-$lastAddressCheck = $addressChecks[0] ?? null;
 $openCases = array_values(array_filter($interventions, static fn ($i): bool => $i->isOpen()));
 $back = '/orders/' . $order->orderId;
 $reasons = $assessment?->reasons ?? [];
-// One plain step per reason, most serious first (reasons arrive sorted by points).
+// One short step per reason, most serious first, each with the action that does it.
 $steps = [];
+$seen = [];
 foreach ($reasons as $r) {
-    $step = ReasonCode::tryFrom((string) $r['code'])?->nextStep() ?? '';
-    if ($step !== '' && !in_array($step, $steps, true)) {
-        $steps[] = $step;
+    $code = ReasonCode::tryFrom((string) $r['code']);
+    $step = $code?->nextStep() ?? '';
+    if ($step === '' || isset($seen[$step])) {
+        continue;
+    }
+    $seen[$step] = true;
+    $do = match ($code->stepAction()) {
+        'ask:order' => [$back . '?do=ask&ask=order#actions', 'Ask to confirm order'],
+        'ask:address' => [$back . '?do=ask&ask=address#actions', 'Ask to confirm address'],
+        'changes' => ['/changes', 'Open corrections'],
+        'messages' => $conversationLink !== null ? [$conversationLink, 'Open messages'] : null,
+        default => null,
+    };
+    $askKind = str_starts_with((string) $code->stepAction(), 'ask:') ? substr((string) $code->stepAction(), 4) : null;
+    if ($askKind !== null && ($customer === null || $customer->suppressed || !$open || empty($actions['askOn'][$askKind]))) {
+        $do = null; // no text to send: the step stands on its own
+    }
+    $steps[] = [$step, $do];
+}
+// Why it is flagged, as hover flags beside the details they are about.
+$riskTip = array_map(static fn (array $r): string => (string) $r['explain'] . (($r['detail'] ?? '') !== '' ? ': ' . $r['detail'] : ''), $reasons);
+$codes = array_map(static fn (array $r): string => (string) $r['code'], $reasons);
+$rowTips = [];
+if (array_intersect($codes, ['INCOMPLETE_ADDRESS', 'ADDRESS_UNCLEAR']) !== []) {
+    foreach ($addressFindings as $f) {
+        $row = match ($f['message']) {
+            'No barangay' => 'barangay',
+            'No city or municipality' => 'city',
+            'No province' => 'province',
+            default => 'street',
+        };
+        $rowTips[$row][] = $f['message'];
     }
 }
+if (in_array('ADDRESS_CORRECTION_PENDING', $codes, true)) {
+    $rowTips['street'][] = 'The customer sent a new address: it is waiting in Corrections';
+}
+foreach ($reasons as $r) {
+    if (in_array($r['code'], ['INVALID_PHONE', 'CONTACT_CORRECTION_PENDING', 'RECIPIENT_CORRECTION_PENDING', 'DID_NOT_ORDER', 'CANCELLATION_REQUESTED'], true)) {
+        $rowTips['customer'][] = (string) $r['explain'];
+    }
+}
+$flag = static function (array $tips, string $tone = ''): string {
+    if ($tips === []) {
+        return '';
+    }
+    $text = implode("\n", $tips);
+
+    return '<span class="flag ' . $tone . '" tabindex="0" role="img" aria-label="' . T::e($text) . '" data-tip="' . T::e($text) . '">' . T::icon('alert') . '</span>';
+};
 ?>
 <div class="crumb"><a href="/orders"><?= T::icon('back') ?>All orders</a></div>
 <div class="page-head">
@@ -36,139 +76,51 @@ foreach ($reasons as $r) {
 </div>
 
 <div class="card">
-  <h2>What to do next</h2>
+  <h2>What to do</h2>
   <?php if (!$open): ?>
     <p class="muted">Nothing. This order is finished (<?= T::e(strtolower(T::status($order->lifecycleState))) ?>).</p>
   <?php elseif ($steps === []): ?>
-    <p class="muted">Nothing right now. The order is not flagged. If something looks off, you can still ask the customer to confirm.</p>
+    <p class="muted">Nothing. The order is not flagged.</p>
   <?php else: ?>
-    <ol class="steps">
-      <?php foreach ($steps as $step): ?><li><?= T::e($step) ?></li><?php endforeach; ?>
-    </ol>
+    <ul class="todo-steps">
+      <?php foreach ($steps as [$step, $do]): ?>
+        <li><span><?= T::e($step) ?><?php if ($canAct && $do !== null): ?> &nbsp;<a href="<?= T::e($do[0]) ?>"><?= T::e($do[1]) ?></a><?php endif; ?></span></li>
+      <?php endforeach; ?>
+    </ul>
   <?php endif; ?>
 
-  <?php if ($canAct && $open): ?>
-    <div class="row-gap" style="margin-top:6px">
-      <?php if ($addressIssue && !empty($addressTextOn)): ?>
-      <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/address-check">
-        <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-        <button class="btn primary" type="submit"><?= T::icon('send') ?>Ask customer to confirm the address</button>
-      </form>
-      <?php endif; ?>
-      <?php if (!empty($confirmTextOn)): ?>
-      <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
-        <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-        <button class="btn <?= $elevated && !$addressIssue ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
-      </form>
-      <?php endif; ?>
-      <?php if ($conversation !== null): ?>
-        <a class="btn" href="<?= T::e(\Rts\Application\Controllers::threadLink($conversation->customerId, $conversation->conversationId)) ?>"><?= T::icon('chat') ?>Open messages</a>
-      <?php endif; ?>
-      <?php foreach ($reasons as $r): if (str_ends_with((string) $r['code'], '_CORRECTION_PENDING')): ?>
-        <a class="btn" href="/changes"><?= T::icon('edit') ?>Open corrections</a>
-      <?php break; endif; endforeach; ?>
-    </div>
-    <?php if (empty($confirmTextOn)): ?>
-    <p class="help" style="margin:10px 0 0"><strong>The confirmation text is switched off,</strong> so it cannot be sent from here.
-      <?php if (!empty($canConfigure)): ?><a href="/templates">Switch on “Confirmation request (sent by staff)” in SMS templates</a>.<?php else: ?>A supervisor can switch it on in SMS templates.<?php endif; ?></p>
-    <?php else: ?>
-    <p class="help" style="margin:10px 0 0">The text asks the customer to reply <strong>OO</strong> or <strong>YES</strong>; that reply brings the risk back to None.
-      At most 3 per order, 12 hours apart.
-      <?php if ($lastConfirmRequest !== null): ?>Last asked <?= T::e(T::time((int) $lastConfirmRequest['created_at'])) ?> (<?= T::e(strtolower((string) $lastConfirmRequest['status'])) ?>).<?php endif; ?>
-      <?php if (!$sending): ?><br><strong>Sending is switched off on the server,</strong> so a text you send now waits in the outbox.<?php endif; ?></p>
-    <?php endif; ?>
-    <details class="more">
-      <summary>The customer already confirmed by phone or chat</summary>
-      <div>
-        <form method="post" action="/orders/<?= T::e($order->orderId) ?>/record-confirmation" class="row-gap">
-          <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-          <label for="how" style="font-weight:600">How?</label>
-          <select id="how" name="how" style="max-width:240px">
-            <option value="call">On a phone call</option>
-            <option value="sms">By text (to a staff phone)</option>
-            <option value="chat">By chat (Messenger etc.)</option>
-            <option value="other">Other</option>
-          </select>
-          <button class="btn good" type="submit"><?= T::icon('check') ?>Record confirmation</button>
-        </form>
-        <p class="muted tiny" style="margin:8px 0 0">Saved with your name. Brings the risk back to None, except when the customer said
-          they did not order, asked to cancel, a correction is waiting, or the address is missing a part.</p>
-      </div>
-    </details>
-  <?php elseif ($open): ?>
-    <p class="muted small" style="margin-top:8px">Your account can look but not act. An admin can change your role on Staff accounts.</p>
+  <?php if ($canAct && $actions !== null && $customer !== null): ?>
+    <?php $extra = '';
+      if ($conversationLink !== null) {
+          $extra .= '<a class="btn" href="' . T::e($conversationLink) . '">' . T::icon('chat') . 'Open messages</a>';
+      }
+      foreach ($reasons as $r) {
+          if (str_ends_with((string) $r['code'], '_CORRECTION_PENDING')) {
+              $extra .= '<a class="btn" href="/changes">' . T::icon('edit') . 'Open corrections</a>';
+              break;
+          }
+      }
+      echo T::render('_actions', ['actions' => $actions, 'customer' => $customer, 'getPath' => $back, 'getHidden' => [],
+          'back' => $back, 'extra' => $extra, 'markHow' => 'call', 'sending' => $sending]); ?>
+  <?php elseif ($open && !$canAct): ?>
+    <p class="muted small">Your account can look but not act. An admin can change your role on Staff accounts.</p>
   <?php endif; ?>
 </div>
 
 <div class="grid2">
-  <div>
-    <div class="card">
-      <h2>Why it is flagged</h2>
-      <?php if ($reasons === []): ?>
-        <p class="muted">Nothing is raising the risk of this order.</p>
-      <?php else: ?>
-        <ul class="reasons">
-          <?php foreach ($reasons as $r): ?>
-            <li><strong><?= T::e($r['explain']) ?></strong>
-              <?php if (($r['detail'] ?? '') !== ''): ?><div class="muted small"><?= T::e($r['detail']) ?></div><?php endif; ?>
-              <span class="muted tiny" title="Reason code and how much it adds to the risk score"><span class="mono"><?= T::e($r['code']) ?></span> · +<?= T::e($r['points']) ?> points</span></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-      <p class="muted tiny" style="margin:10px 0 0">Based only on this order: its address, contact number, delivery reports, the customer's replies and its timeline.
-        <?php if ($assessment !== null): ?>Score <?= T::e(number_format($order->riskScore, 1)) ?>, model <code><?= T::e($assessment->modelVersion) ?></code> (weights not yet calibrated).<?php endif; ?></p>
-    </div>
-
-    <div class="card" id="address-check">
-      <h2>Address check</h2>
-      <?php if ($addressFindings === []): ?>
-        <p class="small"><span class="chip ok"><?= T::icon('check') ?>Looks findable</span> Street line, barangay, city and province are all there.</p>
-      <?php else: ?>
-        <ul class="reasons">
-          <?php foreach ($addressFindings as $f): ?>
-            <li><span class="chip <?= $f['kind'] === 'missing' ? 'bad' : 'warm' ?>"><?= $f['kind'] === 'missing' ? 'Missing' : 'Unclear' ?></span> <?= T::e($f['message']) ?></li>
-          <?php endforeach; ?>
-        </ul>
-        <p class="muted tiny" style="margin-top:8px">Checks only what the customer typed, never which area it is in.</p>
-      <?php endif; ?>
-      <?php if ($open && ($addressIssue || $addressChecks !== [])): ?>
-        <h3 class="small" style="margin:14px 0 6px">Text asking the customer to confirm the address</h3>
-        <?php if (empty($addressTextOn)): ?>
-          <p class="help" style="margin:0"><strong>The address check text is switched off.</strong>
-            <?php if (!empty($canConfigure)): ?><a href="/templates">Switch on “Address check (sent by staff)” in SMS templates</a>.<?php else: ?>A supervisor can switch it on in SMS templates.<?php endif; ?></p>
-        <?php else: ?>
-          <?php if ($addressPreview !== null && $addressPreview->ok): ?>
-            <div class="bubble out" style="max-width:100%"><?= T::e($addressPreview->body) ?><div class="meta">What the customer gets · <?= (int) ($addressPreview->segments?->segments ?? 0) ?> SMS part(s)</div></div>
-          <?php elseif ($addressPreview !== null): ?>
-            <p class="flash err small"><?= T::e(\Rts\Application\FirstTexts::plain($addressPreview->failureReason)) ?></p>
-          <?php endif; ?>
-          <?php if ($canAct): ?>
-          <form method="post" action="/orders/<?= T::e($order->orderId) ?>/address-check" style="margin-top:8px">
-            <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-            <button class="btn <?= $addressIssue ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm the address</button>
-          </form>
-          <?php endif; ?>
-          <p class="help" style="margin:8px 0 0">A reply of <strong>OO</strong> or <strong>YES</strong> clears an unclear address. If they reply with a new address, fix it in Pancake POS; the next sync reads it.
-            At most 3 per order, 12 hours apart.
-            <?php if ($lastAddressCheck !== null): ?>Last sent <?= T::e(T::time((int) $lastAddressCheck['created_at'])) ?> (<?= T::e(strtolower((string) $lastAddressCheck['status'])) ?>), <?= count($addressChecks) ?> of 3.<?php endif; ?></p>
-        <?php endif; ?>
-      <?php endif; ?>
-    </div>
-  </div>
-
   <div class="card">
     <h2>Order details</h2>
     <dl class="kv">
-      <dt>Customer</dt><dd><?= T::e($customer?->name ?? $order->customerId) ?>
+      <dt>Risk</dt><dd><?= T::risk($order->riskLevel) ?><?= $flag($riskTip, $order->riskLevel->value === 'CRITICAL' || $order->riskLevel->value === 'HIGH' ? '' : 'warm') ?></dd>
+      <dt>Customer</dt><dd><?= T::e($customer?->name ?? $order->customerId) ?><?= $flag($rowTips['customer'] ?? []) ?>
         <?php if ($customer !== null): ?><div class="muted"><?= T::e($customer->maskedPhone()) ?></div>
           <?php if ($customer->suppressed): ?><span class="chip bad" title="The customer asked not to be texted">opted out of texts</span><?php endif; ?><?php endif; ?></dd>
       <dt>To collect (COD)</dt><dd><strong><?= T::e($order->totalPayable()) ?></strong></dd>
       <dt>Items</dt><dd><?php foreach ($order->items as $item): ?><div><?= (int) $item['qty'] ?> × <?= T::e($item['name']) ?></div><?php endforeach; ?>
         <?php if ($order->items === []): ?><span class="muted">none recorded</span><?php endif; ?></dd>
-      <dt>Street line</dt><dd><?= T::e($order->addressLine !== '' ? $order->addressLine : '—') ?></dd>
-      <dt>Barangay</dt><dd><?= T::e($order->barangay !== '' ? $order->barangay : '—') ?></dd>
-      <dt>City</dt><dd><?= T::e($order->cityMunicipality !== '' ? $order->cityMunicipality : '—') ?></dd>
-      <dt>Province</dt><dd><?= T::e($order->province !== '' ? $order->province : '—') ?></dd>
+      <?php foreach (['street' => ['Street line', $order->addressLine], 'barangay' => ['Barangay', $order->barangay], 'city' => ['City', $order->cityMunicipality], 'province' => ['Province', $order->province]] as $key => [$name, $value]): ?>
+        <dt class="<?= isset($rowTips[$key]) ? 'flagged' : '' ?>"><?= T::e($name) ?></dt><dd><?= T::e($value !== '' ? $value : '—') ?><?= $flag($rowTips[$key] ?? []) ?></dd>
+      <?php endforeach; ?>
       <dt>Texts in</dt><dd><?= T::e(\Rts\Domain\Template\TextLanguage::label($textLanguage['language'])) ?> <span class="muted tiny">· <?= T::e($textLanguage['reason']) ?><?php if ($customer !== null): ?> · <a href="/customers/<?= T::e(rawurlencode($customer->customerId)) ?>">change for this customer</a><?php endif; ?></span></dd>
       <dt>J&amp;T waybill</dt><dd><?= T::e($order->waybillNo ?? 'not shipped yet') ?></dd>
       <dt>Placed</dt><dd><?= T::e(T::time($order->createdAtMillis, true)) ?></dd>
@@ -179,6 +131,33 @@ foreach ($reasons as $r) {
       <dt>Platform id</dt><dd class="mono"><?= T::e($order->orderId) ?></dd>
     </dl>
   </div>
+
+  <div class="card">
+  <details class="section" open>
+    <summary>Texts to the customer (<?= count($outbox) ?>)</summary>
+    <?php if (isset($firstText)): ?>
+      <p class="small" style="margin:4px 0 12px"><strong>First text:</strong>
+        <span class="chip <?= $firstText['state'] === 'sent' ? 'ok' : ($firstText['state'] === 'waiting' ? 'warm' : 'bad') ?>"><?= T::e($firstText['label']) ?></span>
+        <?php if ($firstText['detail'] !== ''): ?><span class="muted"><?= T::e($firstText['detail']) ?></span><?php endif; ?>
+        <?php if ($firstText['state'] === 'none' && $canAct): ?> <a href="<?= T::e($back . '?' . http_build_query(['do' => 'text', 'tpl' => \Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID, 'ord' => $order->orderId])) ?>#actions">Send it by hand</a><?php endif; ?></p>
+    <?php endif; ?>
+    <?php if ($outbox === []): ?>
+      <p class="muted">No texts for this order yet.</p>
+    <?php else: ?>
+      <div class="thread">
+        <?php foreach (array_reverse($outbox) as $m): $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); ?>
+          <div class="bubble out <?= $held ? 'held' : '' ?>">
+            <?= T::e($m['body']) ?>
+            <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
+              · <?= (int) $m['segments'] ?> part(s)</div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <p class="muted tiny" style="margin:10px 0 0">A dashed bubble is a text that has not left, or will not leave, the phone gateway.</p>
+    <?php endif; ?>
+  </details>
+</div>
+
 </div>
 
 <?php if ($interventions !== []): ?>
@@ -209,32 +188,6 @@ foreach ($reasons as $r) {
   <?php endforeach; ?>
 </div>
 <?php endif; ?>
-
-<div class="card">
-  <details class="section" open>
-    <summary>Texts to the customer (<?= count($outbox) ?>)</summary>
-    <?php if (isset($firstText)): ?>
-      <p class="small" style="margin:4px 0 12px"><strong>First text:</strong>
-        <span class="chip <?= $firstText['state'] === 'sent' ? 'ok' : ($firstText['state'] === 'waiting' ? 'warm' : 'bad') ?>"><?= T::e($firstText['label']) ?></span>
-        <?php if ($firstText['detail'] !== ''): ?><span class="muted"><?= T::e($firstText['detail']) ?></span><?php endif; ?>
-        <?php if ($firstText['state'] === 'none' && $canAct && $conversationLink !== null): ?> <a href="<?= T::e($conversationLink . '&' . http_build_query(['tpl' => \Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID, 'ord' => $order->orderId])) ?>#send-text">Send it by hand</a><?php endif; ?></p>
-    <?php endif; ?>
-    <?php if ($outbox === []): ?>
-      <p class="muted">No texts for this order yet.</p>
-    <?php else: ?>
-      <div class="thread">
-        <?php foreach (array_reverse($outbox) as $m): $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); ?>
-          <div class="bubble out <?= $held ? 'held' : '' ?>">
-            <?= T::e($m['body']) ?>
-            <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
-              · <?= (int) $m['segments'] ?> part(s)</div>
-          </div>
-        <?php endforeach; ?>
-      </div>
-      <p class="muted tiny" style="margin:10px 0 0">A dashed bubble is a text that has not left, or will not leave, the phone gateway.</p>
-    <?php endif; ?>
-  </details>
-</div>
 
 <div class="card">
   <details class="section">

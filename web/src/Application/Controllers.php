@@ -208,6 +208,8 @@ final class Controllers
         $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
         $router->post('/orders/{orderId}/address-check', $act($this->postAddressCheck(...)));
         $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
+        // The same, with the order picked in a list (Messages: one customer, several orders).
+        $router->post('/confirmations', $act(fn (array $params, array $body): array => $this->postRecordConfirmation(['orderId' => (string) ($body['order_id'] ?? '')], $body)));
         $router->post('/orders/{orderId}/send-text', $act($this->postSendSavedText(...)));
         $router->post('/keywords', $act($this->postKeyword(...)));
         $router->post('/keywords/{keywordId}/remove', $act($this->postRemoveKeyword(...)));
@@ -378,7 +380,8 @@ final class Controllers
         ]));
     }
 
-    private function order(array $params): array
+    /** @param array<string,mixed> $server */
+    private function order(array $params, array $body = [], array $server = []): array
     {
         $order = $this->app->orders->find($params['orderId'] ?? '');
         if ($order === null) {
@@ -401,14 +404,8 @@ final class Controllers
             'addressFindings' => $order->addressFindings(),
             'gates' => $this->app->gates->toArray(),
             'textLanguage' => $this->app->messaging->languageFor($order),
-            'confirmTextOn' => $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') !== null
-                || $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') !== null,
-            'addressTextOn' => $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'fil-PH') !== null
-                || $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'en-PH') !== null,
-            'addressChecks' => $this->app->staffActions->sentByButton($order->orderId, TemplateCategory::ADDRESS_CHECK),
-            'addressPreview' => ($t = $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'fil-PH')
-                ?? $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'en-PH')) !== null
-                ? $this->app->messaging->previewForHand($order, $t->templateId)
+            'actions' => ($customer = $this->app->customers->find($order->customerId)) !== null
+                ? $this->orderActions($customer->customerId, [$order], $order, $this->queryOf($server))
                 : null,
             'canConfigure' => $this->actor()->role->canConfigure(),
             'firstText' => $this->app->firstTexts->explain($order, $this->app->clock->now()),
@@ -515,10 +512,84 @@ final class Controllers
             'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
             'gates' => $this->app->gates->toArray(),
             'why' => $this->waitingReasons($thread['items']),
-            'savedTexts' => $this->savedTexts(),
-            'customerOrders' => $this->app->orders->forCustomer($thread['customer']->customerId, 20),
-            'handPreview' => $this->handPreview($query, $thread['customer']->customerId),
+            'actions' => $this->orderActions(
+                $thread['customer']->customerId,
+                $this->app->orders->forCustomer($thread['customer']->customerId, 20),
+                $order,
+                $query,
+            ),
         ]));
+    }
+
+    /**
+     * The action bar of an order or a customer's messages (owner,
+     * 2026-12-15): Ask to confirm (the order or the address), Send a saved
+     * text, Mark as confirmed. Each opens a panel; the two that text show a
+     * preview first.
+     *
+     * @param list<\Rts\Domain\Order\Order> $orders the customer's orders, newest first
+     * @param array<string,mixed> $query
+     * @return array<string,mixed>
+     */
+    private function orderActions(string $customerId, array $orders, ?\Rts\Domain\Order\Order $default, array $query): array
+    {
+        $open = array_values(array_filter($orders, static fn ($o): bool => !$o->lifecycleState->isTerminal()));
+        $byId = [];
+        foreach ($orders as $o) {
+            $byId[$o->orderId] = $o;
+        }
+        $asked = (string) ($query['ord'] ?? '');
+        $picked = $byId[$asked] ?? ($default !== null && isset($byId[$default->orderId]) ? $default : ($open[0] ?? ($orders[0] ?? null)));
+        $pickedOpen = $picked !== null && !$picked->lifecycleState->isTerminal() ? $picked : ($open[0] ?? null);
+        $kind = in_array($query['ask'] ?? '', ['order', 'address'], true)
+            ? (string) $query['ask']
+            : ($pickedOpen !== null && $pickedOpen->addressFindings() !== [] ? 'address' : 'order');
+        $do = in_array($query['do'] ?? '', ['ask', 'text', 'mark'], true) ? (string) $query['do'] : null;
+        $textPreview = $this->handPreview($query, $customerId);
+        $askPreview = $do === 'ask' && isset($query['ask']) && $pickedOpen !== null ? $this->askPreview($pickedOpen, $kind) : null;
+        $isOn = fn (TemplateCategory $c): bool => $this->app->templates->activeFor($c, 'fil-PH') !== null
+            || $this->app->templates->activeFor($c, 'en-PH') !== null;
+
+        return [
+            'orders' => $orders,
+            'openOrders' => $open,
+            'picked' => $picked?->orderId,
+            'pickedOpen' => $pickedOpen?->orderId,
+            'askKind' => $kind,
+            'askOn' => ['order' => $isOn(TemplateCategory::ORDER_REVIEW), 'address' => $isOn(TemplateCategory::ADDRESS_CHECK)],
+            'panel' => $do ?? ($textPreview !== null ? 'text' : null),
+            'askPreview' => $askPreview,
+            'textPreview' => $textPreview,
+            'savedTexts' => $this->savedTexts(),
+        ];
+    }
+
+    /**
+     * What "Ask to confirm" would send for an order, and whether it can go now.
+     *
+     * @return array{kind:string,orderId:string,ok:bool,body:string,parts:int,problem:string,sent:int,last:?int}
+     */
+    private function askPreview(\Rts\Domain\Order\Order $order, string $kind): array
+    {
+        $category = $kind === 'address' ? TemplateCategory::ADDRESS_CHECK : TemplateCategory::ORDER_REVIEW;
+        $sent = $this->app->staffActions->sentByButton($order->orderId, $category);
+        $last = isset($sent[0]) ? (int) $sent[0]['created_at'] : null;
+        $out = ['kind' => $kind, 'orderId' => $order->orderId, 'ok' => false, 'body' => '', 'parts' => 0, 'problem' => '', 'sent' => count($sent), 'last' => $last];
+        $template = $this->app->templates->activeFor($category, 'fil-PH') ?? $this->app->templates->activeFor($category, 'en-PH');
+        if ($template === null) {
+            return ['problem' => 'This text is switched off. A supervisor can switch it on under SMS templates.'] + $out;
+        }
+        $render = $this->app->messaging->previewForHand($order, $template->templateId);
+        if ($render === null || !$render->ok) {
+            return ['problem' => \Rts\Application\FirstTexts::plain($render?->failureReason ?? 'that text no longer exists')] + $out;
+        }
+        $problem = match (true) {
+            count($sent) >= StaffActions::MAX_CONFIRMATION_REQUESTS => 'Already asked 3 times. Call the customer instead.',
+            $last !== null && $this->now() - $last < StaffActions::CONFIRMATION_REQUEST_GAP_MILLIS => 'Asked less than 12 hours ago. Give the customer time to reply.',
+            default => '',
+        };
+
+        return ['ok' => true, 'body' => $render->body, 'parts' => $render->segments?->segments ?? 0, 'problem' => $problem] + $out;
     }
 
     /**

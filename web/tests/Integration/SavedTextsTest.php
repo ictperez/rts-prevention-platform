@@ -86,7 +86,7 @@ final class SavedTextsTest extends TestCase
         self::assertStringContainsString('(off for automatic sending)', $page, 'off texts can still be picked');
 
         $preview = $this->page($agent, 'c=cus_1&tpl=' . OrderConfirmationTemplate::TEMPLATE_ID . '&ord=ord_1');
-        self::assertStringContainsString('Send this text', $preview);
+        self::assertStringContainsString('action="/orders/ord_1/send-text"', $preview);
         self::assertStringContainsString('natanggap na po namin', $preview, "the customer's wording (Luzon: Tagalog)");
         self::assertStringContainsString('not sent yet', $preview);
         self::assertSame(0, (int) $this->db->pdo->query('SELECT COUNT(*) FROM sms_outbox')->fetchColumn(), 'a preview sends nothing');
@@ -131,10 +131,29 @@ final class SavedTextsTest extends TestCase
         self::assertFalse($this->post(self::NOW, $agent, '/orders/ord_1/send-text', ['template_id' => StatusUpdateTemplates::CONFIRMATION_REQUEST])['ok']);
         self::assertFalse($this->post(self::NOW, $agent, '/orders/ord_1/send-text', ['template_id' => 'tpl_nope'])['ok']);
         // Another customer's order is not previewed on this customer's page.
-        self::assertStringNotContainsString('Send this text', $this->page($agent, 'c=cus_1&tpl=' . OrderConfirmationTemplate::TEMPLATE_ID . '&ord=ord_2'));
+        self::assertStringNotContainsString('/send-text"', $this->page($agent, 'c=cus_1&tpl=' . OrderConfirmationTemplate::TEMPLATE_ID . '&ord=ord_2'));
         $app = $this->app(self::NOW);
         $app->customers->save(new Customer('cus_1', 'Maria Santos', '+639000000101', suppressed: true));
         self::assertFalse($this->post(self::NOW, $agent, '/orders/ord_1/send-text', ['template_id' => OrderConfirmationTemplate::TEMPLATE_ID])['ok'], 'opted out');
         self::assertSame(0, (int) $this->db->pdo->query('SELECT COUNT(*) FROM sms_outbox')->fetchColumn());
+    }
+
+    #[Test]
+    public function the_messages_bar_asks_sends_and_marks_confirmed_for_the_order_picked(): void
+    {
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        $page = $this->page($agent, 'c=cus_1');
+        foreach (['Ask to confirm', 'Send a saved text', 'Mark as confirmed', 'Ask to confirm order', 'Ask to confirm address'] as $words) {
+            self::assertStringContainsString($words, $page);
+        }
+
+        $preview = $this->page($agent, 'c=cus_1&do=ask&ask=order&ord=ord_1');
+        self::assertStringContainsString('action="/orders/ord_1/request-confirmation"', $preview);
+        self::assertStringContainsString('id="act-ask" checked', $preview, 'the panel stays open on the preview');
+        self::assertSame(0, (int) $this->db->pdo->query('SELECT COUNT(*) FROM sms_outbox')->fetchColumn(), 'a preview sends nothing');
+
+        $marked = $this->post(self::NOW, $agent, '/confirmations', ['order_id' => 'ord_1', 'how' => 'sms', 'back' => '/messages?c=cus_1']);
+        self::assertTrue($marked['ok'], $marked['message']);
+        self::assertFalse($this->post(self::NOW, $agent, '/confirmations', ['order_id' => 'ord_nope', 'how' => 'sms'])['ok']);
     }
 }
