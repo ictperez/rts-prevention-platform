@@ -82,18 +82,28 @@ final class Acknowledgement
     /** Longest reply still read as a plain acknowledgement, in words. */
     private const MAX_WORDS = 8;
 
-    public static function isPlain(string $body): bool
+    /**
+     * @param list<string> $extra phrases staff added as "no answer needed"
+     * @param list<string> $extraQuestions phrases staff added as questions
+     */
+    public static function isPlain(string $body, array $extra = [], array $extraQuestions = []): bool
     {
-        if (self::asksSomething($body)) {
+        if (self::asksSomething($body, $extraQuestions)) {
             return false;
         }
         $words = self::words($body);
         if ($words === [] || count($words) > self::MAX_WORDS) {
             return false;
         }
+        $added = [];
+        foreach ($extra as $phrase) {
+            foreach (self::words($phrase) as $w) {
+                $added[$w] = true;
+            }
+        }
         $acknowledged = false;
         foreach ($words as $word) {
-            if (isset(self::set(self::WORDS)[$word])) {
+            if (isset(self::set(self::WORDS)[$word]) || isset($added[$word])) {
                 $acknowledged = true;
             } elseif (!isset(self::set(self::FILLERS)[$word])) {
                 return false;
@@ -104,13 +114,22 @@ final class Acknowledgement
     }
 
     /** A question mark, or any question word, misspelt or shortened. */
-    public static function asksSomething(string $body): bool
+    /** @param list<string> $extra phrases staff added as questions */
+    public static function asksSomething(string $body, array $extra = []): bool
     {
         if (str_contains($body, '?') || str_contains($body, '？')) {
             return true;
         }
-        foreach (self::words($body) as $word) {
+        $words = self::words($body);
+        foreach ($words as $word) {
             if (isset(self::set(self::QUESTIONS)[$word])) {
+                return true;
+            }
+        }
+        $joined = ' ' . implode(' ', $words) . ' ';
+        foreach ($extra as $phrase) {
+            $p = self::words($phrase);
+            if ($p !== [] && str_contains($joined, ' ' . implode(' ', $p) . ' ')) {
                 return true;
             }
         }

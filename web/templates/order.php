@@ -47,10 +47,12 @@ foreach ($reasons as $r) {
 
   <?php if ($canAct && $open): ?>
     <div class="row-gap" style="margin-top:6px">
+      <?php if (!empty($confirmTextOn)): ?>
       <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
         <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
         <button class="btn <?= $elevated ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
       </form>
+      <?php endif; ?>
       <?php if ($conversation !== null): ?>
         <a class="btn" href="<?= T::e(\Rts\Application\Controllers::threadLink($conversation->customerId, $conversation->conversationId)) ?>"><?= T::icon('chat') ?>Open messages</a>
       <?php endif; ?>
@@ -58,10 +60,15 @@ foreach ($reasons as $r) {
         <a class="btn" href="/changes"><?= T::icon('edit') ?>Open corrections</a>
       <?php break; endif; endforeach; ?>
     </div>
+    <?php if (empty($confirmTextOn)): ?>
+    <p class="help" style="margin:10px 0 0"><strong>The confirmation text is switched off,</strong> so it cannot be sent from here.
+      <?php if (!empty($canConfigure)): ?><a href="/templates">Switch on “Confirmation request (sent by staff)” in SMS templates</a>.<?php else: ?>A supervisor can switch it on in SMS templates.<?php endif; ?></p>
+    <?php else: ?>
     <p class="help" style="margin:10px 0 0">The text asks the customer to reply <strong>OO</strong> or <strong>YES</strong>; that reply brings the risk back to None.
       At most 3 per order, 12 hours apart.
       <?php if ($lastConfirmRequest !== null): ?>Last asked <?= T::e(T::time((int) $lastConfirmRequest['created_at'])) ?> (<?= T::e(strtolower((string) $lastConfirmRequest['status'])) ?>).<?php endif; ?>
       <?php if (!$sending): ?><br><strong>Sending is switched off on the server,</strong> so a text you send now waits in the outbox.<?php endif; ?></p>
+    <?php endif; ?>
     <details class="more">
       <summary>The customer already confirmed by phone or chat</summary>
       <div>
@@ -154,11 +161,17 @@ foreach ($reasons as $r) {
       <div class="muted small">Opened <?= T::e(T::time($i->createdAtMillis)) ?> at <?= T::e(strtolower($i->riskLevelAtCreation->value)) ?> risk ·
         <?= T::e($i->classificationIntent !== null ? T::words($i->classificationIntent) : implode(', ', array_map(static fn ($r): string => T::words((string) $r), $i->triggerReasons))) ?>
         <?php if ($i->outcome !== ''): ?> · outcome: <?= T::e($i->outcome) ?><?php endif; ?></div>
+      <?php $cancelJob = $i->isOpen() && in_array($i->classificationIntent, ['CANCELLATION_REQUEST', 'DID_NOT_ORDER'], true) && $i->type->mutatesOrderBook(); ?>
+      <?php if ($cancelJob): ?>
+        <p class="small" style="margin:8px 0 0"><span class="chip bad"><?= T::icon('alert') ?>Cancel in Pancake POS</span>
+          The customer <?= $i->classificationIntent === 'DID_NOT_ORDER' ? 'says they did not order this' : 'asked to cancel' ?>. Cancel the order in Pancake POS before it ships; the platform does not change Pancake.
+          This closes by itself once the sync reads the order as cancelled, or press Done.</p>
+      <?php endif; ?>
       <?php if ($canAct && $i->isOpen()): ?>
         <form method="post" action="/interventions/<?= T::e($i->interventionId) ?>/close" class="row-gap" style="margin-top:8px">
           <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
           <input type="text" name="note" placeholder="What happened (optional)" aria-label="What happened" style="max-width:340px">
-          <button class="btn small good" name="outcome" value="resolved"><?= T::icon('check') ?>Done, sorted</button>
+          <button class="btn small good" name="outcome" value="resolved"><?= T::icon('check') ?><?= $cancelJob ? 'Done: cancelled in Pancake' : 'Done, sorted' ?></button>
           <button class="btn small danger" name="outcome" value="failed">Could not sort it</button>
         </form>
       <?php endif; ?>
@@ -170,6 +183,12 @@ foreach ($reasons as $r) {
 <div class="card">
   <details class="section" open>
     <summary>Texts to the customer (<?= count($outbox) ?>)</summary>
+    <?php if (isset($firstText)): ?>
+      <p class="small" style="margin:4px 0 12px"><strong>First text:</strong>
+        <span class="chip <?= $firstText['state'] === 'sent' ? 'ok' : ($firstText['state'] === 'waiting' ? 'warm' : 'bad') ?>"><?= T::e($firstText['label']) ?></span>
+        <?php if ($firstText['detail'] !== ''): ?><span class="muted"><?= T::e($firstText['detail']) ?></span><?php endif; ?>
+        <?php if ($firstText['state'] === 'none' && $canAct && $conversationLink !== null): ?> <a href="<?= T::e($conversationLink . '&' . http_build_query(['tpl' => \Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID, 'ord' => $order->orderId])) ?>#send-text">Send it by hand</a><?php endif; ?></p>
+    <?php endif; ?>
     <?php if ($outbox === []): ?>
       <p class="muted">No texts for this order yet.</p>
     <?php else: ?>

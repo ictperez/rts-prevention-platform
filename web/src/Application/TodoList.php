@@ -64,22 +64,42 @@ final class TodoList
             $tasks[] = ['urgency' => $urgency, 'icon' => $icon, 'title' => $title, 'meta' => $meta, 'href' => $href, 'button' => $button];
         };
 
-        // Orders the customer will not accept: stop them before they ship.
+        // Orders the customer will not accept. A cancellation or "I did not
+        // order" is a job in Pancake POS: the platform never cancels there
+        // itself (owner, 2026-12-15: "goes in to-do list so we will be
+        // alerted to cancel it in our POS"). The to-do clears itself once the
+        // sync reads the order as cancelled.
         $stop = [];
         foreach ($pendingChanges as $r) {
             if ($r->field === ChangeField::CANCELLATION && !isset($stop[$r->orderId])) {
-                $stop[$r->orderId] = [$r->createdAtMillis, $r->customerId, 'asked to cancel'];
+                $stop[$r->orderId] = [$r->createdAtMillis, $r->customerId, 'cancel', 'asked to cancel by text'];
             }
         }
         foreach ($openCases as $c) {
-            if (($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER) && !isset($stop[$c->orderId])) {
-                $stop[$c->orderId] = [$c->createdAtMillis, $c->customerId, $c->classificationIntent === 'DID_NOT_ORDER' ? 'says they did not order' : 'will not accept it'];
+            if (isset($stop[$c->orderId])) {
+                continue;
+            }
+            $intent = $c->classificationIntent;
+            if ($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER) {
+                $stop[$c->orderId] = match (true) {
+                    $intent === 'DID_NOT_ORDER' => [$c->createdAtMillis, $c->customerId, 'cancel', 'says they did not order'],
+                    $intent === 'CANCELLATION_REQUEST' || $c->type === InterventionType::CANCEL_ORDER => [$c->createdAtMillis, $c->customerId, 'cancel', 'asked to cancel by text'],
+                    $intent === 'ADDRESS_CORRECTION' => [$c->createdAtMillis, $c->customerId, 'hold', 'the address is being corrected'],
+                    default => [$c->createdAtMillis, $c->customerId, 'hold', 'will not accept it'],
+                };
+            } elseif ($intent === 'CANCELLATION_REQUEST' || $intent === 'DID_NOT_ORDER') {
+                // Asked after it shipped: nothing to cancel in Pancake now.
+                $stop[$c->orderId] = [$c->createdAtMillis, $c->customerId, 'shipped', $intent === 'DID_NOT_ORDER' ? 'says they did not order' : 'asked to cancel by text'];
             }
         }
         uasort($stop, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
-        foreach ($stop as $orderId => [, $customerId, $why]) {
+        foreach ($stop as $orderId => [, $customerId, $job, $why]) {
             $taken[$orderId] = true;
-            $add(self::URGENT, 'alert', 'Stop ' . lcfirst($number($orderId)) . ' before it ships', $meta($name($customerId), $why), $orderHref($orderId), 'Open');
+            $add(self::URGENT, 'alert', match ($job) {
+                'cancel' => 'Cancel ' . lcfirst($number($orderId)) . ' in Pancake POS',
+                'shipped' => 'Call about ' . lcfirst($number($orderId)) . ': it has already shipped',
+                default => 'Stop ' . lcfirst($number($orderId)) . ' before it ships',
+            }, $meta($name($customerId), $why), $orderHref($orderId), 'Open');
         }
 
         // Customers waiting for a reply, longest wait first.

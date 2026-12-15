@@ -290,6 +290,15 @@ switched-off automations that send them). Removed texts and automations wait in
 a recycle bin to be restored as they were or deleted for good. The Outbox has a
 select-all box. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.18.
 
+**First texts, saved texts, keywords, cancel to-do (2026-12-15).** "Ask
+customer to confirm" works again. A first text that could not be made (no
+address yet) or was stopped because the order moved on is made later, until
+the parcel ships; each order says why it has no first text, and
+`texts:missing` lists them. Staff can send any saved text by hand from
+Messages, supervisors can teach the reply reader new words, and a customer's
+cancel request becomes an urgent "Cancel order … in Pancake POS" to-do. Owner
+steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.19.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

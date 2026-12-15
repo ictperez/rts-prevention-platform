@@ -142,7 +142,7 @@ final class AutomationRules
 
         return match (true) {
             $c->field === 'customer.suppressed' && $v === false => 'The customer has not asked us to stop texting',
-            $c->field === 'order.awareness_issued' && $v === true => 'The order got the first text (it came in after the Pancake link was started)',
+            $c->field === 'order.awareness_issued' && $v === true => 'The order came in after the Pancake link was started (the first text was made, or tried)',
             $c->field === 'order.customer_denied_order' && $v === false => 'The customer has not said they never ordered',
             $c->field === 'order.total_amount' && $c->operator === ConditionOperator::GTE => 'The amount is at least ₱' . number_format((float) $v),
             $c->field === 'order.total_amount' && $c->operator === ConditionOperator::LTE => 'The amount is at most ₱' . number_format((float) $v),

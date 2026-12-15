@@ -90,6 +90,19 @@ final readonly class SmsTemplate
         );
     }
 
+    /**
+     * The same wording and version, renderable although it is switched off:
+     * for a text a person chose to send by hand. Never stored.
+     */
+    public function asChosenByHand(): self
+    {
+        return new self(
+            $this->templateId, $this->category, $this->name, $this->description, $this->language, $this->body,
+            $this->variables, $this->messageClass, $this->expectedReplyContext, true, $this->maxLength,
+            $this->version, $this->createdAtMillis, $this->updatedAtMillis, $this->updatedBy,
+        );
+    }
+
     public function withEnabled(bool $enabled, string $updatedBy, int $atMillis): self
     {
         return new self(

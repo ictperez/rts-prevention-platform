@@ -741,6 +741,16 @@ final class Database
                 removed_by TEXT NOT NULL
             )',
 
+            // Words and phrases staff taught the reply reader (owner,
+            // 2026-12-15: "add keyword creation").
+            'CREATE TABLE IF NOT EXISTS reply_keywords (
+                keyword_id TEXT PRIMARY KEY,
+                phrase TEXT NOT NULL UNIQUE,
+                meaning TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS gate_settings (
                 name TEXT PRIMARY KEY,
                 value TEXT NOT NULL,

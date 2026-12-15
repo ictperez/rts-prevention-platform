@@ -282,6 +282,15 @@ final class AutomationEngine
                 return true;
             }
         }
+        // The order came in after the Pancake link started and the first-text
+        // automation ran for it, but its text could not be made then (no
+        // address yet, say). It still gets its later texts (owner,
+        // 2026-12-15: "some of orders were not sent an automatic sms").
+        foreach ($this->automations->runsForOrder($order->orderId) as $run) {
+            if ($run->automationId === \Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED) {
+                return true;
+            }
+        }
 
         return false;
     }

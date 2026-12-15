@@ -90,7 +90,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
             $id = (string) $row['message_id']; ?>
             <div class="bubble out <?= $held ? 'held' : '' ?>">
               <?= T::e($row['body']) ?>
-              <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : 'Automatic text') ?>
+              <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text')) ?>
                 <?php if ($row['order_id'] !== null && $row['order_id'] !== ($order?->orderId)): ?>· another order<?php endif; ?>
                 · <?= T::e(T::time((int) $row['created_at'])) ?> · <strong class="st-<?= T::e($statusTone($status)) ?>"><?= T::e(T::words($status)) ?></strong>
                 <?php if (in_array($status, ['CANCELLED', 'EXPIRED'], true) && (string) $row['detail'] !== ''): ?><span> (<?= T::e(mb_strimwidth((string) $row['detail'], 0, 60, '…')) ?>)</span><?php endif; ?>
@@ -112,6 +112,49 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
             <button class="btn primary" type="submit" style="margin-left:auto"><?= $conversation !== null ? 'Send reply' : 'Send text' ?></button>
           </div>
         </form>
+      <?php endif; ?>
+
+      <?php if ($canAct && !$customer->suppressed && $customerOrders !== [] && $savedTexts !== []):
+        $hp = $handPreview ?? null;
+        $pickedOrder = $hp['orderId'] ?? ($order?->orderId ?? $customerOrders[0]->orderId);
+        $pickedText = $hp['templateId'] ?? array_key_first($savedTexts); ?>
+        <details class="more" id="send-text" <?= $hp !== null ? 'open' : '' ?>>
+          <summary>Send a saved text</summary>
+          <div>
+            <form method="get" action="/messages#send-text" class="send-text-pick">
+              <input type="hidden" name="c" value="<?= T::e($customer->customerId) ?>">
+              <?php if ($conversation !== null): ?><input type="hidden" name="conv" value="<?= T::e($conversation->conversationId) ?>"><?php endif; ?>
+              <?php foreach ($listQuery as $k => $v): ?><input type="hidden" name="<?= T::e((string) $k) ?>" value="<?= T::e((string) $v) ?>"><?php endforeach; ?>
+              <label><span class="field">Text</span>
+                <select name="tpl">
+                  <?php foreach ($savedTexts as $id => $t): ?>
+                    <option value="<?= T::e($id) ?>" <?= $id === $pickedText ? 'selected' : '' ?>><?= T::e($t['name']) ?><?= $t['on'] ? '' : ' (off for automatic sending)' ?></option>
+                  <?php endforeach; ?>
+                </select></label>
+              <label><span class="field">For order</span>
+                <select name="ord">
+                  <?php foreach ($customerOrders as $o): ?>
+                    <option value="<?= T::e($o->orderId) ?>" <?= $o->orderId === $pickedOrder ? 'selected' : '' ?>><?= T::e(($o->pancakeOrderId ?? $o->orderId) . ' · ' . T::status($o->lifecycleState)) ?></option>
+                  <?php endforeach; ?>
+                </select></label>
+              <button class="btn small" type="submit">Preview</button>
+            </form>
+            <?php if ($hp !== null): ?>
+              <?php if ($hp['ok']): ?>
+                <div class="thread" style="margin-top:12px"><div class="bubble out held"><?= T::e($hp['body']) ?>
+                  <div class="meta">Preview · <?= (int) $hp['parts'] ?> part(s) · not sent yet</div></div></div>
+                <form method="post" action="/orders/<?= T::e($hp['orderId']) ?>/send-text" class="row-gap" style="margin-top:8px">
+                  <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>"><input type="hidden" name="template_id" value="<?= T::e($hp['templateId']) ?>">
+                  <span class="muted tiny"><?= $sending ? 'Sends through the phone, subject to test mode or Live.' : 'Sending is off: the text waits until it is switched on.' ?></span>
+                  <button class="btn primary" type="submit" style="margin-left:auto"><?= T::icon('send') ?>Send this text</button>
+                </form>
+              <?php else: ?>
+                <p class="small" style="margin-top:10px"><span class="chip bad">Cannot be made</span> <?= T::e($hp['problem']) ?></p>
+              <?php endif; ?>
+            <?php endif; ?>
+            <p class="field-hint">For when an automatic text did not go. Pick the text and the order, check the preview, then send. It goes through the phone like any text, and a text that is off for automatic sending can still be sent here.</p>
+          </div>
+        </details>
       <?php endif; ?>
 
       <?php if ($canAct && !$customer->suppressed): ?>

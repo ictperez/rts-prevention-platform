@@ -23,9 +23,9 @@ use Rts\Domain\Template\TemplateCategory;
  *    other language, a store renamed): cancelled, and the same text queued
  *    again in the current wording under a new id;
  *  - the text is off now: cancelled, because off means not sent;
- *  - the first text to an order no longer at New, or the shipped text to an
- *    order no longer shipped with a tracking number: cancelled, it would no
- *    longer be true.
+ *  - the first text to an order already shipped or ended, or the shipped
+ *    text to an order no longer shipped with a tracking number: cancelled, it
+ *    would no longer be true.
  *
  * Texts cancelled by the old "Cancel all queued texts" button are queued
  * again in the current wording, once, under the same two rules.
@@ -84,6 +84,9 @@ final class QueuedTexts
         foreach ($this->app->messages->waitingToGo() as $row) {
             $this->process($row, $nowMillis, $sendOlder, $counts);
         }
+        // First texts that could not be made, or were stopped because the
+        // order moved on, made now where they still fit (owner, 2026-12-15).
+        $requeued += $this->app->firstTexts->catchUp($nowMillis);
         ['reworded' => $reworded, 'stopped' => $stopped, 'handed' => $handed, 'reissued' => $reissued, 'expired' => $expired, 'held' => $held] = $counts;
 
         return [
@@ -388,10 +391,13 @@ final class QueuedTexts
     }
 
     /** Whether the text still says something true about where the order is. */
-    private static function stillFits(Order $order, TemplateCategory $category): bool
+    public static function stillFits(Order $order, TemplateCategory $category): bool
     {
         return match ($category) {
-            TemplateCategory::ORDER_CONFIRMATION => $order->lifecycleState === LifecycleState::ORDER_CREATED,
+            // "We received your order" stays true until the parcel ships
+            // (owner, 2026-12-15: orders moved to Pending shipment within
+            // minutes lost their first text while it waited for the phone).
+            TemplateCategory::ORDER_CONFIRMATION => FirstTexts::fits($order),
             TemplateCategory::COURIER_RECEIVED => $order->lifecycleState === LifecycleState::COURIER_HANDOVER
                 && trim((string) $order->waybillNo) !== '',
             default => !in_array($order->lifecycleState, [LifecycleState::DELIVERED, LifecycleState::RTS, LifecycleState::ORDER_CANCELLED], true)
@@ -413,7 +419,7 @@ final class QueuedTexts
     }
 
     /** `msg_{CAT}_{order}_resent`, then `_resent2`, `_resent3`...: never an id already used. */
-    private function freshId(TemplateCategory $category, string $orderId): string
+    public function freshId(TemplateCategory $category, string $orderId): string
     {
         $used = array_flip(array_map(static fn (array $o): string => (string) $o['message_id'], $this->app->messages->outboxForOrder($orderId)));
         $base = sprintf('msg_%s_%s_resent', $category->value, $orderId);

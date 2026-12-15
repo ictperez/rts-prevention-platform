@@ -101,6 +101,13 @@ final class TestOrders
                 // edited is left as they set it.
                 $this->app->templates->save($stored->withEnabled(false, 'system', $nowMillis));
             }
+            if ($stored->updatedBy === 'system' && !$stored->enabled && $template->enabled
+                && \Rts\Domain\Template\TextLanguage::groupOf($stored->templateId) === \Rts\Domain\Template\TextLanguage::groupOf(\Rts\Domain\Template\StatusUpdateTemplates::CONFIRMATION_REQUEST)) {
+                // The text staff send with "Ask customer to confirm" was
+                // switched off with the automatic texts on 2026-12-15, which
+                // made the button fail. Nobody switched it off by hand: on again.
+                $this->app->templates->save($stored->withEnabled(true, 'system', $nowMillis));
+            }
         }
         foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {
             if ($removed->has($automation->automationId)) {

@@ -115,6 +115,8 @@ final class App
 
     /** Keeps texts still waiting to go in today's wording. */
     public readonly QueuedTexts $queuedTexts;
+    public readonly FirstTexts $firstTexts;
+    public readonly \Rts\Infrastructure\Persistence\ReplyKeywords $replyKeywords;
 
     /** The Messages screen: every customer's texts, both ways. */
     public readonly MessageInbox $inbox;
@@ -242,6 +244,7 @@ final class App
         );
         $this->interventionService = new InterventionService($this->interventions, $this->orders);
         $this->suppression = new SuppressionService($this->customers, $this->messages);
+        $this->replyKeywords = new \Rts\Infrastructure\Persistence\ReplyKeywords($db);
         $this->inbound = new InboundPipeline(
             $this->inboundMessages,
             $this->customers,
@@ -252,9 +255,13 @@ final class App
             $this->risk,
             $this->interventionService,
             $this->suppression,
-            new Classifier(),
+            new Classifier(\Rts\Domain\Inbound\IntentDictionary::default()->withExtra(
+                $this->replyKeywords->rules(),
+                $this->replyKeywords->versionMark(),
+            )),
             new ActionPolicy(),
             $this->templates,
+            $this->replyKeywords,
         );
         // The traffic endpoints are built last because they hand inbound SMS to
         // the pipeline above: the device is transport, and everything about
@@ -277,6 +284,7 @@ final class App
         $this->customerDirectory = new \Rts\Infrastructure\Persistence\CustomerDirectory($db);
         $this->staffActions = new StaffActions($this);
         $this->queuedTexts = new QueuedTexts($this);
+        $this->firstTexts = new FirstTexts($this);
         $this->inbox = new MessageInbox($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,

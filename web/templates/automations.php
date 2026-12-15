@@ -91,7 +91,18 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     <div class="auto-name muted tiny">Replies that need no answer</div>
     <div class="auto-when"><span class="muted tiny">When</span> a customer answers an automatic text with only "Ok", "noted", "salamat po", "thank you" or the like (also "k", "oki", "nted", "tnx", "slmt", 👍)</div>
     <div class="auto-then"><?= T::icon('arrow') ?><span>File it as done: not in Needs reply or the to-do. It does not count as confirming the order.</span></div>
-    <div class="auto-meta muted tiny"><span>A question ("kailan", "kln", "saan", "pano", "hm", "?") or anything else still goes to Needs reply. So does any new text after "Mark done".</span></div>
+    <div class="auto-meta muted tiny"><span>A question ("kailan", "kln", "saan", "pano", "hm", "?") or anything else still goes to Needs reply. So does any new text after "Mark done".</span>
+      <span><a href="/keywords">Reply keywords</a>: teach it more words<?= $keywordCount > 0 ? ' (' . (int) $keywordCount . ' added)' : '' ?></span></div>
+  </div>
+</section>
+
+<section class="card auto-card is-on" style="margin-bottom:16px">
+  <span class="switch-icon"><?= T::icon('alert') ?></span>
+  <div class="auto-main">
+    <div class="auto-name muted tiny">Customer asks to cancel</div>
+    <div class="auto-when"><span class="muted tiny">When</span> a customer texts that they want to cancel ("cancel", "ayaw ko na", "huwag na po"…) or that they did not order it</div>
+    <div class="auto-then"><?= T::icon('arrow') ?><span>Urgent to-do on the dashboard: <strong>Cancel order … in Pancake POS</strong>, with the order raised to Critical risk.</span></div>
+    <div class="auto-meta muted tiny"><span>The platform never cancels in Pancake itself. The to-do clears by itself once the sync reads the order as cancelled, or when someone presses Done on the order. Asked after it shipped: a to-do to call the customer.</span></div>
   </div>
 </section>
 

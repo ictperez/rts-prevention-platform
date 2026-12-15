@@ -32,7 +32,15 @@ final readonly class Rule
         public int $layer = 1,
         public bool $contextDependent = false,
         public bool $weak = false,
+        /** Staff-added (2026-12-15): letters held down ("DUTYYY") match one. The value is stored that way. */
+        public bool $stretchy = false,
     ) {
+    }
+
+    /** "DUTYYY" -> "DUTY": what a stretchy rule compares. */
+    public static function unstretch(string $text): string
+    {
+        return (string) preg_replace('/(\p{L})\1+/u', '$1', $text);
     }
 
     /**
@@ -43,6 +51,10 @@ final readonly class Rule
      */
     public function match(string $normalized): ?string
     {
+        if ($this->stretchy) {
+            $normalized = self::unstretch($normalized);
+        }
+
         return match ($this->type) {
             MatchType::EXACT => $this->matchExact($normalized),
             MatchType::PHRASE => $this->matchPhrase($normalized),

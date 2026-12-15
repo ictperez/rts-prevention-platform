@@ -72,6 +72,7 @@ final class InboundPipeline
         private readonly Classifier $classifier = new Classifier(),
         private readonly ActionPolicy $policy = new ActionPolicy(),
         private readonly ?TemplateRepository $templates = null,
+        private readonly ?\Rts\Infrastructure\Persistence\ReplyKeywords $keywords = null,
     ) {
     }
 
@@ -126,8 +127,10 @@ final class InboundPipeline
         // question in it goes to a person as before.
         $noReplyNeeded = false;
         $answered = $this->automaticTextAnswered($context->lastOutboundTemplateId);
-        if ($answered !== null && !Acknowledgement::asksSomething($message->body)) {
-            if (Acknowledgement::isPlain($message->body)
+        $staffAck = $this->keywords?->phrases(\Rts\Domain\Inbound\KeywordMeaning::NO_REPLY_NEEDED) ?? [];
+        $staffQuestions = $this->keywords?->phrases(\Rts\Domain\Inbound\KeywordMeaning::QUESTION) ?? [];
+        if ($answered !== null && !Acknowledgement::asksSomething($message->body, $staffQuestions)) {
+            if (Acknowledgement::isPlain($message->body, $staffAck, $staffQuestions)
                 && in_array($classification->primaryIntent, [Intent::ORDER_INFORMATION_CORRECT, Intent::OTHER, Intent::UNKNOWN, Intent::NEEDS_HUMAN_REVIEW], true)
             ) {
                 $classification = $this->asAcknowledgement($classification);

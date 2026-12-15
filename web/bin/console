@@ -266,6 +266,18 @@ switch ($command) {
     case 'orders:clear-source':
         exit(clearSourceOrders($app, array_slice($argv, 2), $now));
 
+    case 'texts:missing':
+        // Orders of the last N days (default 3) without a first text, and why.
+        // Order numbers and reasons only: no names, phones or addresses.
+        $days = max(1, min(30, (int) ($argv[2] ?? 3)));
+        $missing = $app->firstTexts->missing($now - $days * 86_400_000, $now);
+        foreach ($missing as $m) {
+            printf("%-12s %-20s %s %s\n", $m['order']->pancakeOrderId ?? $m['order']->orderId,
+                $m['order']->lifecycleState->value, $m['why']['label'], $m['why']['detail'] !== '' ? '- ' . $m['why']['detail'] : '');
+        }
+        printf("%d order(s) of the last %d day(s) without a first text that reached the phone\n", count($missing), $days);
+        break;
+
     case 'pancake:shops':
     case 'pancake:probe':
     case 'pancake:sources':
@@ -312,6 +324,7 @@ switch ($command) {
           assess        re-derive signals for every order and rescore it
           drain         pull delivery events and inbound messages from the transport
           gates         show the safety flags and the active transport
+          texts:missing [days]  orders of the last days (default 3) with no first text, and why
 
         Stores:
           orders:clear-source "<page name>" ... [--confirm]
@@ -1226,7 +1239,7 @@ function queuedTextsLine(array $r, bool $always): string
     $waiting = array_sum(array_diff_key($held, [\Rts\Application\QueuedTexts::WITH_PHONE => 0]));
 
     return sprintf(
-        "queued texts: %d put in the current wording, %d queued again after being cancelled, %d stopped (text off or order moved on), %d given to the phone, %d still held on the server%s\n",
+        "queued texts: %d put in the current wording, %d queued again (cancelled earlier, or a first text that could not be made before), %d stopped (text off or order moved on), %d given to the phone, %d still held on the server%s\n",
         $r['reworded'], $r['requeued'], $r['stopped'], $r['handed'], $waiting,
         ($held[\Rts\Application\QueuedTexts::OLD] ?? 0) > 0
             ? sprintf(' (%d over a day old: Messages > Outbox > Send waiting texts now)', $held[\Rts\Application\QueuedTexts::OLD])

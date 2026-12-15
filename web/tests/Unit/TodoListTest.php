@@ -65,15 +65,36 @@ final class TodoListTest extends TestCase
             flagged: [self::order('x', RiskLevel::CRITICAL), self::order('a', RiskLevel::MEDIUM), self::order('b', RiskLevel::HIGH)],
         );
 
-        self::assertSame(['urgent', 'Stop order x before it ships', 'asked to cancel'], [$todo[0]['urgency'], $todo[0]['title'], $todo[0]['meta']]);
+        self::assertSame(['urgent', 'Cancel order x in Pancake POS', 'asked to cancel by text'], [$todo[0]['urgency'], $todo[0]['title'], $todo[0]['meta']]);
         self::assertSame([
-            'Stop order x before it ships',
+            'Cancel order x in Pancake POS',
             'Reply to Ben',
             'Review the new address',
             'Check order a',
         ], array_column($todo, 'title'), 'x and b are not repeated as flagged orders');
         self::assertSame('Ana · Medium risk · the address is incomplete', $todo[3]['meta']);
         self::assertSame('/orders/a', $todo[3]['href']);
+    }
+
+    #[Test]
+    public function a_cancel_request_or_did_not_order_is_a_job_in_pancake_pos(): void
+    {
+        $case = static fn (string $orderId, InterventionType $type, string $intent): RtsIntervention => new RtsIntervention(
+            'int_' . $orderId, $orderId, 'cus_' . $orderId, $type, [], RiskLevel::CRITICAL, 90.0, LifecycleState::ORDER_CREATED,
+            self::NOW - self::HOUR, classificationIntent: $intent,
+        );
+        $todo = self::build(cases: [
+            $case('a', InterventionType::HOLD_DISPATCH, 'CANCELLATION_REQUEST'),
+            $case('b', InterventionType::HOLD_DISPATCH, 'DID_NOT_ORDER'),
+            $case('x', InterventionType::HOLD_DISPATCH, 'ADDRESS_CORRECTION'),
+            $case('y', InterventionType::RECOVER_FAILED_DELIVERY, 'CANCELLATION_REQUEST'),
+        ]);
+        $rows = array_map(static fn (array $t): array => [$t['urgency'], $t['title'], $t['meta']], $todo);
+
+        self::assertContains(['urgent', 'Cancel order a in Pancake POS', 'Ana · asked to cancel by text'], $rows);
+        self::assertContains(['urgent', 'Cancel order b in Pancake POS', 'Ben · says they did not order'], $rows);
+        self::assertContains(['urgent', 'Stop order x before it ships', 'the address is being corrected'], $rows);
+        self::assertContains(['urgent', 'Call about order y: it has already shipped', 'asked to cancel by text'], $rows);
     }
 
     #[Test]

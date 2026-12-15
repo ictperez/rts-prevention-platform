@@ -6,6 +6,7 @@ namespace Rts\Application;
 
 use Rts\Domain\Order\OrderQuery;
 use Rts\Domain\Order\RiskLevel;
+use Rts\Domain\Template\TemplateCategory;
 use Rts\Infrastructure\Http\Response;
 use Rts\Infrastructure\Http\Router;
 use Rts\Infrastructure\Http\Template;
@@ -183,6 +184,7 @@ final class Controllers
         $router->get('/messages', $staff($this->messages(...)));
         $router->get('/templates', $staff($this->templatesScreen(...)));
         $router->get('/automations', $staff($this->automations(...)));
+        $router->get('/keywords', $staff($this->keywords(...)));
         $router->get('/automations/{automationId}', $staff($this->automationEdit(...)));
         $router->get('/interventions', $staff($this->interventions(...)));
         // Conversations and Texts sent are one screen since 2026-12-15; old links still work.
@@ -205,6 +207,9 @@ final class Controllers
         $act = fn (callable $handler): callable => $staff($this->guarded($handler));
         $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
         $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
+        $router->post('/orders/{orderId}/send-text', $act($this->postSendSavedText(...)));
+        $router->post('/keywords', $act($this->postKeyword(...)));
+        $router->post('/keywords/{keywordId}/remove', $act($this->postRemoveKeyword(...)));
         $router->post('/messages/outbox', $act($this->postOutboxBatch(...)));
         $router->post('/conversations/{conversationId}/reply', $act($this->postReply(...)));
         $router->post('/messages/customer/{customerId}/reply', $act($this->postCustomerReply(...)));
@@ -368,6 +373,11 @@ final class Controllers
             'addressFindings' => $order->addressFindings(),
             'gates' => $this->app->gates->toArray(),
             'textLanguage' => $this->app->messaging->languageFor($order),
+            'confirmTextOn' => $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') !== null
+                || $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') !== null,
+            'canConfigure' => $this->actor()->role->canConfigure(),
+            'firstText' => $this->app->firstTexts->explain($order, $this->app->clock->now()),
+            'conversationLink' => self::threadLink($order->customerId, null),
         ]));
     }
 
@@ -470,7 +480,71 @@ final class Controllers
             'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
             'gates' => $this->app->gates->toArray(),
             'why' => $this->waitingReasons($thread['items']),
+            'savedTexts' => $this->savedTexts(),
+            'customerOrders' => $this->app->orders->forCustomer($thread['customer']->customerId, 20),
+            'handPreview' => $this->handPreview($query, $thread['customer']->customerId),
         ]));
+    }
+
+    /**
+     * The saved texts staff can send by hand: one per text (both wordings
+     * share it), without the confirmation request, which has its own button.
+     *
+     * @return array<string, array{name: string, on: bool}> by template id
+     */
+    private function savedTexts(): array
+    {
+        $texts = [];
+        foreach ($this->app->templates->all() as $t) {
+            if ($t->category === TemplateCategory::ORDER_REVIEW) {
+                continue;
+            }
+            $group = \Rts\Domain\Template\TextLanguage::groupOf($t->templateId);
+            if (!isset($texts[$group])) {
+                $texts[$group] = ['id' => $t->templateId, 'name' => $t->name, 'on' => $t->enabled];
+            } else {
+                $texts[$group]['on'] = $texts[$group]['on'] || $t->enabled;
+            }
+        }
+        $out = [];
+        foreach ($texts as $text) {
+            $out[$text['id']] = ['name' => $text['name'], 'on' => $text['on']];
+        }
+        uasort($out, static fn (array $a, array $b): int => [!$a['on'], $a['name']] <=> [!$b['on'], $b['name']]);
+
+        return $out;
+    }
+
+    /**
+     * The text a person picked, as this customer would get it, before it is sent.
+     *
+     * @param array<string,mixed> $query
+     * @return array{templateId: string, orderId: string, ok: bool, body: string, problem: string, parts: int}|null
+     */
+    private function handPreview(array $query, string $customerId): ?array
+    {
+        $templateId = (string) ($query['tpl'] ?? '');
+        $orderId = (string) ($query['ord'] ?? '');
+        if ($templateId === '' || $orderId === '') {
+            return null;
+        }
+        $order = $this->app->orders->find($orderId);
+        if ($order === null || $order->customerId !== $customerId) {
+            return null;
+        }
+        $render = $this->app->messaging->previewForHand($order, $templateId);
+        if ($render === null) {
+            return ['templateId' => $templateId, 'orderId' => $orderId, 'ok' => false, 'body' => '', 'problem' => 'That text no longer exists.', 'parts' => 0];
+        }
+
+        return [
+            'templateId' => $templateId,
+            'orderId' => $orderId,
+            'ok' => $render->ok,
+            'body' => $render->ok ? $render->body : '',
+            'problem' => $render->ok ? '' : \Rts\Application\FirstTexts::plain($render->failureReason),
+            'parts' => $render->segments?->segments ?? 0,
+        ];
     }
 
     /**
@@ -760,6 +834,7 @@ final class Controllers
 
         return Response::html(Template::page('automations', 'Automations', [
             'automations' => $automations,
+            'keywordCount' => count($this->app->replyKeywords->all()),
             'runs' => $this->app->automations->recentRuns(30),
             'counts' => $this->app->automations->outcomeCountsSince($this->now() - 30 * 86_400_000),
             'templateNames' => $this->templateNames(),
@@ -990,6 +1065,36 @@ final class Controllers
     {
         $id = (string) ($params['orderId'] ?? '');
         $result = $this->app->staffActions->requestConfirmation($this->actor(), $id, $this->now());
+
+        return $this->back($body, '/orders/' . rawurlencode($id), $result);
+    }
+
+    private function postKeyword(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->addKeyword($this->actor(), (string) ($body['phrase'] ?? ''), (string) ($body['meaning'] ?? ''), $this->now());
+
+        return $this->back($body, '/keywords', $result);
+    }
+
+    private function postRemoveKeyword(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->removeKeyword($this->actor(), (string) ($params['keywordId'] ?? ''), $this->now());
+
+        return $this->back($body, '/keywords', $result);
+    }
+
+    private function keywords(): array
+    {
+        return Response::html(Template::page('keywords', 'Reply keywords', [
+            'keywords' => $this->app->replyKeywords->all(),
+            'canConfigure' => $this->actor()->role->canConfigure(),
+        ]));
+    }
+
+    private function postSendSavedText(array $params, array $body): array
+    {
+        $id = (string) ($params['orderId'] ?? '');
+        $result = $this->app->staffActions->sendSavedText($this->actor(), $id, (string) ($body['template_id'] ?? ''), $this->now());
 
         return $this->back($body, '/orders/' . rawurlencode($id), $result);
     }

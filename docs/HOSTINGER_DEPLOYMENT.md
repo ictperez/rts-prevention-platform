@@ -1162,3 +1162,54 @@ picked up. The phone's last check-in and pace now sit in the row with **Send now
 (their own line on a phone). At the bottom of Messages, **Our texts by status** (a count per status
 and what each means) and **Texts from unknown numbers** are two separate cards, side by side on a
 wide screen.
+
+### 10.19 Missing first texts, saved texts by hand, reply keywords, cancel to-do (2026-12-15)
+
+The owner: *"Error when clicking 'ask customer to confirm by text'"*; *"some of orders were not
+sent an automatic sms after ordering"*; *"send an sms template just in case automation fails"*;
+*"add keyword creation"*; *"add cancellation of orders in sms automation and goes in to-do list so
+we will be alerted to cancel it in our POS"*.
+
+- **Ask customer to confirm.** Its text, "Confirmation request (sent by staff)", was switched off
+  with the automatic texts in §10.11, so the button could only fail. It goes only when a person
+  presses the button, so it is **on** again: `install` switches it back on unless a person switched
+  it off themselves. While it is off, the order page says so instead of showing a button.
+- **Why first texts were missing.** Two causes, both fixed:
+  1. *The text could not be made when the order came in.* A Messenger order can reach the
+     platform before Pancake has its address or name; a text with a blank where the address goes is
+     never sent (§7.4), and nothing tried again. Now every `pancake:sync` and `install` makes the
+     first text for orders placed in the **last 2 days**, **not yet shipped**, that came in after
+     `pancake:start`, once it can be made. Not when staff pressed **Don't send**, the customer opted
+     out or said they did not order, or the first-text automation is off.
+  2. *The order moved on before the phone took it.* An order moved to Pending shipment within
+     minutes had its waiting first text cancelled. "We received your order" stays true until the
+     parcel ships, so it now goes until then; ones stopped that way are made again (rule 1).
+  Such an order also still gets its shipped text. The order page now says, under **Texts to the
+  customer**, whether the **first text** was sent, is waiting (and why), or why not.
+  `php bin/console texts:missing [days]` lists the orders of the last days (default 3) without one,
+  with the reason (order numbers only, no names or phones).
+- **Send a saved text** (Messages, a customer's page, `AGENT` and up): pick a text and the order,
+  **Preview** shows it as this customer would get it (their language), **Send this text** sends it
+  through the same pipeline and gates as any text. A text switched off for automatic sending can
+  still be sent here; the confirmation request is not listed (it has its own button and limits).
+  The same text to the same order is refused within 10 minutes (double presses). The order page
+  links here when the first text did not go. Logged as `SEND_SAVED_TEXT`.
+- **Reply keywords** (Setup › Reply keywords; `SUPERVISOR` and up adds and removes, logged as
+  `ADD_KEYWORD` / `REMOVE_KEYWORD`). A word or phrase and what it means, from a fixed list: no
+  answer needed, a question, yes the order is correct, wants to cancel, will not be there, says
+  when to deliver, asks where the order is, wants a call, the address is wrong, did not order, stop
+  texting me. Capitals, accents and held letters do not matter. "Yes, the order is correct" and
+  "Stop texting me" count only as the whole reply (an opt-out cannot be undone by staff, §9.4), and
+  "yes" only after a text that asked (§9.3). A word the platform already understands cannot be
+  given another meaning there, so a keyword can only add understanding. Used from the next reply.
+- **Customer asks to cancel** (shown on Automations, always on). A text asking to cancel, or saying
+  they did not order, puts an urgent **Cancel order … in Pancake POS** on the dashboard to-do (the
+  order is at Critical risk). The order page says the same with **Done: cancelled in Pancake**. The
+  platform never changes Pancake (`PANCAKE_ALLOW_WRITES` stays closed); the to-do also clears by
+  itself once the sync reads the order as cancelled. Asked after it shipped: **Call about order …:
+  it has already shipped**.
+
+**Owner steps.** Back up, install the zip, `php bin/console install` (adds the `reply_keywords`
+table, switches the confirmation request back on, and makes the first texts that can now be made:
+with the server in Live these go to customers, at the phone's usual pace). Then, to see what is
+still missing: `php bin/console texts:missing 3`.

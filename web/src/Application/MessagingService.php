@@ -161,6 +161,40 @@ final class MessagingService
         return $this->sendWith($template, $order, sprintf('msg_%s_%s', $key, $order->orderId), $nowMillis);
     }
 
+    /**
+     * The wording of a saved text that a person sends by hand (owner,
+     * 2026-12-15: "send an sms template just in case automation fails"):
+     * the customer's language first, whether or not the text is switched on
+     * for automatic sending, since a person chose it for this order.
+     */
+    public function wordingForHand(Order $order, string $templateId): ?SmsTemplate
+    {
+        $group = TextLanguage::groupOf($templateId);
+        $language = $this->languageFor($order)['language'];
+
+        return ($this->templates->find(TextLanguage::idFor($group, $language))
+            ?? $this->templates->find($templateId)
+            ?? $this->templates->find(TextLanguage::idFor($group, TextLanguage::other($language))))?->asChosenByHand();
+    }
+
+    /** What a saved text would say to this order's customer: the preview staff see before sending. */
+    public function previewForHand(Order $order, string $templateId): ?\Rts\Domain\Template\RenderResult
+    {
+        $template = $this->wordingForHand($order, $templateId);
+
+        return $template !== null ? $this->renderFor($template, $order) : null;
+    }
+
+    public function sendForHand(Order $order, string $templateId, string $messageId, int $nowMillis): AwarenessResult
+    {
+        $template = $this->wordingForHand($order, $templateId);
+        if ($template === null) {
+            return AwarenessResult::notSent('that text no longer exists');
+        }
+
+        return $this->sendWith($template, $order, $messageId, $nowMillis);
+    }
+
     /** How long a text may wait before it is no longer worth sending. */
     public function validityMillis(): int
     {

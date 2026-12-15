@@ -55,6 +55,18 @@ final class IntentDictionary
         return array_values(array_filter($this->rules, static fn (Rule $r): bool => $r->layer > 0));
     }
 
+    /**
+     * The same dictionary with the entries staff added (owner, 2026-12-15),
+     * under a version that names them, so a reply read with them stays
+     * explainable.
+     *
+     * @param list<Rule> $extra
+     */
+    public function withExtra(array $extra, string $suffix): self
+    {
+        return $extra === [] ? $this : new self([...$this->rules, ...$extra], $this->version . '+' . $suffix);
+    }
+
     public static function default(): self
     {
         return new self([...self::layerZero(), ...self::layerOneAndTwo()], self::DEFAULT_VERSION);

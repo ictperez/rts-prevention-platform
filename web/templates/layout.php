@@ -15,6 +15,7 @@ $setup = [
     ['/templates', 'SMS templates', 'file', 'The wording customers receive'],
     ['/stores', 'Stores', 'store', 'Which Facebook page belongs to which store'],
     ['/automations', 'Automations', 'zap', 'When texts go out on their own'],
+    ['/keywords', 'Reply keywords', 'chat', 'Words the platform understands in customer replies'],
     ['/safety', 'Safety switches', 'shield', 'What the platform is allowed to do right now'],
 ];
 if ($role !== null && $role->canConfigure()) {
@@ -378,6 +379,9 @@ foreach ($counts as $n) {
   .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%;
                       background: var(--teal); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
   .reply-box { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .send-text-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .send-text-pick label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; }
+  .send-text-pick select { width: 100%; }
   .pager { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); }
   /* ---- safety switches ---- */
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

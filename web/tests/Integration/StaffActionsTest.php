@@ -48,8 +48,8 @@ final class StaffActionsTest extends TestCase
         $app->templates->save(OrderConfirmationTemplate::default(self::NOW));
         $app->templates->save(OrderConfirmationTemplate::tagalog(self::NOW));
         foreach (StatusUpdateTemplates::all(self::NOW) as $template) {
-            // The confirmation request ships off (owner, 2026-12-15); these
-            // tests are about the button, so it is switched on here.
+            // The confirmation request ships on since 2026-12-15 (it once
+            // shipped off); kept explicit here, the tests are about the button.
             $app->templates->save($template->templateId === StatusUpdateTemplates::CONFIRMATION_REQUEST
                 ? $template->withEnabled(true, 'lead@example.test', self::NOW)
                 : $template);
@@ -126,6 +126,14 @@ final class StaffActionsTest extends TestCase
     private function inbound(string $body, int $at, ?Gates $gates = null): void
     {
         $this->app($at, $gates)->inbound->process(new InboundMessage('dmsg_' . bin2hex(random_bytes(6)), self::PHONE, $body, $at), $at);
+    }
+
+    /** @return array{status:int,body:string} */
+    private function get(array $server, string $path, string $query = ''): array
+    {
+        $response = $this->app(self::NOW)->router()->dispatch('GET', $path, [], $server + ['QUERY_STRING' => $query]);
+
+        return ['status' => $response['status'], 'body' => (string) $response['body']];
     }
 
     /** The rewording counts of a refresh, without the handover ones. */
@@ -563,7 +571,9 @@ final class StaffActionsTest extends TestCase
         // Luzon switched to English: the waiting text follows.
         self::assertTrue($this->post(self::NOW, $lead, '/templates/areas', ['area' => 'Luzon', 'language' => 'en-PH'])['ok']);
         $o2 = $app->orders->find('ord_2');
-        $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::ORDER_PACKED, $o2->riskLevel, $o2->codAmount, $o2->currency,
+        // Shipped before the phone took its first text ("we received your
+        // order" stops being the news once it ships; packed still fits).
+        $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::COURIER_HANDOVER, $o2->riskLevel, $o2->codAmount, $o2->currency,
             $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
         $r = $this->app(self::NOW)->queuedTexts->refresh(self::NOW);
         self::assertSame(['reworded' => 2, 'stopped' => 1, 'requeued' => 0], self::core($r));
@@ -727,6 +737,28 @@ final class StaffActionsTest extends TestCase
     }
 
     #[Test]
+    public function install_switches_the_confirmation_request_back_on_unless_a_person_switched_it_off(): void
+    {
+        $app = $this->app(self::NOW);
+        $t = $app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST);
+        $app->templates->save($t->withEnabled(false, 'system', self::NOW)); // as the last release left it
+        (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 1);
+        self::assertTrue($app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST)->enabled);
+
+        $this->order();
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        self::assertStringContainsString('Ask customer to confirm by text', $this->get($agent, '/orders/ord_1')['body']);
+
+        $app->templates->save($app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST)->withEnabled(false, 'lead@example.test', self::NOW + 2));
+        $app->templates->save($app->templates->find('tpl_order_review_en_ph')->withEnabled(false, 'lead@example.test', self::NOW + 2));
+        (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 3);
+        self::assertFalse($app->templates->find(StatusUpdateTemplates::CONFIRMATION_REQUEST)->enabled, 'a person switched it off: left off');
+        $page = $this->get($agent, '/orders/ord_1')['body'];
+        self::assertStringNotContainsString('Ask customer to confirm by text', $page, 'no button that can only fail');
+        self::assertStringContainsString('The confirmation text is switched off', $page);
+    }
+
+    #[Test]
     public function install_leaves_only_the_first_text_and_the_shipped_text_on_unless_staff_chose_otherwise(): void
     {
         $app = $this->app(self::NOW);
@@ -744,9 +776,10 @@ final class StaffActionsTest extends TestCase
         $on = array_map(static fn ($t): string => $t->templateId, array_values(array_filter($app->templates->all(), static fn ($t): bool => $t->enabled)));
         sort($on);
         $expected = [OrderConfirmationTemplate::TEMPLATE_ID, OrderConfirmationTemplate::TAGALOG_ID, StatusUpdateTemplates::COURIER_RECEIVED,
-            'tpl_courier_received_en_ph', StatusUpdateTemplates::DELIVERED];
+            'tpl_courier_received_en_ph', StatusUpdateTemplates::DELIVERED,
+            StatusUpdateTemplates::CONFIRMATION_REQUEST, 'tpl_order_review_en_ph'];
         sort($expected);
-        self::assertSame($expected, $on, 'the two texts, plus the one a person switched on');
+        self::assertSame($expected, $on, 'the two texts, the staff-sent confirmation request, plus the one a person switched on');
         $autoOn = array_map(static fn ($a): string => $a->automationId, array_values(array_filter($app->automations->all(), static fn ($a): bool => $a->enabled)));
         sort($autoOn);
         self::assertSame([\Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_COURIER_HANDOVER], $autoOn);

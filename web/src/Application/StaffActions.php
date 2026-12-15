@@ -117,6 +117,159 @@ final class StaffActions
         return ActionResult::ok($this->sendSummary($result->send?->outcome, 'Confirmation request'));
     }
 
+    /** A saved text sent by hand at most this often per order and text. */
+    public const HAND_SEND_GAP_MILLIS = 10 * 60 * 1000;
+
+    /**
+     * Sends one saved text to an order's customer by hand, for when an
+     * automation did not (owner, 2026-12-15). Same pipeline and gates as any
+     * text: test mode or Live, opt-outs, the phone's pace. The confirmation
+     * request has its own button and limits, so it is not sent this way.
+     */
+    public function sendSavedText(StaffUser $actor, string $orderId, string $templateId, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $order = $this->app->orders->find($orderId);
+        if ($order === null) {
+            return ActionResult::refused('No such order.');
+        }
+        $customer = $this->app->customers->find($order->customerId);
+        if ($customer === null) {
+            return ActionResult::refused('This order has no customer record.');
+        }
+        if ($customer->suppressed) {
+            return ActionResult::refused('This customer asked not to be texted.');
+        }
+        $template = $this->app->messaging->wordingForHand($order, $templateId);
+        if ($template === null) {
+            return ActionResult::refused('That text no longer exists.');
+        }
+        if ($template->category === TemplateCategory::ORDER_REVIEW) {
+            return ActionResult::refused('Use "Ask to confirm" for the confirmation request: it has its own limits.');
+        }
+        $group = TextLanguage::groupOf($template->templateId);
+        foreach ($this->app->messages->outboxForOrder($orderId) as $m) {
+            if (str_starts_with((string) $m['message_id'], 'msg_HAND_')
+                && TextLanguage::groupOf((string) ($m['template_id'] ?? '')) === $group
+                && $now - (int) $m['created_at'] < self::HAND_SEND_GAP_MILLIS) {
+                return ActionResult::refused('This text was sent to this order a few minutes ago. Check Messages before sending it again.');
+            }
+        }
+
+        $messageId = 'msg_HAND_' . bin2hex(random_bytes(8));
+        $result = $this->app->messaging->sendForHand($order, $template->templateId, $messageId, $now);
+        if (!$result->rendered) {
+            return ActionResult::refused('The text could not be made: ' . FirstTexts::plain($result->reason));
+        }
+
+        $conversation = $this->app->conversations->findFor($order->customerId, $orderId)
+            ?? new Conversation(
+                conversationId: 'conv_' . bin2hex(random_bytes(8)),
+                customerId: $order->customerId,
+                orderId: $orderId,
+                state: ConversationState::PENDING_CUSTOMER,
+                createdAtMillis: $now,
+                updatedAtMillis: $now,
+            );
+        $conversation->recordOutbound($now, $template->expectedReplyContext->value);
+        if ($conversation->state !== ConversationState::RESOLVED) {
+            $conversation->state = ConversationState::PENDING_CUSTOMER;
+        }
+        $this->app->conversations->save($conversation);
+        $this->app->orders->appendEvent(new OrderEvent(
+            'evt_' . bin2hex(random_bytes(8)),
+            $orderId,
+            'TEXT_SENT_BY_HAND',
+            sprintf('"%s" sent by hand', $template->name),
+            'STAFF',
+            $actor->email,
+            $now,
+        ));
+        $this->app->staffAudit->record($actor, 'SEND_SAVED_TEXT', 'order', $orderId, $template->templateId . ' ' . $messageId, $now);
+
+        return ActionResult::ok($this->sendSummary($result->send?->outcome, '"' . $template->name . '"'));
+    }
+
+    /**
+     * Teaches the reply reader a word or phrase (owner, 2026-12-15: "add
+     * keyword creation"). A fixed list of meanings; nothing a built-in word
+     * already means can be changed here, so a new word can only add
+     * understanding, never turn an existing one into something else.
+     */
+    public function addKeyword(StaffUser $actor, string $phrase, string $meaning, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can add reply keywords.');
+        }
+        $kind = \Rts\Domain\Inbound\KeywordMeaning::tryFrom($meaning);
+        if ($kind === null) {
+            return ActionResult::refused('Pick what the word means.');
+        }
+        $phrase = trim((string) preg_replace('/\s+/u', ' ', $phrase));
+        $normalized = \Rts\Domain\Inbound\Rule::unstretch(rtrim((new \Rts\Domain\Inbound\Normalizer())->normalize($phrase)->normalized, ' .!?,'));
+        if ($normalized === '' || preg_match('/\p{L}/u', $normalized) !== 1) {
+            return ActionResult::refused('Type a word or a short phrase.');
+        }
+        if (mb_strlen($normalized) < 2 || mb_strlen($normalized) > 40 || count(explode(' ', $normalized)) > 6) {
+            return ActionResult::refused('Keep it to 2–40 letters and at most 6 words.');
+        }
+        if (TemplateRenderer::containsLink($normalized, true)) {
+            return ActionResult::refused('A web address is not a reply keyword.');
+        }
+        $existing = $this->app->replyKeywords->findPhrase($normalized);
+        if ($existing !== null) {
+            return ActionResult::refused(sprintf('"%s" is already on the list as "%s".', mb_strtolower($normalized), $existing['meaning']->label()));
+        }
+
+        $read = (new \Rts\Domain\Inbound\Classifier())->classify($phrase, new \Rts\Domain\Inbound\ClassificationContext());
+        $builtIn = $read->primaryIntent;
+        $understood = !in_array($builtIn, [\Rts\Domain\Inbound\Intent::UNKNOWN, \Rts\Domain\Inbound\Intent::OTHER,
+            \Rts\Domain\Inbound\Intent::NEEDS_HUMAN_REVIEW, \Rts\Domain\Inbound\Intent::GENERAL_QUESTION], true);
+        $target = $kind->intent();
+        if ($target !== null && $understood) {
+            return ActionResult::refused($builtIn === $target
+                ? sprintf('The platform already understands "%s": %s.', $phrase, strtolower($builtIn->describe()))
+                : sprintf('The platform already reads "%s" as: %s. Built-in words cannot be changed here.', $phrase, strtolower($builtIn->describe())));
+        }
+        if ($kind === \Rts\Domain\Inbound\KeywordMeaning::NO_REPLY_NEEDED) {
+            if (\Rts\Domain\Inbound\Acknowledgement::asksSomething($phrase, $this->app->replyKeywords->phrases(\Rts\Domain\Inbound\KeywordMeaning::QUESTION))) {
+                return ActionResult::refused(sprintf('"%s" has a question word in it, so it always needs an answer.', $phrase));
+            }
+            if ($understood && $builtIn !== \Rts\Domain\Inbound\Intent::ORDER_INFORMATION_CORRECT) {
+                return ActionResult::refused(sprintf('The platform reads "%s" as: %s. It cannot be filed as needing no answer.', $phrase, strtolower($builtIn->describe())));
+            }
+            if (\Rts\Domain\Inbound\Acknowledgement::isPlain($phrase, $this->app->replyKeywords->phrases(\Rts\Domain\Inbound\KeywordMeaning::NO_REPLY_NEEDED))) {
+                return ActionResult::refused(sprintf('The platform already files "%s" as needing no answer.', $phrase));
+            }
+        }
+        if ($kind === \Rts\Domain\Inbound\KeywordMeaning::QUESTION
+            && \Rts\Domain\Inbound\Acknowledgement::asksSomething($phrase, $this->app->replyKeywords->phrases(\Rts\Domain\Inbound\KeywordMeaning::QUESTION))) {
+            return ActionResult::refused(sprintf('The platform already reads "%s" as a question.', $phrase));
+        }
+
+        $id = $this->app->replyKeywords->add($normalized, $kind, $actor->email, $now);
+        $this->app->staffAudit->record($actor, 'ADD_KEYWORD', 'keyword', $id, $kind->value . ': ' . mb_strtolower($normalized), $now);
+
+        return ActionResult::ok(sprintf('Added: "%s" now means "%s". It applies to replies from now on.', mb_strtolower($normalized), $kind->label()));
+    }
+
+    public function removeKeyword(StaffUser $actor, string $keywordId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can remove reply keywords.');
+        }
+        $keyword = $this->app->replyKeywords->find($keywordId);
+        if ($keyword === null) {
+            return ActionResult::refused('That keyword is no longer on the list.');
+        }
+        $this->app->replyKeywords->remove($keywordId);
+        $this->app->staffAudit->record($actor, 'REMOVE_KEYWORD', 'keyword', $keywordId, $keyword['meaning']->value . ': ' . mb_strtolower($keyword['phrase']), $now);
+
+        return ActionResult::ok(sprintf('Removed "%s".', mb_strtolower($keyword['phrase'])));
+    }
+
     /** The customer confirmed to a person - on a call, in person, by chat. */
     public function recordConfirmation(StaffUser $actor, string $orderId, string $how, int $now): ActionResult
     {

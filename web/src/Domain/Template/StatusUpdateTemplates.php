@@ -183,7 +183,9 @@ final class StatusUpdateTemplates
             ],
             messageClass: MessageClass::TRANSACTIONAL,
             expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
-            enabled: false,
+            // On: it goes only when a person presses the button, so "off"
+            // would only make the button fail (owner, 2026-12-15).
+            enabled: true,
             maxLength: 480,
             version: 1,
             createdAtMillis: $nowMillis,
