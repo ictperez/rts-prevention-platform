@@ -477,8 +477,8 @@ foreach ($counts as $n) {
 .msg-table tr.unread td.lead a.row::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-right:7px;vertical-align:middle}
 .msg-table td.nowrap{white-space:nowrap}
 .msg-table td.lead{white-space:nowrap}
-@media (max-width: 759px){.msg-table td.msg-preview{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.msg-table td.msg-preview::before{display:block!important;margin-bottom:2px}}
-@media (min-width: 760px){.msg-table td.msg-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:0;width:45%}}
+@media (max-width: 759px){.msg-table td.msg-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media (min-width: 760px){.msg-table td.msg-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}}
 .thread-actions{margin:12px 0 16px}
 .bubble .meta .st-ok{color:var(--ok)}
 .bubble .meta .st-warm{color:var(--warn)}

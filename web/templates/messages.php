@@ -42,10 +42,10 @@ $rows = $list['rows']; ?>
       <tr class="<?= $r['bucket'] === 'attention' ? 'unread' : '' ?>">
         <td class="lead"><a class="row" href="<?= T::e($link(['c' => $c->customerId])) ?>"><?= T::e($c->name) ?></a>
           <div class="muted tiny"><?= T::e($c->maskedPhone()) ?></div></td>
-        <td data-label="Order">
+        <td data-label="Order" class="nowrap">
           <?php if ($r['order'] !== null): ?><a href="/orders/<?= T::e($r['order']['orderId']) ?>"><?= T::e($r['order']['number']) ?></a> <?= T::risk($r['order']['risk']) ?>
           <?php else: ?><span class="muted">none</span><?php endif; ?></td>
-        <td data-label="Last text" class="msg-preview"><?= $r['fromCustomer'] ? '<span class="from">Customer:</span> ' : '<span class="muted">You:</span> ' ?><?= T::e(mb_strimwidth($r['preview'], 0, 140, '…')) ?></td>
+        <td data-label="Last text" class="msg-preview"><?= $r['fromCustomer'] ? '<span class="from">Customer:</span> ' : '<span class="muted">You:</span> ' ?><?= T::e(mb_strimwidth($r['preview'], 0, 60, '…')) ?></td>
         <td data-label="Status"><span class="row-gap" style="gap:4px">
           <?php if ($r['bucket'] === 'attention'): ?><span class="chip warm">Needs reply</span>
           <?php elseif ($r['bucket'] === 'waiting'): ?><span class="chip info">Waiting on customer</span><?php endif; ?>
