@@ -205,8 +205,9 @@ final class Controllers
         $act = fn (callable $handler): callable => $staff($this->guarded($handler));
         $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
         $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
-        $router->post('/messages/send-waiting', $act($this->postSendWaiting(...)));
+        $router->post('/messages/outbox', $act($this->postOutboxBatch(...)));
         $router->post('/conversations/{conversationId}/reply', $act($this->postReply(...)));
+        $router->post('/messages/customer/{customerId}/reply', $act($this->postCustomerReply(...)));
         $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
         $router->post('/customers/{customerId}/language', $act($this->postCustomerLanguage(...)));
@@ -267,7 +268,11 @@ final class Controllers
             $this->app->conversations->recent(300),
             static fn ($c): bool => $c->state->needsAttention(),
         ));
-        $cases = $this->app->interventions->queue(100);
+        // A case on an order that has ended needs no work.
+        $cases = array_values(array_filter(
+            $this->app->interventions->queue(100),
+            fn ($c): bool => !($this->app->orders->find($c->orderId)?->lifecycleState->isTerminal() ?? false),
+        ));
         $changes = $this->app->changeRequests->withStatus(\Rts\Domain\Change\ChangeStatus::PENDING, 100);
         $customers = $this->customerIndex();
 
@@ -439,9 +444,9 @@ final class Controllers
                 'list' => $list,
                 'counts' => $this->app->messages->countsByStatus(),
                 'quarantined' => $this->app->inboundMessages->quarantined(20),
-                'why' => $tab === 'queued' ? $this->app->queuedTexts->reasons($this->now()) : [],
-                'phone' => $tab === 'queued' ? $this->phoneSeen() : null,
+                'outbox' => $tab === 'queued' ? $this->outboxPage($search, $page, ($query['sel'] ?? '') === 'all') : null,
                 'canSend' => $this->actor()->role->canConfigure(),
+                'canStop' => $this->actor()->role->canAct(),
             ]));
         }
 
@@ -482,6 +487,34 @@ final class Controllers
         }
 
         return $why;
+    }
+
+    /**
+     * The Outbox as a list of texts, for the batch actions.
+     *
+     * @return array<string,mixed>
+     */
+    private function outboxPage(string $search, int $page, bool $selectAll): array
+    {
+        $per = MessageInbox::PER_PAGE;
+        $first = $this->app->messages->outboxQueue($search, $per, 0);
+        $pages = max(1, (int) ceil($first['total'] / $per));
+        $page = min($page, $pages);
+        $result = $page === 1 ? $first : $this->app->messages->outboxQueue($search, $per, ($page - 1) * $per);
+        $now = $this->now();
+        $rows = array_map(fn (array $r): array => $r + ['why' => $this->app->queuedTexts->reasonFor($r, $now)], $result['rows']);
+        $config = new \Rts\Domain\Gateway\GatewayConfig();
+
+        return [
+            'rows' => $rows,
+            'total' => $result['total'],
+            'page' => $page,
+            'pages' => $pages,
+            'selectAll' => $selectAll,
+            'phone' => $this->phoneSeen(),
+            // The phone's own pace, so "On the phone" is not a mystery.
+            'pace' => ['parts' => $config->sendWindowMax, 'minutes' => intdiv($config->sendWindowSeconds, 60)],
+        ];
     }
 
     /** When the sending phone last checked in, or null when none is set up. */
@@ -959,9 +992,30 @@ final class Controllers
         return $this->back($body, $c !== null ? self::threadLink($c->customerId, $c->conversationId) : '/messages', $result);
     }
 
-    private function postSendWaiting(array $params, array $body): array
+    /** A text to a customer who has not texted us yet: starts the conversation. */
+    private function postCustomerReply(array $params, array $body): array
     {
-        return $this->back($body, '/messages?show=queued', $this->app->staffActions->sendWaitingTexts($this->actor(), $this->now()));
+        $id = (string) ($params['customerId'] ?? '');
+        $result = $this->app->staffActions->replyToCustomer($this->actor(), $id, mb_substr((string) ($body['text'] ?? ''), 0, 1000), $this->now());
+
+        return $this->back($body, self::threadLink($id), $result);
+    }
+
+    private function postOutboxBatch(array $params, array $body): array
+    {
+        $ids = $body['ids'] ?? [];
+        if (($body['every'] ?? '') === '1') {
+            // Every text in the Outbox the search shows, not just this page.
+            $ids = array_map(static fn (array $r): string => (string) $r['message_id'],
+                $this->app->messages->outboxQueue(mb_substr((string) ($body['q'] ?? ''), 0, 80), 5000, 0)['rows']);
+        }
+
+        return $this->back($body, '/messages?show=queued', $this->app->staffActions->outboxBatch(
+            $this->actor(),
+            (string) ($body['do'] ?? ''),
+            is_array($ids) ? array_values(array_map('strval', array_filter($ids, 'is_string'))) : [],
+            $this->now(),
+        ));
     }
 
     private function postConversationState(array $params, array $body): array

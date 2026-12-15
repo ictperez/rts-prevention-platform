@@ -272,6 +272,7 @@ switch ($command) {
     case 'pancake:start':
     case 'pancake:sync':
     case 'pancake:stores-backfill':
+    case 'pancake:recheck':
         exit(pancakeCommand($app, $command, array_slice($argv, 2), dirname(__DIR__), $now));
 
     default:
@@ -327,7 +328,9 @@ switch ($command) {
                           (phone masked, no names or addresses) to check against the POS
           pancake:start   mark now as the start: only orders created after this get the
                           awareness SMS; older ones are imported as history
-          pancake:sync    read orders changed since the last run (run from cron)
+          pancake:sync    read orders changed since the last run (run from cron); also
+                          reads open orders of the last 30 days again, oldest-read first
+          pancake:recheck <order id> [...]  read these orders again now and update them
 
         TXT;
 }
@@ -1027,6 +1030,22 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
                 echo "now open Stores in the platform and link each page to its store\n";
 
                 return $r['failed'] === 0 ? 0 : 1;
+
+            case 'pancake:recheck':
+                $ids = array_values(array_filter($args, static fn (string $a): bool => $a !== '' && $a[0] !== '-'));
+                if ($ids === []) {
+                    echo "usage: php bin/console pancake:recheck <pancake order id> [...]\n";
+
+                    return 2;
+                }
+                $ok = true;
+                foreach ($ids as $id) {
+                    $r = $sync->recheckOne($id, $now);
+                    printf("%s: %s\n", $id, implode('; ', $r->lines()));
+                    $ok = $ok && $r->stoppedBecause === null;
+                }
+
+                return $ok ? 0 : 1;
 
             case 'pancake:sync':
                 // Cron can start a run while the last is still going; one at a time.

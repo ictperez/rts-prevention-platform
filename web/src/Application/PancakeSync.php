@@ -128,10 +128,89 @@ final class PancakeSync
         $this->state->set(PancakeStateStore::CURSOR, (string) $end, $nowMillis);
         $report->cursorAdvancedTo = $end;
 
+        try {
+            $this->recheckOpenOrders((int) $cutoff, $nowMillis, $report);
+        } catch (PancakeApiException $e) {
+            // The list pass is done and kept; the rest is re-checked next run.
+            $report->stoppedBecause = 're-check of open orders: ' . $e->getMessage() . ' - will retry next run';
+        }
+
         return $report;
     }
 
-    /** @param array<string,mixed> $summary one item of the list response */
+    /** Open orders re-read per run, least recently read first. */
+    private const RECHECK_PER_RUN = 40;
+    /** Only orders placed within this many days are re-read. */
+    private const RECHECK_DAYS = 30;
+
+    /**
+     * Re-reads open orders straight from Pancake, whether or not the list
+     * said they changed (owner, 2026-12-15: an order cancelled in Pancake
+     * stayed New here, and an order whose address was filled in after it was
+     * placed kept no address). The list's "changed since" filter evidently
+     * does not catch every edit, so it is not trusted alone: every open order
+     * placed in the last 30 days is read again in turn, up to 40 a run (the
+     * cron runs every few minutes), least recently read first. GET only.
+     */
+    private function recheckOpenOrders(int $cutoffMillis, int $nowMillis, PancakeSyncReport $report): void
+    {
+        $terminal = array_map(static fn (LifecycleState $s): string => $s->value,
+            [LifecycleState::DELIVERED, LifecycleState::RTS, LifecycleState::RTS_PREVENTED, LifecycleState::ORDER_CANCELLED]);
+        $stmt = $this->app->db->pdo->prepare(
+            'SELECT p.pancake_order_id FROM pancake_orders p
+               JOIN orders o ON o.order_id = p.order_id
+              WHERE o.lifecycle_state NOT IN (' . implode(',', array_fill(0, count($terminal), '?')) . ')
+                AND o.created_at >= ?
+                AND p.last_synced_at < ?
+              ORDER BY p.last_synced_at ASC
+              LIMIT ' . self::RECHECK_PER_RUN,
+        );
+        // Not ones the list pass just read.
+        $stmt->execute([...$terminal, $nowMillis - self::RECHECK_DAYS * 86_400_000, $nowMillis - 60_000]);
+        foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $pancakeId) {
+            $pancakeId = (string) $pancakeId;
+            if ($this->state->isCleared($pancakeId)) {
+                continue;
+            }
+            $raw = $this->client->order($pancakeId);
+            $report->rechecked++;
+            $this->apply($raw, $pancakeId, $this->state->seen($pancakeId), $cutoffMillis, 0, $nowMillis, $report);
+        }
+    }
+
+    /** Re-reads one order now, for the "Refresh from Pancake" button. GET only. */
+    public function recheckOne(string $pancakeOrderId, int $nowMillis): PancakeSyncReport
+    {
+        $report = new PancakeSyncReport();
+        if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', $pancakeOrderId) !== 1) {
+            $report->stoppedBecause = 'not a Pancake order id';
+
+            return $report;
+        }
+        if (!$this->app->gates->pancakeAllowReads) {
+            $report->stoppedBecause = 'reading Pancake is switched off';
+
+            return $report;
+        }
+        if ($this->state->isCleared($pancakeOrderId)) {
+            $report->stoppedBecause = 'this order was cleared from the platform';
+
+            return $report;
+        }
+        $cutoff = (int) ($this->state->get(PancakeStateStore::AWARENESS_CUTOFF) ?? PHP_INT_MAX);
+        try {
+            $raw = $this->client->order($pancakeOrderId);
+        } catch (PancakeApiException $e) {
+            $report->stoppedBecause = $e->getMessage();
+
+            return $report;
+        }
+        $report->fetched++;
+        $this->apply($raw, $pancakeOrderId, $this->state->seen($pancakeOrderId), $cutoff, 0, $nowMillis, $report);
+
+        return $report;
+    }
+
     /**
      * Records the account/page name of orders synced before it was kept.
      *
@@ -251,7 +330,17 @@ final class PancakeSync
 
         $raw = $this->client->order($id);
         $report->fetched++;
+        $this->apply($raw, $id, $seen, $cutoffMillis, $windowStart, $nowMillis, $report);
+    }
 
+    /**
+     * Records one order as Pancake has it now.
+     *
+     * @param array<string,mixed> $raw the single-order response
+     * @param array{orderId:string,lastStatus:int,lastUpdatedAt:int}|null $seen
+     */
+    private function apply(array $raw, string $id, ?array $seen, int $cutoffMillis, int $windowStart, int $nowMillis, PancakeSyncReport $report): void
+    {
         $mapped = PancakeOrderMapper::map($raw);
         if (is_array($mapped)) {
             $report->refuse($id, $mapped);
@@ -325,7 +414,7 @@ final class PancakeSync
         if ($changed !== []) {
             // Pancake wins (§4.3). The fields are named, the values are not:
             // they are customer data and the event log is not the place for it.
-            $this->app->orders->save($fresh);
+            $this->app->orders->refreshFromPancake($fresh);
             $this->event($fresh, 'PANCAKE_UPDATED', 'Pancake changed: ' . implode(', ', $changed), $p, $nowMillis);
             $report->refreshed++;
         }
@@ -347,6 +436,18 @@ final class PancakeSync
             'pancake-sync',
             $nowMillis,
         ));
+
+        // A cancelled order needs no more work: its open cases are closed,
+        // so it leaves the to-do (owner, 2026-12-15).
+        $now = $this->app->orders->find($order->orderId);
+        if ($now !== null && $now->lifecycleState === LifecycleState::ORDER_CANCELLED) {
+            foreach ($this->app->interventions->forOrder($order->orderId) as $case) {
+                if ($case->isOpen()) {
+                    $case->resolve('pancake-sync', 'order cancelled in Pancake', $nowMillis);
+                    $this->app->interventions->save($case);
+                }
+            }
+        }
     }
 
     /**
@@ -360,6 +461,14 @@ final class PancakeSync
         if ($currentCustomerId !== null) {
             $current = $this->app->customers->find($currentCustomerId);
             if ($current !== null && $current->phoneE164 === ($p->phoneE164 ?? $p->rawPhone)) {
+                // Pancake wins (§4.3): a name corrected there is corrected here,
+                // so the next text greets the customer by the right name.
+                if ($p->recipientName !== '' && $p->recipientName !== $current->name) {
+                    $current = new Customer($current->customerId, $p->recipientName, $current->phoneE164,
+                        $current->suppressed, $current->pancakeCustomerId, $current->textLanguage);
+                    $this->app->customers->save($current);
+                }
+
                 return $current;
             }
         }

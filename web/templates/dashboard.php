@@ -77,11 +77,11 @@ $textTotal = array_sum(array_map('intval', $messageCounts)); ?>
 
   <div>
     <section class="card" aria-labelledby="risk-h">
-      <div class="card-top"><h2 id="risk-h">Orders by risk</h2><span class="muted small"><?= $riskTotal ?> orders</span></div>
+      <div class="card-top"><h2 id="risk-h"><a class="plain" href="/orders">Orders by risk</a></h2><span class="muted small"><?= $riskTotal ?> orders</span></div>
       <?php if ($riskTotal > 0): ?>
         <div class="segbar" role="img" aria-label="Orders by risk: <?= T::e(implode(', ', array_map(static fn (string $l): string => T::words($l) . ' ' . (int) ($riskCounts[$l] ?? 0), $levels))) ?>">
           <?php foreach ($levels as $level): $n = (int) ($riskCounts[$level] ?? 0); if ($n === 0) { continue; } ?>
-            <span class="seg s-<?= T::e($level) ?>" style="flex-grow:<?= $n ?>" title="<?= T::e(T::words($level)) ?>: <?= $n ?>"></span>
+            <a class="seg s-<?= T::e($level) ?>" style="flex-grow:<?= $n ?>" href="/orders?risk%5B0%5D=<?= T::e($level) ?>" title="<?= T::e(T::words($level)) ?>: <?= $n ?>" aria-label="<?= T::e(T::words($level)) ?> risk orders: <?= $n ?>"></a>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
@@ -98,20 +98,19 @@ $textTotal = array_sum(array_map('intval', $messageCounts)); ?>
     </section>
 
     <section class="card" aria-labelledby="texts-h">
-      <div class="card-top"><h2 id="texts-h">Texts</h2><span class="muted small"><?= $textTotal ?> in all</span></div>
+      <div class="card-top"><h2 id="texts-h"><a class="plain" href="/messages">Messages</a></h2><span class="muted small"><?= $textTotal ?> Total</span></div>
       <?php if ($messageCounts === []): ?>
         <p class="muted small" style="margin:0">None yet.</p>
       <?php else: ?>
         <ul class="legend-list">
           <?php foreach ($messageCounts as $status => $n): ?>
-            <li><a href="/messages">
+            <li><a href="<?= T::e(match ((string) $status) { 'QUEUED' => '/messages?show=queued', 'DELIVERED' => '/messages?show=delivered', default => '/messages' }) ?>">
               <span class="legend-name"><?= T::e(T::words((string) $status)) ?></span>
               <span class="legend-n"><?= (int) $n ?></span>
             </a></li>
           <?php endforeach; ?>
         </ul>
       <?php endif; ?>
-      <p class="muted tiny" style="margin:10px 0 0">Sent through: <?= T::e($transport) ?></p>
     </section>
   </div>
 </div>

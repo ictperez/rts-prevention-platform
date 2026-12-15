@@ -103,6 +103,22 @@ interface MessageRepository
      */
     public function waitingToGo(): array;
 
+    /**
+     * One outbox row, or null.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function outboxRow(string $messageId): ?array;
+
+    /**
+     * Every text still waiting to go, newest first, with who it is for, its
+     * order and where the phone is with it (`phone_state`: null when no phone
+     * has it). Paged, in one query.
+     *
+     * @return array{rows: list<array<string,mixed>>, total: int}
+     */
+    public function outboxQueue(string $search, int $limit, int $offset): array;
+
     /** Cancels one text if it is still waiting and no phone has taken it. */
     public function cancelQueued(string $messageId, string $reason): bool;
 

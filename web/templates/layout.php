@@ -188,8 +188,11 @@ foreach ($counts as $n) {
                     background: var(--teal-soft); color: var(--teal); }
   .caught-up-icon svg.i { width: 24px; height: 24px; flex-basis: 24px; }
   /* thin segmented bar: one whole split into risk levels; the list below names each part */
-  .segbar { display: flex; gap: 2px; height: 8px; margin-bottom: 12px; }
+  .segbar { display: flex; gap: 2px; height: 10px; margin-bottom: 12px; }
   .seg { display: block; min-width: 4px; border-radius: 999px; }
+  a.seg:hover { opacity: .8; }
+  h2 a.plain { color: inherit; text-decoration: none; }
+  h2 a.plain:hover { text-decoration: underline; }
   .s-CRITICAL { background: #991B1B; } .s-HIGH { background: #EF4444; } .s-MEDIUM { background: #F59E0B; }
   .s-LOW { background: #10B981; } .s-NONE { background: #94A3B8; }
   ul.legend-list { list-style: none; margin: 0; padding: 0; }
@@ -201,10 +204,14 @@ foreach ($counts as $n) {
   .legend-n { font-weight: 600; font-variant-numeric: tabular-nums; }
   .legend-pct { width: 42px; text-align: right; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
-  .why-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
-  .why-list strong { display: inline-block; min-width: 2.5em; }
-  .outbox-why p { margin: 6px 0; }
-  .outbox-why .st-bad { color: var(--bad); font-weight: 600; }
+  .batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .batch-bar .grow { flex: 1; }
+  .batch-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  .batch-note.st-bad { color: var(--bad); font-weight: 600; }
+  .outbox-table th.tick, .outbox-table td.tick { width: 36px; text-align: center; }
+  .outbox-table td.tick input { width: 18px; height: 18px; }
+  .outbox-table .msg-preview label { cursor: pointer; }
+  @media (max-width: 759px) { table.outbox-table tr { position: relative; padding-right: 52px; } table.outbox-table td.tick { position: absolute; right: 16px; top: 14px; width: auto; } }
   .small { font-size: 13.5px; }
   .tiny { font-size: 12.5px; }
   .row-gap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

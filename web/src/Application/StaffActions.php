@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Rts\Application;
 
+use Rts\Domain\Conversation\Conversation;
 use Rts\Domain\Conversation\ConversationState;
+use Rts\Domain\Order\Customer;
 use Rts\Domain\Messaging\OutboundMessage;
 use Rts\Domain\Messaging\SendOutcome;
 use Rts\Domain\Order\OrderEvent;
@@ -160,6 +162,48 @@ final class StaffActions
         if ($customer === null) {
             return ActionResult::refused('No customer record for this conversation.');
         }
+
+        return $this->sendReply($actor, $customer, $conversation, $text, $now);
+    }
+
+    /**
+     * A text to a customer who has not texted us (owner, 2026-12-15:
+     * "messaging should be allowed to all messages even if they haven't
+     * replied yet"). Starts the conversation about their latest order, or
+     * uses the one already there; same checks and gates as any reply. The
+     * conversation is made only once the text has passed every check.
+     */
+    public function replyToCustomer(StaffUser $actor, string $customerId, string $text, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $customer = $this->app->customers->find($customerId);
+        if ($customer === null) {
+            return ActionResult::refused('No such customer.');
+        }
+        $latest = null;
+        foreach ($this->app->orders->forCustomer($customer->customerId) as $o) {
+            if ($latest === null || $o->createdAtMillis > $latest->createdAtMillis) {
+                $latest = $o;
+            }
+        }
+        $conversation = $this->app->conversations->findFor($customer->customerId, $latest?->orderId)
+            ?? new Conversation(
+                conversationId: 'conv_' . bin2hex(random_bytes(8)),
+                customerId: $customer->customerId,
+                orderId: $latest?->orderId,
+                state: ConversationState::PENDING_CUSTOMER,
+                createdAtMillis: $now,
+                updatedAtMillis: $now,
+            );
+
+        return $this->sendReply($actor, $customer, $conversation, $text, $now);
+    }
+
+    private function sendReply(StaffUser $actor, Customer $customer, Conversation $conversation, string $text, int $now): ActionResult
+    {
+        $conversationId = $conversation->conversationId;
         if ($customer->suppressed) {
             return ActionResult::refused('This customer asked not to be texted.');
         }
@@ -225,50 +269,63 @@ final class StaffActions
     }
 
     /**
-     * "Send waiting texts now" on Messages > Outbox (owner, 2026-12-15): hands
-     * every held text the gates allow to the phone straight away, instead of
-     * at the next sync, and deals with those held over a day (QueuedTexts).
-     * Same pipeline: test mode, opt-outs and every gate still decide.
+     * Batch actions on Messages › Outbox (owner, 2026-12-15: "batch actions for
+     * the queued messages"; "send it right away via a button"). `send` gives
+     * the ticked texts to the phone now, through the same pipeline and gates;
+     * `stop` cancels them. A text the phone already has goes at the phone's
+     * own pace and cannot be called back; the result says how many.
+     *
+     * @param list<string> $messageIds
      */
-    public function sendWaitingTexts(StaffUser $actor, int $now): ActionResult
+    public function outboxBatch(StaffUser $actor, string $action, array $messageIds, int $now): ActionResult
     {
-        if (!$actor->role->canConfigure()) {
-            return ActionResult::refused('Only a supervisor or admin can send the waiting texts.');
+        $messageIds = array_values(array_unique(array_filter($messageIds, static fn ($id): bool => is_string($id) && preg_match('/^msg_[A-Za-z0-9_\-]{1,120}$/', $id) === 1)));
+        if ($messageIds === []) {
+            return ActionResult::refused('Tick at least one text first.');
         }
-        $r = $this->app->queuedTexts->refresh($now, sendOlder: true);
-        $given = $r['handed'] + $r['reissued'];
-        $held = $r['held'];
-        $parts = [];
-        $parts[] = $given === 1 ? '1 text given to the phone.' : $given . ' texts given to the phone.';
-        if ($r['reworded'] > 0) {
-            $parts[] = $r['reworded'] . ' put in the current wording.';
-        }
-        if ($r['expired'] > 0) {
-            $parts[] = $r['expired'] . ' reply or question over a day old marked expired, not sent.';
-        }
-        if ($r['stopped'] > 0) {
-            $parts[] = $r['stopped'] . ' stopped (text off, order moved on, or opted out).';
-        }
-        $still = [
-            QueuedTexts::TEST_MODE => '%d held by test mode (customers, not test phones)',
-            QueuedTexts::SENDING_OFF => '%d held because sending is off',
-            QueuedTexts::NO_PHONE => '%d held because no phone is connected',
-        ];
-        foreach ($still as $key => $words) {
-            if (($held[$key] ?? 0) > 0) {
-                $parts[] = sprintf($words, $held[$key]) . '.';
+        if ($action === 'send') {
+            if (!$actor->role->canConfigure()) {
+                return ActionResult::refused('Only a supervisor or admin can send texts from the Outbox.');
             }
-        }
-        $this->app->staffAudit->record(
-            $actor,
-            'SEND_WAITING_TEXTS',
-            'outbox',
-            '',
-            sprintf('given %d, reworded %d, expired %d, stopped %d', $given, $r['reworded'], $r['expired'], $r['stopped']),
-            $now,
-        );
+            $r = $this->app->queuedTexts->sendNow($messageIds, $now);
+            $given = $r['handed'] + $r['reissued'] + $r['reworded'];
+            $parts = [$given === 1 ? '1 text given to the phone.' : $given . ' texts given to the phone.'];
+            $words = [
+                'expired' => '%d old reply or question marked expired, not sent.',
+                'stopped' => '%d stopped (text off, order moved on, or opted out).',
+            ];
+            foreach ($words as $key => $w) {
+                if ($r[$key] > 0) {
+                    $parts[] = sprintf($w, $r[$key]);
+                }
+            }
+            $held = $r['held'];
+            foreach ([
+                QueuedTexts::ON_PHONE => '%d already on the phone, sending in turn.',
+                QueuedTexts::TEST_MODE => '%d held by test mode.',
+                QueuedTexts::SENDING_OFF => '%d held because sending is off.',
+                QueuedTexts::NO_PHONE => '%d held because no phone is connected.',
+            ] as $key => $w) {
+                if (($held[$key] ?? 0) > 0) {
+                    $parts[] = sprintf($w, $held[$key]);
+                }
+            }
+            $this->app->staffAudit->record($actor, 'OUTBOX_SEND_NOW', 'outbox', '', sprintf('%d ticked, %d given to the phone', count($messageIds), $given), $now);
 
-        return ActionResult::ok(implode(' ', $parts));
+            return ActionResult::ok(implode(' ', $parts));
+        }
+        if ($action === 'stop') {
+            if (!$actor->role->canAct()) {
+                return ActionResult::refused('Your role can look but not act.');
+            }
+            $r = $this->app->queuedTexts->stop($messageIds, $actor->email);
+            $this->app->staffAudit->record($actor, 'OUTBOX_STOP', 'outbox', '', sprintf('%d ticked, %d stopped, %d already on the phone', count($messageIds), $r['stopped'], $r['onPhone']), $now);
+
+            return ActionResult::ok(($r['stopped'] === 1 ? '1 text will not be sent.' : $r['stopped'] . ' texts will not be sent.')
+                . ($r['onPhone'] > 0 ? sprintf(' %d already on the phone could not be called back.', $r['onPhone']) : ''));
+        }
+
+        return ActionResult::refused('Unknown action.');
     }
 
     /** The customer asked a person to stop texting them. Permanent for staff (§9.4). */

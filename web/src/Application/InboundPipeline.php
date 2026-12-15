@@ -27,6 +27,10 @@ use Rts\Domain\Repository\InboundMessageRepository;
 use Rts\Domain\Repository\MessageRepository;
 use Rts\Domain\Repository\OrderRepository;
 use Rts\Domain\Repository\TaskRepository;
+use Rts\Domain\Repository\TemplateRepository;
+use Rts\Domain\Template\TemplateCategory;
+use Rts\Domain\Inbound\Acknowledgement;
+use Rts\Domain\Inbound\ClassificationMethod;
 use Rts\Domain\Risk\Signal;
 use Rts\Domain\Task\Task;
 use Rts\Domain\Template\ExpectedReplyContext;
@@ -67,6 +71,7 @@ final class InboundPipeline
         private readonly SuppressionService $suppression,
         private readonly Classifier $classifier = new Classifier(),
         private readonly ActionPolicy $policy = new ActionPolicy(),
+        private readonly ?TemplateRepository $templates = null,
     ) {
     }
 
@@ -114,6 +119,34 @@ final class InboundPipeline
             $order?->lifecycleState ?? LifecycleState::UNKNOWN,
         );
 
+        // "Ok", "noted", "salamat po" to an automatic text that asked nothing
+        // (owner, 2026-12-15): filed, nobody needs to answer it, and it does
+        // not count as confirming the details. A "yes"/"tama po" to the first
+        // text still confirms, and needs no answer either. Anything with a
+        // question in it goes to a person as before.
+        $noReplyNeeded = false;
+        $answered = $this->automaticTextAnswered($context->lastOutboundTemplateId);
+        if ($answered !== null && !Acknowledgement::asksSomething($message->body)) {
+            if (Acknowledgement::isPlain($message->body)
+                && in_array($classification->primaryIntent, [Intent::ORDER_INFORMATION_CORRECT, Intent::OTHER, Intent::UNKNOWN, Intent::NEEDS_HUMAN_REVIEW], true)
+            ) {
+                $classification = $this->asAcknowledgement($classification);
+                $decision = new PolicyDecision(
+                    actions: [],
+                    refusals: ['an acknowledgement: no reply needed, and not read as confirming the order (the text it answers asked nothing)'],
+                    requiresHumanApproval: false,
+                    rationale: 'acknowledgement of an automatic text',
+                );
+                $noReplyNeeded = true;
+            } elseif ($answered === TemplateCategory::ORDER_CONFIRMATION
+                && $classification->primaryIntent === Intent::ORDER_INFORMATION_CORRECT
+                && count($classification->intents) === 1
+                && !$decision->permits(PolicyAction::CREATE_INTERVENTION)
+            ) {
+                $noReplyNeeded = true;
+            }
+        }
+
         $this->inbound->markProcessed(
             $message->deviceMessageId,
             $customer->customerId,
@@ -124,9 +157,13 @@ final class InboundPipeline
         );
 
         $conversation = $this->conversationFor($customer, $order, $nowMillis);
-        $conversation->recordInbound($nowMillis);
+        if ($noReplyNeeded) {
+            $conversation->recordAcknowledgement($nowMillis);
+        } else {
+            $conversation->recordInbound($nowMillis);
+        }
 
-        $performed = [];
+        $performed = $noReplyNeeded ? ['NO_REPLY_NEEDED'] : [];
         $interventionId = null;
 
         // Suppression is immediate and needs no order (§9.4). It is also the
@@ -298,6 +335,52 @@ final class InboundPipeline
             candidateOrderCount: $candidateCount,
             nowMillis: $nowMillis,
             lastOutboundTemplateId: $lastOutbound['templateId'] ?? null,
+        );
+    }
+
+    /**
+     * The category of the automatic text a reply answers, when that text asks
+     * the customer nothing: the first text and the status texts. Null for a
+     * staff reply, the confirmation request, the cancelled text (it invites
+     * an answer) or no text at all.
+     */
+    private function automaticTextAnswered(?string $templateId): ?TemplateCategory
+    {
+        if ($templateId === null || $this->templates === null) {
+            return null;
+        }
+        $category = $this->templates->find($templateId)?->category;
+
+        return in_array($category, [
+            TemplateCategory::ORDER_CONFIRMATION,
+            TemplateCategory::ORDER_PROCESSING,
+            TemplateCategory::ORDER_PACKED,
+            TemplateCategory::COURIER_RECEIVED,
+            TemplateCategory::IN_TRANSIT,
+            TemplateCategory::DELIVERED,
+        ], true) ? $category : null;
+    }
+
+    private function asAcknowledgement(Classification $c): Classification
+    {
+        return new Classification(
+            rawBody: $c->rawBody,
+            normalizedBody: $c->normalizedBody,
+            intents: [Intent::OTHER],
+            primaryIntent: Intent::OTHER,
+            confidence: 0.9,
+            method: ClassificationMethod::KEYWORD,
+            matchedKeywords: $c->matchedKeywords,
+            matchedPatterns: $c->matchedPatterns,
+            entities: $c->entities,
+            expectedReplyContext: $c->expectedReplyContext,
+            orderStateAtClassification: $c->orderStateAtClassification,
+            riskLevelAtClassification: $c->riskLevelAtClassification,
+            classifierVersion: $c->classifierVersion,
+            classifiedAtMillis: $c->classifiedAtMillis,
+            escalatedToHuman: false,
+            reasoning: 'acknowledgement of an automatic text: no reply needed; not a confirmation of the details',
+            contextEvaluated: $c->contextEvaluated,
         );
     }
 

@@ -60,6 +60,8 @@ final class QueuedTexts
 
     /** Why a text is still in the Outbox, as staff read it. */
     public const WITH_PHONE = 'with_phone';
+    /** The phone has taken it and sends it in turn, at its own pace. */
+    public const ON_PHONE = 'on_phone';
     public const SENDING_OFF = 'sending_off';
     public const TEST_MODE = 'test_mode';
     public const NO_PHONE = 'no_phone';
@@ -78,63 +80,135 @@ final class QueuedTexts
     public function refresh(int $nowMillis, bool $sendOlder = false): array
     {
         $requeued = $this->requeueCleared($nowMillis);
-        $reworded = 0;
-        $stopped = 0;
-        $handed = 0;
-        $reissued = 0;
-        $expired = 0;
-        $held = [];
-
+        $counts = ['reworded' => 0, 'stopped' => 0, 'handed' => 0, 'reissued' => 0, 'expired' => 0, 'held' => []];
         foreach ($this->app->messages->waitingToGo() as $row) {
-            $category = self::categoryOf((string) $row['message_id']);
-            $order = $category !== null && $row['order_id'] !== null ? $this->app->orders->find((string) $row['order_id']) : null;
-            if ($order === null) {
-                // A reply, a confirmation request or a text written on the
-                // screen: its words stay, it is only handed over.
-                $outcome = $this->handOver($row, $nowMillis, $sendOlder, null, null);
-                $handed += (int) ($outcome === 'handed');
-                $expired += (int) ($outcome === 'expired');
-                if (!in_array($outcome, ['handed', 'expired', 'stopped'], true)) {
-                    $held[$outcome] = ($held[$outcome] ?? 0) + 1;
-                }
-                continue;
-            }
-            if (!self::stillFits($order, $category)) {
-                $stopped += (int) $this->app->messages->cancelQueued((string) $row['message_id'], self::MOVED_ON);
-                continue;
-            }
-            $wouldSay = $this->app->messaging->wouldSay($order, $category);
-            if ($wouldSay === null) {
-                $stopped += (int) $this->app->messages->cancelQueued((string) $row['message_id'], self::TEXT_OFF);
-                continue;
-            }
-            if ($wouldSay === (string) $row['body']) {
-                $outcome = $this->handOver($row, $nowMillis, $sendOlder, $order, $category);
-                $handed += (int) ($outcome === 'handed');
-                $reissued += (int) ($outcome === 'reissued');
-                $stopped += (int) ($outcome === 'stopped');
-                if (!in_array($outcome, ['handed', 'reissued', 'stopped'], true)) {
-                    $held[$outcome] = ($held[$outcome] ?? 0) + 1;
-                }
-                continue;
-            }
-            // Cancel first: if a phone took the old one meanwhile, it stays
-            // and no second text is made.
-            if (!$this->app->messages->cancelQueued((string) $row['message_id'], self::REWORDED)) {
-                continue;
-            }
-            $newId = $this->freshId($category, $order->orderId);
-            $result = $this->app->messaging->sendTemplatedAs($order, $category, $newId, $nowMillis);
-            if (self::made($result)) {
-                $this->app->messages->appendLog($newId, 'REPLACES', (string) $row['message_id']);
-                $reworded++;
-            }
+            $this->process($row, $nowMillis, $sendOlder, $counts);
         }
+        ['reworded' => $reworded, 'stopped' => $stopped, 'handed' => $handed, 'reissued' => $reissued, 'expired' => $expired, 'held' => $held] = $counts;
 
         return [
             'reworded' => $reworded, 'stopped' => $stopped, 'requeued' => $requeued,
             'handed' => $handed, 'reissued' => $reissued, 'expired' => $expired, 'held' => $held,
         ];
+    }
+
+    /**
+     * "Send now" on texts staff ticked in Messages › Outbox (owner,
+     * 2026-12-15: "batch actions for the queued messages"). Each goes through
+     * the same steps as the sync, at once, and one over a day old is dealt with
+     * as the old button did. A text the phone already has is left to it.
+     *
+     * @param list<string> $messageIds
+     * @return array{reworded: int, stopped: int, handed: int, reissued: int, expired: int, held: array<string,int>}
+     */
+    public function sendNow(array $messageIds, int $nowMillis): array
+    {
+        $wanted = array_flip($messageIds);
+        $counts = ['reworded' => 0, 'stopped' => 0, 'handed' => 0, 'reissued' => 0, 'expired' => 0, 'held' => []];
+        $taken = 0;
+        foreach ($this->app->messages->waitingToGo() as $row) {
+            if (!isset($wanted[(string) $row['message_id']])) {
+                continue;
+            }
+            unset($wanted[(string) $row['message_id']]);
+            $this->process($row, $nowMillis, true, $counts);
+        }
+        // What is left was ticked but is no longer waiting here: the phone has it.
+        foreach (array_keys($wanted) as $id) {
+            $row = $this->app->messages->outboxRow((string) $id);
+            if ($row !== null && $row['status'] === 'QUEUED') {
+                $taken++;
+            }
+        }
+        if ($taken > 0) {
+            $counts['held'][self::ON_PHONE] = ($counts['held'][self::ON_PHONE] ?? 0) + $taken;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * "Don't send" on texts staff ticked. A text the phone has already taken
+     * cannot be called back and is left alone, so the count says so.
+     *
+     * @param list<string> $messageIds
+     * @return array{stopped: int, onPhone: int}
+     */
+    public function stop(array $messageIds, string $byEmail): array
+    {
+        $stopped = 0;
+        $onPhone = 0;
+        foreach ($messageIds as $id) {
+            $row = $this->app->messages->outboxRow((string) $id);
+            if ($row === null || $row['status'] !== 'QUEUED') {
+                continue;
+            }
+            if ($this->app->messages->cancelQueued((string) $id, 'not sent: stopped by ' . $byEmail)) {
+                $stopped++;
+            } else {
+                $onPhone++;
+            }
+        }
+
+        return ['stopped' => $stopped, 'onPhone' => $onPhone];
+    }
+
+    /**
+     * One waiting text, through every rule: still fits, still on, current
+     * wording, then handed to the phone where the gates allow.
+     *
+     * @param array<string,mixed> $row
+     * @param array{reworded: int, stopped: int, handed: int, reissued: int, expired: int, held: array<string,int>} $counts
+     */
+    private function process(array $row, int $nowMillis, bool $sendOlder, array &$counts): void
+    {
+        $category = self::categoryOf((string) $row['message_id']);
+        $order = $category !== null && $row['order_id'] !== null ? $this->app->orders->find((string) $row['order_id']) : null;
+        if ($order === null) {
+            // A reply, a confirmation request or a text written on the
+            // screen: its words stay, it is only handed over.
+            $this->count($this->handOver($row, $nowMillis, $sendOlder, null, null), $counts);
+
+            return;
+        }
+        if (!self::stillFits($order, $category)) {
+            $counts['stopped'] += (int) $this->app->messages->cancelQueued((string) $row['message_id'], self::MOVED_ON);
+
+            return;
+        }
+        $wouldSay = $this->app->messaging->wouldSay($order, $category);
+        if ($wouldSay === null) {
+            $counts['stopped'] += (int) $this->app->messages->cancelQueued((string) $row['message_id'], self::TEXT_OFF);
+
+            return;
+        }
+        if ($wouldSay === (string) $row['body']) {
+            $this->count($this->handOver($row, $nowMillis, $sendOlder, $order, $category), $counts);
+
+            return;
+        }
+        // Cancel first: if a phone took the old one meanwhile, it stays
+        // and no second text is made.
+        if (!$this->app->messages->cancelQueued((string) $row['message_id'], self::REWORDED)) {
+            return;
+        }
+        $newId = $this->freshId($category, $order->orderId);
+        $result = $this->app->messaging->sendTemplatedAs($order, $category, $newId, $nowMillis);
+        if (self::made($result)) {
+            $this->app->messages->appendLog($newId, 'REPLACES', (string) $row['message_id']);
+            $counts['reworded']++;
+        }
+    }
+
+    /** @param array{reworded: int, stopped: int, handed: int, reissued: int, expired: int, held: array<string,int>} $counts */
+    private function count(string $outcome, array &$counts): void
+    {
+        if (in_array($outcome, ['handed', 'reissued', 'expired', 'stopped'], true)) {
+            $counts[$outcome]++;
+
+            return;
+        }
+        $counts['held'][$outcome] = ($counts['held'][$outcome] ?? 0) + 1;
     }
 
     /**
@@ -145,7 +219,13 @@ final class QueuedTexts
      */
     public function reasonFor(array $row, int $nowMillis): string
     {
-        if ($this->app->gatewayQueue->findByOutboxId((string) $row['message_id']) !== null) {
+        $state = array_key_exists('phone_state', $row)
+            ? ($row['phone_state'] !== null ? (string) $row['phone_state'] : null)
+            : $this->app->gatewayQueue->findByOutboxId((string) $row['message_id'])?->state->value;
+        if ($state !== null && $state !== 'QUEUED') {
+            return self::ON_PHONE;
+        }
+        if ($state !== null) {
             // On the phone's list. In test mode a customer's text there is
             // held by the phone's list too.
             return $this->app->gates->smsAllowSend
@@ -173,12 +253,13 @@ final class QueuedTexts
     public static function describe(string $why): string
     {
         return match ($why) {
-            self::WITH_PHONE => 'with the phone, goes when it next checks in',
-            self::SENDING_OFF => 'held: sending is off',
-            self::TEST_MODE => 'held: test mode sends only to the test phones',
-            self::NO_PHONE => 'held: no phone is connected',
-            self::OLD => 'held over a day: use Send waiting texts now',
-            default => 'goes to the phone within a few minutes',
+            self::ON_PHONE => 'On the phone',
+            self::WITH_PHONE => 'Phone picks it up next',
+            self::SENDING_OFF => 'Held: sending is off',
+            self::TEST_MODE => 'Held: test mode',
+            self::NO_PHONE => 'Held: no phone connected',
+            self::OLD => 'Held over a day',
+            default => 'Ready to send',
         };
     }
 

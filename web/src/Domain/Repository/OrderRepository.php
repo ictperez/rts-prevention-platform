@@ -80,6 +80,19 @@ interface OrderRepository
      * case in a queue that is only useful while an operator trusts it.
      */
     /**
+     * Writes what Pancake now says about an order's delivery details, money
+     * and customer: the second narrow door, beside applyApprovedFieldChange().
+     *
+     * Only the Pancake sync calls it. Pancake is the source of truth for
+     * order data (§4.3), so an address, amount or customer changed there is
+     * taken as is; the sync records which fields changed as a PANCAKE_UPDATED
+     * event. Before 2026-12-15 the sync used save(), which leaves these
+     * columns alone, so a change made in Pancake after an order was first
+     * read never reached the platform.
+     */
+    public function refreshFromPancake(Order $order): void;
+
+    /**
      * Writes one approved field change onto the platform's copy.
      *
      * Deliberately **not** part of `save()`. That method's upsert leaves the

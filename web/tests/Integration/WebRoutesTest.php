@@ -118,7 +118,21 @@ final class WebRoutesTest extends TestCase
         $body = $this->get('/')['body'];
 
         self::assertStringContainsString('Test mode', $body);
-        self::assertStringContainsString('FAKE', $body);
+        // How texts are sent is on Safety switches, not the dashboard (owner, 2026-12-15).
+        self::assertStringNotContainsString('Sent through', $body);
+    }
+
+    #[Test]
+    public function the_dashboard_cards_lead_to_the_lists_they_count(): void
+    {
+        $body = $this->get('/')['body'];
+
+        self::assertStringContainsString('<a class="plain" href="/messages">Messages</a>', $body);
+        self::assertStringContainsString(' Total</span>', $body);
+        self::assertStringNotContainsString(' in all', $body);
+        self::assertStringContainsString('href="/orders?risk%5B0%5D=HIGH"', $body);
+        $filtered = $this->get('/orders?risk%5B0%5D=HIGH')['body'];
+        self::assertStringContainsString('value="HIGH" checked', $filtered, 'Orders opens with the risk already filtered');
     }
 
     #[Test]

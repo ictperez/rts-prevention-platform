@@ -252,6 +252,7 @@ final class App
             $this->suppression,
             new Classifier(),
             new ActionPolicy(),
+            $this->templates,
         );
         // The traffic endpoints are built last because they hand inbound SMS to
         // the pipeline above: the device is transport, and everything about

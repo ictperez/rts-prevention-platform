@@ -40,9 +40,25 @@ final class Conversation
         $this->updatedAtMillis = $atMillis;
         // A customer who has just said something is waiting on a person, not
         // the other way round. Anything else lets a thread sit in
-        // PENDING_CUSTOMER while the customer waits.
-        if ($this->state !== ConversationState::RESOLVED) {
-            $this->state = ConversationState::PENDING_STAFF;
+        // PENDING_CUSTOMER while the customer waits. A thread marked done
+        // opens again too: a new question after "Mark done" must reach a
+        // person (owner, 2026-12-15: questions "automatically go to needs
+        // reply").
+        $this->state = ConversationState::PENDING_STAFF;
+    }
+
+    /**
+     * "Ok", "noted", "salamat po" to an automatic text: recorded, and nobody
+     * needs to answer it (owner, 2026-12-15). An earlier message still
+     * waiting for a person keeps the thread in Needs reply.
+     */
+    public function recordAcknowledgement(int $atMillis): void
+    {
+        $earlierUnanswered = $this->lastInboundAtMillis !== null && $this->state->needsAttention();
+        $this->lastInboundAtMillis = $atMillis;
+        $this->updatedAtMillis = $atMillis;
+        if (!$earlierUnanswered) {
+            $this->state = ConversationState::RESOLVED;
         }
     }
 

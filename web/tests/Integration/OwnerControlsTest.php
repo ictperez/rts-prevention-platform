@@ -339,6 +339,17 @@ final class OwnerControlsTest extends TestCase
         self::assertStringContainsString('Paid in total', $page['body']);
         self::assertStringNotContainsString('9000000101', $page['body']);
         self::assertSame(404, $this->get($agent, '/customers/nobody')['status']);
+
+        // A customer who never texted back can still be texted (owner, 2026-12-15).
+        self::assertStringNotContainsString('reply-box"', $this->get($agent, '/messages', 'c=cus_1')['body'], 'a viewer only looks');
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        $thread = $this->get($agent, '/messages', 'c=cus_1')['body'];
+        self::assertStringContainsString('action="/messages/customer/cus_1/reply"', $thread);
+        self::assertStringContainsString('Text the customer', $thread);
+        $sent = $this->post($agent, '/messages/customer/cus_1/reply', ['text' => 'Hello po', 'back' => '/messages?c=cus_1']);
+        self::assertSame(303, $sent['status']);
+        self::assertNotNull($this->app()->conversations->findFor('cus_1', $this->app()->orders->forCustomer('cus_1')[0]->orderId)
+            ?? $this->app()->conversations->findFor('cus_1', $this->app()->orders->forCustomer('cus_1')[1]->orderId));
     }
 
     // --- automations -------------------------------------------------------
@@ -378,6 +389,7 @@ final class OwnerControlsTest extends TestCase
         $this->post($supervisor, '/automations/' . $id, ['rules' => '1', 'min_amount' => '500']);
         self::assertFalse($this->app()->automations->find($id)->enabled);
         self::assertStringContainsString('role="switch" aria-checked="false"', $this->get($supervisor, '/automations')['body']);
+        self::assertStringContainsString('Replies that need no answer', $this->get($supervisor, '/automations')['body']);
     }
 
     #[Test]

@@ -101,19 +101,17 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
         </div>
       <?php endif; ?>
 
-      <?php if ($canAct && $conversation !== null && !$customer->suppressed): ?>
-        <form method="post" action="/conversations/<?= T::e($conversation->conversationId) ?>/reply" class="reply-box">
+      <?php if ($canAct && !$customer->suppressed): ?>
+        <form method="post" action="<?= $conversation !== null ? '/conversations/' . T::e($conversation->conversationId) . '/reply' : '/messages/customer/' . T::e($customer->customerId) . '/reply' ?>" class="reply-box">
           <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-          <label class="field" for="reply">Reply to the customer</label>
+          <label class="field" for="reply"><?= $conversation !== null ? 'Reply to the customer' : 'Text the customer' ?></label>
           <textarea id="reply" name="text" maxlength="290" rows="3" required placeholder="Type a reply in Tagalog or English. Do not promise anything that has not happened yet."></textarea>
           <div class="field-hint">The store name is added at the start; the whole text may be up to 300 characters. Links are not allowed: a reply with one is refused.</div>
           <div class="row-gap" style="margin-top:8px">
             <span class="muted tiny"><?= $sending ? 'Sends through the phone, subject to test mode or Live.' : 'Sending is off: the reply waits until it is switched on.' ?></span>
-            <button class="btn primary" type="submit" style="margin-left:auto">Send reply</button>
+            <button class="btn primary" type="submit" style="margin-left:auto"><?= $conversation !== null ? 'Send reply' : 'Send text' ?></button>
           </div>
         </form>
-      <?php elseif ($canAct && $conversation === null && !$customer->suppressed): ?>
-        <p class="muted small" style="margin-top:12px">You can reply here once the customer texts back.</p>
       <?php endif; ?>
 
       <?php if ($canAct && !$customer->suppressed): ?>

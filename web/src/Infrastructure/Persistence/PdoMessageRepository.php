@@ -192,6 +192,47 @@ final class PdoMessageRepository implements MessageRepository
         )->fetchAll();
     }
 
+    public function outboxRow(string $messageId): ?array
+    {
+        $stmt = $this->db->pdo->prepare('SELECT * FROM sms_outbox WHERE message_id = ?');
+        $stmt->execute([$messageId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $row;
+    }
+
+    public function outboxQueue(string $search, int $limit, int $offset): array
+    {
+        $needle = mb_strtolower(trim($search));
+        $where = "o.status = 'QUEUED'";
+        $args = [];
+        if ($needle !== '') {
+            $like = '%' . addcslashes($needle, '%_\\') . '%';
+            $digits = preg_match('/^\d{4,}$/', $needle) === 1 ? '%' . $needle : '';
+            $where .= " AND (LOWER(COALESCE(c.name, '')) LIKE ? ESCAPE '\\'
+                         OR (? <> '' AND o.to_e164 LIKE ?)
+                         OR LOWER(COALESCE(o.order_id, '')) LIKE ? ESCAPE '\\'
+                         OR LOWER(COALESCE(r.pancake_order_id, '')) LIKE ? ESCAPE '\\')";
+            $args = [$like, $digits, $digits, $like, $like];
+        }
+        $from = "FROM sms_outbox o
+                 LEFT JOIN customers c ON c.customer_id = o.customer_id
+                 LEFT JOIN orders r ON r.order_id = o.order_id
+                 LEFT JOIN gateway_outbound_queue g ON g.outbox_message_id = o.message_id
+                 WHERE {$where}";
+        $count = $this->db->pdo->prepare("SELECT COUNT(*) {$from}");
+        $count->execute($args);
+        $stmt = $this->db->pdo->prepare(
+            "SELECT o.*, c.name AS customer_name, r.pancake_order_id, r.rts_risk_level, g.state AS phone_state
+             {$from}
+             ORDER BY o.created_at DESC, o.message_id
+             LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
+        );
+        $stmt->execute($args);
+
+        return ['rows' => $stmt->fetchAll(), 'total' => (int) $count->fetchColumn()];
+    }
+
     public function cancelQueued(string $messageId, string $reason): bool
     {
         return $this->cancelQueuedWhere('o.message_id = ?', $messageId, MessageStatus::CANCELLED, $reason) === 1;

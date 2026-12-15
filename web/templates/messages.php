@@ -19,37 +19,6 @@ $rows = $list['rows']; ?>
   <?php endforeach; ?>
 </nav>
 
-<?php if ($tab === 'queued'):
-  $Q = \Rts\Application\QueuedTexts::class;
-  $waitingTotal = array_sum($why);
-  $sendable = ($why[$Q::READY] ?? 0) + ($why[$Q::OLD] ?? 0); ?>
-<div class="card outbox-why">
-  <h2>Why these are waiting</h2>
-  <?php if ($waitingTotal === 0): ?>
-    <p class="muted">Nothing is waiting to go.</p>
-  <?php else: ?>
-    <ul class="why-list">
-      <?php foreach ([$Q::WITH_PHONE, $Q::READY, $Q::OLD, $Q::NO_PHONE, $Q::TEST_MODE, $Q::SENDING_OFF] as $key): if (($why[$key] ?? 0) === 0) { continue; } ?>
-        <li><strong><?= (int) $why[$key] ?></strong> <?= T::e($Q::describe($key)) ?></li>
-      <?php endforeach; ?>
-    </ul>
-  <?php endif; ?>
-  <?php if ($phone !== null): ?>
-    <p class="<?= $phone['online'] ? 'muted' : 'st-bad' ?>"><?= $phone['at'] === null
-      ? 'No sending phone is connected. Open the gateway app on the phone and check it is switched on.'
-      : ($phone['online'] ? 'Last check-in from the phone: ' . T::e(T::time((int) $phone['at'])) . '.'
-        : 'Last check-in from the phone: ' . T::e(T::time((int) $phone['at'])) . '. Open the gateway app on the phone: texts only go while it is running and online.') ?></p>
-  <?php endif; ?>
-  <?php if ($canSend && $sendable > 0): ?>
-    <form method="post" action="/messages/send-waiting" class="inline">
-      <?= T::csrf() ?><input type="hidden" name="back" value="/messages?show=queued">
-      <button class="btn primary" type="submit"><?= T::icon('send') ?>Send waiting texts now</button>
-    </form>
-    <p class="muted small">Gives them to the phone now instead of at the next sync. Automatic texts over a day old go in today's wording, and only if they still fit the order; replies over a day old are marked expired.</p>
-  <?php endif; ?>
-</div>
-<?php endif; ?>
-
 <div class="card">
   <form method="get" action="/messages" class="find-row" role="search">
     <?php if ($tab !== 'all'): ?><input type="hidden" name="show" value="<?= T::e($tab) ?>"><?php endif; ?>
@@ -62,6 +31,58 @@ $rows = $list['rows']; ?>
   </form>
 </div>
 
+<?php if ($outbox !== null):
+  $Q = \Rts\Application\QueuedTexts::class;
+  $onPhone = count(array_filter($outbox['rows'], static fn (array $r): bool => $r['why'] === $Q::ON_PHONE || $r['why'] === $Q::WITH_PHONE));
+  $whyTone = static fn (string $w): string => match ($w) { $Q::ON_PHONE, $Q::WITH_PHONE, $Q::READY => 'info', $Q::OLD => 'bad', default => 'warm' };
+  $phone = $outbox['phone']; ?>
+<div class="card flush">
+<?php if ($outbox['rows'] === []): ?>
+  <div class="empty"><?= $search !== '' ? '<strong>No match</strong>Try another name or order number.' : '<strong>Outbox is empty</strong>Every text has gone.' ?></div>
+<?php else: ?>
+  <form method="post" action="/messages/outbox">
+    <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($link([])) ?>"><input type="hidden" name="q" value="<?= T::e($search) ?>">
+    <div class="batch-bar">
+      <a class="btn small" href="<?= T::e($link(['sel' => $outbox['selectAll'] ? null : 'all'])) ?>"><?= $outbox['selectAll'] ? 'Clear ticks' : 'Tick all on this page' ?></a>
+      <?php if ($outbox['total'] > count($outbox['rows'])): ?>
+        <label class="check small"><input type="checkbox" name="every" value="1"> All <?= (int) $outbox['total'] ?> in the Outbox</label>
+      <?php endif; ?>
+      <span class="grow"></span>
+      <?php if ($canSend): ?><button class="btn primary small" type="submit" name="do" value="send"><?= T::icon('send') ?>Send now</button><?php endif; ?>
+      <?php if ($canStop): ?><button class="btn small" type="submit" name="do" value="stop">Don't send</button><?php endif; ?>
+    </div>
+    <?php if ($phone !== null && !$phone['online']): ?>
+      <p class="batch-note st-bad"><?= $phone['at'] === null ? 'No sending phone is connected.' : 'The phone last checked in ' . T::e(T::ago((int) $phone['at'], $now)) . '.' ?> Open the gateway app on the phone: texts only go while it runs.</p>
+    <?php elseif ($onPhone > 0): ?>
+      <p class="batch-note muted small">“On the phone” texts send by themselves: the phone sends up to <?= (int) $outbox['pace']['parts'] ?> SMS parts every <?= (int) $outbox['pace']['minutes'] ?> minutes (about <?= intdiv((int) $outbox['pace']['parts'], 2) ?> texts) to keep the SIM safe.</p>
+    <?php endif; ?>
+    <div class="table-wrap"><table class="rtable msg-table outbox-table">
+      <tr class="head"><th class="tick"><span class="sr-only">Tick</span></th><th>Customer</th><th>Order</th><th>Text</th><th>Status</th><th>Made</th></tr>
+      <?php foreach ($outbox['rows'] as $r): $id = (string) $r['message_id']; ?>
+        <tr>
+          <td class="tick"><input type="checkbox" name="ids[]" value="<?= T::e($id) ?>" id="t-<?= T::e($id) ?>" <?= $outbox['selectAll'] ? 'checked' : '' ?> aria-label="Tick this text"></td>
+          <td class="lead"><?php if ($r['customer_id'] !== null): ?><a href="<?= T::e($link(['c' => (string) $r['customer_id'], 'sel' => null])) ?>"><?= T::e((string) ($r['customer_name'] ?? 'Customer')) ?></a><?php else: ?><span class="muted">no customer</span><?php endif; ?>
+            <div class="muted tiny"><?= T::e(\Rts\Domain\Order\PhoneNumber::mask((string) $r['to_e164'])) ?></div></td>
+          <td data-label="Order" class="nowrap"><?php if ($r['order_id'] !== null): ?><a href="/orders/<?= T::e((string) $r['order_id']) ?>"><?= T::e((string) ($r['pancake_order_id'] ?? $r['order_id'])) ?></a>
+            <?php $risk = \Rts\Domain\Order\RiskLevel::tryFrom((string) ($r['rts_risk_level'] ?? '')); if ($risk !== null): ?><?= T::risk($risk) ?><?php endif; ?>
+            <?php else: ?><span class="muted">none</span><?php endif; ?></td>
+          <td data-label="Text" class="msg-preview"><label for="t-<?= T::e($id) ?>"><?= T::e(mb_strimwidth((string) $r['body'], 0, 60, '…')) ?></label></td>
+          <td data-label="Status"><span class="chip <?= $whyTone($r['why']) ?>"><?= T::e($Q::describe($r['why'])) ?></span></td>
+          <td data-label="Made" class="muted small nowrap"><?= T::e(T::ago((int) $r['created_at'], $now)) ?></td>
+        </tr>
+      <?php endforeach; ?>
+    </table></div>
+  </form>
+  <div class="pager">
+    <span class="muted small"><?= (int) $outbox['total'] ?> text<?= $outbox['total'] === 1 ? '' : 's' ?> waiting · page <?= (int) $outbox['page'] ?> of <?= (int) $outbox['pages'] ?></span>
+    <span class="row-gap">
+      <?php if ($outbox['page'] > 1): ?><a class="btn small" href="<?= T::e($link(['page' => $outbox['page'] - 1])) ?>">← Previous</a><?php endif; ?>
+      <?php if ($outbox['page'] < $outbox['pages']): ?><a class="btn small" href="<?= T::e($link(['page' => $outbox['page'] + 1])) ?>">Next →</a><?php endif; ?>
+    </span>
+  </div>
+<?php endif; ?>
+</div>
+<?php else: ?>
 <div class="card flush">
 <?php if ($rows === []): ?>
   <div class="empty"><?= $search !== '' ? '<strong>No match</strong>Try another name or order number.'
@@ -97,6 +118,8 @@ $rows = $list['rows']; ?>
   </div>
 <?php endif; ?>
 </div>
+
+<?php endif; ?>
 
 <div class="card">
   <details class="section">

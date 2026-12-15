@@ -569,7 +569,7 @@ final class StaffActionsTest extends TestCase
         self::assertSame(0, $closed['handed']);
         self::assertSame(3, $closed['held'][\Rts\Application\QueuedTexts::SENDING_OFF]);
         $thread = $this->app(self::NOW)->router()->dispatch('GET', '/messages', [], $agent + ['QUERY_STRING' => 'c=cus_1']);
-        self::assertStringContainsString('held: sending is off', $thread['body']);
+        self::assertStringContainsString('Held: sending is off', $thread['body']);
 
         // Test mode with no test phone: customers' texts stay held.
         $test = Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true']);
@@ -583,23 +583,39 @@ final class StaffActionsTest extends TestCase
         self::assertStringStartsWith('SENT', $status('msg_ORDER_CONFIRMATION_ord_1'));
         self::assertStringStartsWith('QUEUED', $status('msg_ORDER_CONFIRMATION_ord_2'));
 
+        // The Outbox lists each waiting text with a tick box and the two batch buttons.
         $page = $this->app(self::NOW, $live)->router()->dispatch('GET', '/messages', [], $lead + ['QUERY_STRING' => 'show=queued']);
-        self::assertStringContainsString('Why these are waiting', $page['body']);
-        self::assertStringContainsString('/messages/send-waiting', $page['body']);
+        self::assertStringNotContainsString('Why these are waiting', $page['body']);
+        self::assertStringContainsString('name="ids[]" value="msg_ORDER_CONFIRMATION_ord_2"', $page['body']);
+        self::assertStringContainsString('value="send"', $page['body']);
+        self::assertStringContainsString('Held over a day', $page['body']);
         $agentPage = $this->app(self::NOW, $live)->router()->dispatch('GET', '/messages', [], $agent + ['QUERY_STRING' => 'show=queued']);
-        self::assertStringNotContainsString('/messages/send-waiting', $agentPage['body']);
-        self::assertFalse($this->post(self::NOW, $agent, '/messages/send-waiting', [], $live)['ok']);
+        self::assertStringNotContainsString('value="send"', $agentPage['body'], 'an agent may stop texts, not send them');
+        self::assertStringContainsString('value="stop"', $agentPage['body']);
+        self::assertFalse($this->post(self::NOW, $agent, '/messages/outbox', ['do' => 'send', 'ids' => ['msg_STAFF_old']], $live)['ok']);
+        self::assertFalse($this->post(self::NOW, $lead, '/messages/outbox', ['do' => 'send', 'ids' => []], $live)['ok'], 'nothing ticked');
 
-        // The button: the automatic text in today's wording, the old reply expired.
-        $pressed = $this->post(self::NOW, $lead, '/messages/send-waiting', [], $live);
+        // Send now on the two old ones: the automatic text in today's wording, the old reply expired.
+        $pressed = $this->post(self::NOW, $lead, '/messages/outbox', ['do' => 'send', 'ids' => ['msg_ORDER_CONFIRMATION_ord_2', 'msg_STAFF_old']], $live);
         self::assertTrue($pressed['ok']);
         self::assertStringContainsString('1 text given to the phone.', $pressed['message']);
-        self::assertStringContainsString('1 reply or question over a day old marked expired', $pressed['message']);
+        self::assertStringContainsString('1 old reply or question marked expired', $pressed['message']);
         self::assertStringStartsWith('CANCELLED held over a day', $status('msg_ORDER_CONFIRMATION_ord_2'));
         self::assertStringStartsWith('SENT', $status('msg_ORDER_CONFIRMATION_ord_2_resent'));
         self::assertStringStartsWith('EXPIRED not given to a phone within a day', $status('msg_STAFF_old'));
         self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE status = 'QUEUED'")->fetchColumn());
-        self::assertSame(1, (int) $this->db->pdo->query("SELECT COUNT(*) FROM staff_audit WHERE action = 'SEND_WAITING_TEXTS'")->fetchColumn());
+        self::assertSame(1, (int) $this->db->pdo->query("SELECT COUNT(*) FROM staff_audit WHERE action = 'OUTBOX_SEND_NOW'")->fetchColumn());
+
+        // Don't send: an agent stops a waiting text; it is not brought back.
+        $this->app(self::NOW)->customers->save(new Customer('cus_3', 'Ben Cruz', '+639000000303'));
+        $this->order('ord_3', customerId: 'cus_3');      // sending off: waits
+        self::assertStringStartsWith('QUEUED', $status('msg_ORDER_CONFIRMATION_ord_3'));
+        $stopped = $this->post(self::NOW, $agent, '/messages/outbox', ['do' => 'stop', 'every' => '1'], $live);
+        self::assertTrue($stopped['ok']);
+        self::assertStringContainsString('1 text will not be sent.', $stopped['message']);
+        self::assertStringStartsWith('CANCELLED not sent: stopped by agent@example.test', $status('msg_ORDER_CONFIRMATION_ord_3'));
+        $this->app(self::NOW, $live)->queuedTexts->refresh(self::NOW);
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_3' AND status <> 'CANCELLED'")->fetchColumn(), 'stopped stays stopped');
     }
 
     #[Test]

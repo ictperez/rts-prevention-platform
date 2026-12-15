@@ -369,6 +369,54 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
+    public function open_orders_are_read_again_even_when_the_list_does_not_say_they_changed(): void
+    {
+        $this->boot($this->readsOpen());
+        $this->sync->start(self::START);
+        $placed = self::utc(self::NOW - 60_000);
+        // A Messenger order: the delivery details are filled in after it is placed,
+        // and Pancake's list keeps the same updated_at (the case seen on 2026-12-15).
+        $this->shop->put(FakePancakeClient::syntheticOrder(7, '09000000101', $placed, [
+            'shipping_address' => ['full_name' => 'First Name', 'phone_number' => '09000000101'],
+        ]));
+        $this->sync->run(self::NOW);
+        $order = $this->app->orders->find('ord_pk_7');
+        self::assertSame('', $order->addressLine);
+
+        $this->shop->put(FakePancakeClient::syntheticOrder(7, '09000000101', $placed, [
+            'shipping_address' => ['full_name' => 'Corrected Name', 'phone_number' => '09000000101', 'address' => '5 Real Street',
+                'commnue_name' => 'Real Barangay', 'district_name' => 'Real City', 'province_name' => 'Cavite'],
+        ]));
+        $report = $this->sync->run(self::NOW + 600_000);
+        self::assertSame(1, $report->rechecked, implode(" | ", $report->lines()));
+        $order = $this->app->orders->find('ord_pk_7');
+        self::assertSame('5 Real Street', $order->addressLine, implode(' | ', $report->lines()));
+        self::assertSame('Cavite', $order->province);
+        self::assertSame('Corrected Name', $this->app->customers->find($order->customerId)->name, 'Pancake wins on the name too');
+
+        // Cancelled in Pancake, still without a new updated_at in the list.
+        $case = new \Rts\Domain\Intervention\RtsIntervention('int_t7', 'ord_pk_7', $order->customerId,
+            \Rts\Domain\Intervention\InterventionType::COMPLETE_ADDRESS, ['INCOMPLETE_ADDRESS'], \Rts\Domain\Order\RiskLevel::HIGH, 50.0,
+            \Rts\Domain\Order\LifecycleState::ORDER_CREATED, self::NOW, idempotencyKey: 'test:int_t7');
+        $this->app->interventions->save($case);
+        $this->shop->orders['7']['status'] = 6;
+        $this->sync->run(self::NOW + 1_200_000);
+        self::assertSame(\Rts\Domain\Order\LifecycleState::ORDER_CANCELLED, $this->app->orders->find('ord_pk_7')->lifecycleState);
+        self::assertSame([], array_filter($this->app->interventions->forOrder('ord_pk_7'), static fn ($c): bool => $c->isOpen()), 'its cases are closed');
+
+        // Ended: no longer read again.
+        $calls = $this->shop->calls;
+        self::assertSame(0, $this->sync->run(self::NOW + 1_800_000)->rechecked);
+        self::assertSame($calls + 1, $this->shop->calls, 'only the list was read');
+
+        // By hand, one order: read again even though it has ended.
+        self::assertSame('not a Pancake order id', $this->sync->recheckOne('7/../x', self::NOW)->stoppedBecause);
+        $one = $this->sync->recheckOne('7', self::NOW + 1_900_000);
+        self::assertNull($one->stoppedBecause);
+        self::assertSame(1, $one->fetched);
+    }
+
+    #[Test]
     public function a_new_order_through_every_status_gets_two_texts_and_then_j_and_t_takes_over(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));

@@ -276,6 +276,15 @@ the gates allow it, if under a day old; older ones on Messages › Outbox ›
 "Send waiting texts now". The Outbox says why each text waits. Owner steps:
 `docs/HOSTINGER_DEPLOYMENT.md` §10.16.
 
+**Outbox actions, Pancake re-check, replies that need no answer (2026-12-15).**
+The Outbox is a table with tick boxes, **Send now** and **Don't send**; each
+text says where it is. The Pancake sync now takes Pancake's address, amount and
+name, re-reads open orders every run, and closes cases on cancelled orders
+(`pancake:recheck <id>` reads one at once). "Ok", "noted", "salamat po" and
+their shortcuts, sent to an automatic text, stay out of Needs reply and do not
+confirm the order; questions still need a reply. Staff can text any customer.
+Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.17.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

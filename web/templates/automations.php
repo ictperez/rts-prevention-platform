@@ -90,6 +90,17 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
   </form>
 <?php endif; ?>
 
+<h2 class="sub-title">Replies · always on</h2>
+<section class="card auto-card is-on" style="margin-bottom:16px">
+  <span class="switch-icon"><?= T::icon('zap') ?></span>
+  <div class="auto-main">
+    <div class="auto-name muted tiny">Replies that need no answer</div>
+    <div class="auto-when"><span class="muted tiny">When</span> a customer answers an automatic text with only "Ok", "noted", "salamat po", "thank you" or the like (also "k", "oki", "nted", "tnx", "slmt", 👍)</div>
+    <div class="auto-then"><?= T::icon('arrow') ?><span>File it as done: not in Needs reply or the to-do. It does not count as confirming the order.</span></div>
+    <div class="auto-meta muted tiny"><span>A question ("kailan", "kln", "saan", "pano", "hm", "?") or anything else still goes to Needs reply. So does any new text after "Mark done".</span></div>
+  </div>
+</section>
+
 <section class="card flush">
   <div class="card-top pad"><h2>Recent runs</h2></div>
   <?php if ($runs === []): ?>

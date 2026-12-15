@@ -55,6 +55,19 @@ final class PdoOrderRepository implements OrderRepository
         ]);
     }
 
+    public function refreshFromPancake(Order $order): void
+    {
+        $this->save($order);
+        $this->db->pdo->prepare(
+            'UPDATE orders SET customer_id = ?, cod_amount = ?, currency = ?, address_line = ?, barangay = ?,
+                    city_municipality = ?, province = ?
+              WHERE order_id = ?',
+        )->execute([
+            $order->customerId, $order->codAmount, $order->currency, $order->addressLine, $order->barangay,
+            $order->cityMunicipality, $order->province, $order->orderId,
+        ]);
+    }
+
     public function find(string $orderId): ?Order
     {
         $stmt = $this->db->pdo->prepare('SELECT * FROM orders WHERE order_id = ?');

@@ -1077,3 +1077,57 @@ does not go means the phone is off, offline, or the app is stopped: open the gat
 "given to the phone" and "still held"). **The server is in Live, so this install hands the held
 texts under a day old to the phone for every customer.** To see the rest, open Messages ›
 Outbox; press **Send waiting texts now** only if you want the older ones sent in today's wording.
+
+### 10.17 Outbox actions, Pancake re-check, replies that need no answer (2026-12-15)
+
+**Outbox: tick and act** (owner: *"batch actions for the queued messages"*, *"remove why these are
+waiting bar"*). The "Why these are waiting" card and the single button of §10.16 are gone.
+Messages › **Outbox** is now a table of the texts waiting to go, with a tick box on each row,
+"Tick all on this page", and "All N in the Outbox":
+
+- **Send now** (`SUPERVISOR` and up, logged as `OUTBOX_SEND_NOW`): hands the ticked texts to the
+  phone at once, as §10.16 described for the button (older than a day: automatic texts queued again
+  in today's wording, old replies and confirmation requests marked Expired).
+- **Don't send** (`AGENT` and up, logged as `OUTBOX_STOP`): cancels the ticked texts; they are not
+  queued again. A text already taken by the phone cannot be called back.
+- Each row's status says where it is: **On the phone**, **Phone picks it up next**, **Held: sending
+  is off**, **Held: test mode**, **Held: no phone connected**, **Held over a day**.
+
+**Why "On the phone" texts wait anyway.** The phone sends at a safe pace to protect the SIM: at
+least 8 seconds apart and at most 20 SMS parts per 30 minutes (a first text is 2 parts, so about 10
+texts every 30 minutes). The server cannot make the phone go faster. Raising that limit is the
+owner's decision and depends on SMART's fair-use answer (U17), which is still unknown.
+
+**Pancake orders read again.** Order 131692 (a Messenger order whose address, amount and items were
+filled in after it was placed) showed no address, ₱0.00 and a different name; order 131660 was
+cancelled in Pancake but stayed New and High risk. Two causes, both fixed:
+
+- The sync refreshed an order through the ordinary save, which on purpose never changes an address
+  or amount. It now uses a separate path, for the Pancake sync only, that takes Pancake's address,
+  amount and customer, and the customer's name.
+- Pancake's "updated" list did not always report the change. Every `pancake:sync` now also reads
+  again up to 40 open orders of the last 30 days (oldest-read first), so a missed change arrives
+  within a few runs. `php bin/console pancake:recheck 131692 131660` reads given orders at once.
+- An order cancelled in Pancake now closes its open cases, and the dashboard to-do no longer lists
+  cases on orders that have ended.
+
+**Replies that need no answer** (owner: *"if the customer replies in the first automated text with
+Ok, okay, noted... don't include it in... needs reply"*). A reply to an automatic text (the first
+text, packed, shipped, delivered) that is only an acknowledgement ("ok", "okay po", "noted",
+"salamat po", "thank you", and misspellings and shortcuts such as "k", "oki", "okey", "nted",
+"tnx", "ty", "slmt", 👍) is filed as done: it is not in Needs reply or the to-do, and it does **not**
+count as confirming the order. A "yes" or "tama po" to the first text still confirms, and needs no
+answer either. Any question ("kailan", "kelan", "kln", "when", "saan", "pano", "magkano", "hm", a
+"?") or anything else goes to Needs reply, and so does any new text after **Mark done** (before,
+a thread marked done stayed done). The rule is shown on the Automations screen.
+
+**Text any customer.** A customer's messages page has a **Text the customer** box even if they have
+never replied; it starts the conversation about their latest order. Same Live / Test mode gates,
+same no-links rule, same opted-out block.
+
+**Dashboard.** The texts card is called **Messages**, says "N Total", and its rows open Messages
+(Queued opens the Outbox, Delivered the Delivered tab); "Sent through" is gone. Each colour of the
+"Orders by risk" bar, and each line under it, opens Orders filtered to that risk.
+
+**Owner steps.** Back up, install the zip, `php bin/console install`, then optionally
+`php bin/console pancake:sync -v` to see the re-check fix 131692 and 131660 at once.

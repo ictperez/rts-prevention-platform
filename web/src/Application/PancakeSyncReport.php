@@ -17,6 +17,8 @@ final class PancakeSyncReport
     public int $importedAsHistory = 0;
     public int $refreshed = 0;
     public int $statusChanges = 0;
+    /** Open orders read again straight from Pancake, changed or not. */
+    public int $rechecked = 0;
     /** @var array<string,list<string>> Pancake order id => reasons */
     public array $refused = [];
     public ?string $stoppedBecause = null;
@@ -39,9 +41,10 @@ final class PancakeSyncReport
     public function lines(): array
     {
         $lines = [sprintf(
-            'listed %d, fetched %d, unchanged %d, new (awareness path) %d, history %d, refreshed %d, status changes %d',
+            'listed %d, fetched %d, re-checked %d, unchanged %d, new (awareness path) %d, history %d, refreshed %d, status changes %d',
             $this->listed,
             $this->fetched,
+            $this->rechecked,
             $this->unchanged,
             $this->newWithAwareness,
             $this->importedAsHistory,

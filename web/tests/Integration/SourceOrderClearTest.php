@@ -139,7 +139,8 @@ final class SourceOrderClearTest extends TestCase
         self::assertSame([], $report->refused);
         self::assertNull($this->app->orders->find('ord_pk_5001'));
         self::assertSame(0, $this->rows('SELECT COUNT(*) FROM order_source_keys WHERE source_key = ?', ['page:' . self::OLD]), 'the old name is not recorded again');
-        self::assertSame(1, $this->shop->calls - $calls, 'the list was read; no cleared order was fetched');
+        self::assertSame(0, $report->fetched, 'no cleared order was fetched');
+        self::assertSame(1 + $report->rechecked, $this->shop->calls - $calls, 'the list, and the open orders re-read in turn');
     }
 
     #[Test]
