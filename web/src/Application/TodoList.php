@@ -95,7 +95,7 @@ final class TodoList
                 'chat',
                 'Reply to ' . ($name($c->customerId) !== '' ? $name($c->customerId) : 'a customer'),
                 'waiting ' . self::duration($waited),
-                '/conversations/' . rawurlencode($c->conversationId),
+                \Rts\Application\Controllers::threadLink($c->customerId, $c->conversationId),
                 $button('Reply'),
             );
         }

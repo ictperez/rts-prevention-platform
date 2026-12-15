@@ -867,7 +867,7 @@ dry-run test are on its page, as for the built-in ones. One made on the screen c
 there; the built-in ones can only be switched off. Each automation sends a text once per
 order. Test mode or Live still decides who receives it.
 
-**Cancel all queued texts** (`ADMIN`). On **Texts sent**, "Cancel all N queued texts", with a
+**Cancel all queued texts** (`ADMIN`; removed again in §10.14, now done by itself). On **Texts sent**, "Cancel all N queued texts", with a
 box to tick, marks every text that has not gone yet as cancelled, so the old wording cannot
 go out later. Texts already sent are untouched; the cancelled ones stay listed as cancelled,
 and the activity log records who did it and how many. A text the phone is sending at that
@@ -936,7 +936,7 @@ box as it starts, and everyone gets the one you wrote.
 - Removing the first text or its automation stops first texts altogether. `doctor` then shows a
   WARN, not a FAIL.
 
-**Sending cancelled texts again** (`ADMIN`). After **Cancel all queued texts**, **Texts sent**
+**Sending cancelled texts again** (`ADMIN`; removed again in §10.14, now done by itself). After **Cancel all queued texts**, **Texts sent**
 shows **Send cancelled texts again with the new wording**, with how many would go and how many
 are left out and why. It queues today's wording, in each customer's language, once per text,
 only where it still fits the order:
@@ -972,6 +972,53 @@ use (↓ or ↑); the others show ↕. The tab, store, dates, risk boxes and sea
 On a phone, where the list shows cards instead of columns, the same four buttons (Risk, Order,
 Date, Amount) sit above the list. The **Sort by** box under "Filter and sort" still works and
 offers the same choices.
+
+Nothing to set up: upload the zip, run `install` and `doctor` as in §10.12.
+
+### 10.14 One Messages screen; waiting texts in the current wording by themselves (2026-12-15)
+
+The owner: *"the cancel all queued and send cancelled text with new wording should be removed in
+there. you just should have done it internally. so all synced orders in pancake POS now should
+be sent with the new SMS template"*, and *"Texts sent should have the list and like a
+conversation like window. so conversations and texts sent i think should only be one?"*
+
+**Texts waiting to go follow the current wording.** The two buttons on Texts sent and the
+`outbox:cancel-queued` and `outbox:resend-cancelled` commands are gone. Instead, `install` and
+every `pancake:sync` (the cron, every few minutes) look at each automatic text that no phone has
+taken yet:
+
+| The waiting text | What happens |
+| --- | --- |
+| Same words as the current wording | Left as it is |
+| Different words (a text edited, an area or a customer switched language, a store renamed) | Cancelled ("replaced by the current wording") and queued again in the current wording |
+| Its text is now off | Cancelled ("the text is off now") |
+| First text, order no longer New; shipped text, order no longer shipped with a tracking number; any other text, the order delivered, returned or cancelled | Cancelled ("the order has moved on") |
+
+Texts cancelled earlier by the old button are queued again once, in the current wording, where
+they still fit the order. Test mode or Live still decides who receives any of them; staff
+replies and confirmation requests are never changed. `install` prints what it did, for example:
+
+```
+queued texts: 2 put in the current wording, 0 queued again after being cancelled, 2 stopped (text off or order moved on)
+```
+
+This covers the orders that had a text queued. An order synced before `pancake:start` that never
+got a first text still gets none (§9).
+
+**Messages.** Conversations and Texts sent are now one screen, **Messages**, in the menu with
+the number of customers waiting for a reply:
+
+- **Left:** every customer we texted or who texted us, newest first, with the last text and a
+  tag: Needs reply, Waiting on customer, "N not sent yet", or the last text's status. Tabs: All,
+  Needs reply, Waiting on customer, Not sent yet. Search by name, order number or the last 4
+  digits of the phone.
+- **Right:** the chosen customer's texts both ways, in order. Each of ours says whether it was
+  queued, sent, delivered or cancelled, and why it was cancelled. Above it the buttons (ask to
+  confirm, customer confirmed, mark done, open order), below it the reply box, then the order
+  and its cases.
+- **On a phone:** the list first; tap a customer for the thread; "All messages" goes back.
+- "Our texts by status" and "Texts from unknown numbers" sit under the list.
+- Old links to Conversations still work and open the same customer on Messages.
 
 Nothing to set up: upload the zip, run `install` and `doctor` as in §10.12.
 

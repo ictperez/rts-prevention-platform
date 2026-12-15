@@ -28,7 +28,7 @@ $textTotal = array_sum(array_map('intval', $messageCounts)); ?>
       <span class="stat-icon"><?= T::icon('flag') ?></span>
       <span class="stat-n"><?= $highCritical ?></span>
       <span class="stat-k">High or critical risk</span></a>
-    <a class="stat" href="/conversations">
+    <a class="stat" href="/messages?show=attention">
       <span class="stat-icon"><?= T::icon('chat') ?></span>
       <span class="stat-n"><?= $chats ?></span>
       <span class="stat-k">Waiting for a reply</span></a>

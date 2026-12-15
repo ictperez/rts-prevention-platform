@@ -249,19 +249,25 @@ instead of the product. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.10.
 **Two texts on (2026-12-15).** Only the first text and the shipped text are on
 after `install` (unless staff changed one); SMS templates and Automations list
 On and Off apart; supervisors create texts and automations on those screens;
-an admin can cancel every queued text (Texts sent, or `outbox:cancel-queued
---confirm`). Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.11.
+texts waiting to go are kept in the current wording by themselves (§10.14). Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.11.
 
 **Texts by area (2026-12-15).** Every text has a Tagalog wording (Luzon,
 Palawan) and an English one (the Visayas, Mindanao, Romblon, Marinduque,
 Masbate, and unknown provinces); each area and each customer can be switched.
 Any text or automation can be removed, built-in ones restored; an admin can
-queue cancelled texts again with the new wording where they still fit the
-order. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.12.
+texts cancelled earlier are queued again with the new wording where they still
+fit the order. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.12.
 
 **Sorting by heading (2026-12-15).** On Orders, click Order, Risk, To collect
 or Placed to sort; click again to reverse. Phones get the same buttons above
 the list. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.13.
+
+**Messages, and waiting texts in the current wording (2026-12-15).**
+Conversations and Texts sent are one Messages screen: customers on the left,
+each one's texts both ways on the right, with every text's status. Texts still
+waiting to go take the current wording by themselves at `install` and every
+Pancake sync; the "cancel queued" and "send again" buttons are gone. Owner
+steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.14.
 
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume

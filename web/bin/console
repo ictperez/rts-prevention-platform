@@ -47,6 +47,7 @@ switch ($command) {
         if (($cleaned = $app->stores->normalizeLegacyKeys()) > 0) {
             echo "store sources: older kinds (order source ids, UTM, ads) cleared; account names kept as page names\n";
         }
+        echo queuedTextsLine($app->queuedTexts->refresh($now), true);
         echo "schema applied, default template and automation present\n";
         break;
 
@@ -265,32 +266,6 @@ switch ($command) {
     case 'orders:clear-source':
         exit(clearSourceOrders($app, array_slice($argv, 2), $now));
 
-    case 'outbox:cancel-queued':
-        // Owner, 2026-12-15: cancel the texts queued with old wording.
-        $queued = (int) ($app->messages->countsByStatus()['QUEUED'] ?? 0);
-        if (!in_array('--confirm', array_slice($argv, 2), true)) {
-            printf("%d text(s) queued. Nothing changed. Run again with --confirm to cancel them all.\n", $queued);
-            break;
-        }
-        $n = $app->messages->cancelAllQueued('cancelled from the console: clearing queued texts');
-        printf("cancelled %d queued text(s). They stay listed as cancelled; sent texts were not touched.\n", $n);
-        break;
-
-    case 'outbox:resend-cancelled':
-        // Owner, 2026-12-15: queue today's wording again for the texts
-        // "cancel queued" stopped, where it still fits the order.
-        $plan = $app->staffActions->resendPlan();
-        foreach ($plan['skipped'] as $why => $n) {
-            printf("left out: %d because %s\n", $n, $why);
-        }
-        if (!in_array('--confirm', array_slice($argv, 2), true)) {
-            printf("%d text(s) would be queued again. Nothing changed. Run again with --confirm to queue them.\n", count($plan['send']));
-            break;
-        }
-        $r = $app->staffActions->queueResend($now);
-        printf("queued %d text(s) again with the new wording; %d could not be made. Test mode or Live decides who receives them.\n", $r['queued'], $r['notSent']);
-        break;
-
     case 'pancake:shops':
     case 'pancake:probe':
     case 'pancake:sources':
@@ -338,12 +313,6 @@ switch ($command) {
           gates         show the safety flags and the active transport
 
         Stores:
-          outbox:cancel-queued [--confirm]
-                          cancel every text still waiting to go (shows the count; cancels only
-                          with --confirm). Sent texts are untouched; cancelled ones stay listed.
-          outbox:resend-cancelled [--confirm]
-                          queue today's wording again for texts cancel-queued stopped, where
-                          it still fits the order (first text: still New; shipped: still shipped)
           orders:clear-source "<page name>" ... [--confirm]
                           remove the stored orders from page/account names no longer used
                           (platform only; Pancake untouched). Shows what it would do;
@@ -980,6 +949,10 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
 {
     if (!$app->gates->pancakeAllowReads) {
         fwrite(STDERR, "PANCAKE_ALLOW_READS is closed: set it to true in .env to read from Pancake.\n");
+        if ($command === 'pancake:sync') {
+            // Nothing is read, but texts waiting to go still take today's wording.
+            echo queuedTextsLine($app->queuedTexts->refresh($now), false);
+        }
 
         return $command === 'pancake:sync' ? 0 : 1;   // a closed gate is not a cron failure
     }
@@ -1065,7 +1038,12 @@ function pancakeCommand(App $app, string $command, array $args, string $appRoot,
                     return 0;
                 }
                 $report = $sync->run($now);
+                // Texts still waiting to go take today's wording (owner, 2026-12-15).
+                $texts = queuedTextsLine($app->queuedTexts->refresh($now), false);
                 flock($lock, LOCK_UN);
+                if ($texts !== '') {
+                    printf("[%s UTC] %s", gmdate('Y-m-d H:i:s'), $texts);
+                }
                 // Quiet when nothing happened, so cron mail stays useful.
                 $busy = $report->listed > 0 || $report->stoppedBecause !== null || $report->refused !== [];
                 if ($busy || in_array('-v', $args, true)) {
@@ -1217,4 +1195,17 @@ function pancakeProbe(\Rts\Infrastructure\Pancake\PancakeClient $client, int $da
     echo "\nCompare each COD amount with the POS screen before running pancake:start.\n";
 
     return 0;
+}
+
+/** @param array{reworded: int, stopped: int, requeued: int} $r */
+function queuedTextsLine(array $r, bool $always): string
+{
+    if (!$always && $r['reworded'] + $r['stopped'] + $r['requeued'] === 0) {
+        return '';
+    }
+
+    return sprintf(
+        "queued texts: %d put in the current wording, %d queued again after being cancelled, %d stopped (text off or order moved on)\n",
+        $r['reworded'], $r['requeued'], $r['stopped'],
+    );
 }

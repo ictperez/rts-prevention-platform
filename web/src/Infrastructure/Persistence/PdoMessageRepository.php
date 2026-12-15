@@ -179,6 +179,24 @@ final class PdoMessageRepository implements MessageRepository
         return $this->cancelQueuedWhere('o.status = ?', 'QUEUED', MessageStatus::CANCELLED, $reason);
     }
 
+    public function waitingToGo(): array
+    {
+        return $this->db->pdo->query(
+            "SELECT o.* FROM sms_outbox o
+              WHERE o.status = 'QUEUED'
+                AND NOT EXISTS (
+                    SELECT 1 FROM gateway_outbound_queue g
+                     WHERE g.outbox_message_id = o.message_id AND g.state <> 'QUEUED'
+                )
+              ORDER BY o.created_at, o.message_id",
+        )->fetchAll();
+    }
+
+    public function cancelQueued(string $messageId, string $reason): bool
+    {
+        return $this->cancelQueuedWhere('o.message_id = ?', $messageId, MessageStatus::CANCELLED, $reason) === 1;
+    }
+
     /**
      * Cancels QUEUED outbox rows that no device has taken yet.
      *

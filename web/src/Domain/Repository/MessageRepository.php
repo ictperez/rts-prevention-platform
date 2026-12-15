@@ -97,6 +97,16 @@ interface MessageRepository
     public function cancelAllQueued(string $reason): int;
 
     /**
+     * Texts still waiting to go that no phone has taken yet, oldest first.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function waitingToGo(): array;
+
+    /** Cancels one text if it is still waiting and no phone has taken it. */
+    public function cancelQueued(string $messageId, string $reason): bool;
+
+    /**
      * Texts cancelled with a reason containing this text, oldest first.
      *
      * @return list<array<string,mixed>> outbox rows

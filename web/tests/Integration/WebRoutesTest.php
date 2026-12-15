@@ -60,7 +60,18 @@ final class WebRoutesTest extends TestCase
     /** A signed-in staff GET: the operator screens are not public. */
     private function get(string $path): array
     {
-        return $this->app->router()->dispatch('GET', $path, [], ['HTTP_COOKIE' => $this->staffCookie()]);
+        [$route, $query] = array_pad(explode('?', $path, 2), 2, '');
+
+        return $this->app->router()->dispatch('GET', $route, [], ['HTTP_COOKIE' => $this->staffCookie(), 'QUERY_STRING' => $query]);
+    }
+
+    /** Follows one redirect, as a browser would. */
+    private function follow(string $path): array
+    {
+        $first = $this->get($path);
+        self::assertContains($first['status'], [302, 303], "$path redirects");
+
+        return $this->get($first['headers']['Location']);
     }
 
     private ?string $cookie = null;
@@ -81,7 +92,7 @@ final class WebRoutesTest extends TestCase
     {
         foreach ([
             '/', '/orders', '/orders/ord_1', '/customers', '/messages',
-            '/templates', '/automations', '/interventions', '/conversations', '/changes', '/safety',
+            '/templates', '/automations', '/interventions', '/changes', '/safety',
         ] as $path) {
             $response = $this->get($path);
             self::assertSame(200, $response['status'], "$path did not render");
@@ -138,7 +149,7 @@ final class WebRoutesTest extends TestCase
     #[Test]
     public function every_staff_screen_renders_for_a_signed_in_person(): void
     {
-        foreach (['/', '/orders', '/orders/ord_1', '/conversations', '/interventions',
+        foreach (['/', '/orders', '/orders/ord_1', '/interventions',
             '/changes', '/customers', '/messages', '/templates', '/stores', '/automations', '/safety'] as $path) {
             $response = $this->get($path);
             self::assertSame(200, $response['status'], $path);
@@ -149,7 +160,7 @@ final class WebRoutesTest extends TestCase
     #[Test]
     public function headings_carry_no_caption_and_the_logo_no_tagline(): void
     {
-        foreach (['/', '/orders', '/orders/ord_1', '/conversations', '/interventions', '/changes', '/customers',
+        foreach (['/', '/orders', '/orders/ord_1', '/interventions', '/changes', '/customers',
             '/messages', '/templates', '/stores', '/automations', '/safety', '/staff', '/activity', '/account'] as $path) {
             $body = $this->get($path)['body'];
             self::assertStringNotContainsString('eyebrow', $body, $path);
@@ -295,12 +306,37 @@ final class WebRoutesTest extends TestCase
         );
 
         $conversation = $this->app->conversations->recent()[0];
-        $body = $this->get('/conversations/' . $conversation->conversationId)['body'];
+        $body = $this->follow('/conversations/' . $conversation->conversationId)['body'];
 
         self::assertStringContainsString('CANCELLATION_REQUEST', $body);
         self::assertStringContainsString('CANCEL', $body);
         self::assertStringContainsString('Not done automatically, because', $body);
         self::assertStringContainsString('NOT cancelled', $body);
+    }
+
+    #[Test]
+    public function conversations_and_texts_sent_are_one_messages_screen(): void
+    {
+        $this->app->inbound->process(
+            new \Rts\Domain\Messaging\InboundMessage('dmsg_2', '+639000000101', 'saan na po order ko', 1_700_000_100_000),
+            1_700_000_100_000,
+        );
+        $conversation = $this->app->conversations->recent()[0];
+
+        $list = $this->get('/messages');
+        self::assertSame(200, $list['status']);
+        self::assertStringContainsString('saan na po order ko', $list['body'], 'the latest text is previewed in the list');
+        self::assertStringContainsString('Needs reply', $list['body']);
+        self::assertStringContainsString('href="/messages"', $list['body'], 'one Messages item in the menu');
+        self::assertStringNotContainsString('>Conversations<', $list['body']);
+        self::assertStringNotContainsString('Texts sent', $list['body']);
+
+        $thread = $this->get('/messages?c=' . rawurlencode($conversation->customerId));
+        self::assertStringContainsString('class="bubble in"', $thread['body']);
+        self::assertStringContainsString('/conversations/' . $conversation->conversationId . '/reply', $thread['body'], 'replies still go to the conversation');
+        self::assertSame(1, preg_match_all('/class="inbox-item[ "]/', $this->get('/messages?show=attention')['body']));
+        self::assertStringContainsString('No match', $this->get('/messages?q=nobody-by-this-name')['body']);
+        self::assertSame('/messages?show=attention', $this->get('/conversations?show=attention')['headers']['Location'], 'old links still land');
     }
 
     #[Test]
@@ -334,7 +370,7 @@ final class WebRoutesTest extends TestCase
         );
 
         $conversation = $this->app->conversations->recent()[0];
-        $body = $this->get('/conversations/' . $conversation->conversationId)['body'];
+        $body = $this->follow('/conversations/' . $conversation->conversationId)['body'];
 
         self::assertStringNotContainsString('<script>alert(1)</script>', $body);
         self::assertStringContainsString('&lt;script&gt;', $body);

@@ -482,28 +482,65 @@ final class StaffActionsTest extends TestCase
     }
 
     #[Test]
-    public function cancelled_texts_are_queued_again_with_the_new_wording_only_where_they_still_fit(): void
+    public function texts_cancelled_by_the_old_button_are_queued_again_internally_only_where_they_still_fit(): void
     {
-        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
         $this->order();                                   // stays New: gets the first text again
         $this->app(self::NOW)->customers->save(new \Rts\Domain\Order\Customer('cus_2', 'Ana Cruz', '+639000000202'));
         $this->order('ord_2', customerId: 'cus_2');       // moves on: nothing again
-        self::assertTrue($this->post(self::NOW, $admin, '/messages/cancel-queued', ['confirm' => 'yes'])['ok']);
         $app = $this->app(self::NOW);
+        // What the removed "Cancel all queued texts" button left behind.
+        self::assertSame(2, $app->messages->cancelAllQueued('cancelled by owner@example.test: clearing queued texts'));
         $o2 = $app->orders->find('ord_2');
         $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::DELIVERED, $o2->riskLevel, $o2->codAmount, $o2->currency,
             $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
 
-        $plan = $app->staffActions->resendPlan();
-        self::assertCount(1, $plan['send']);
-        self::assertSame(['the order has moved on' => 1], $plan['skipped']);
-
-        self::assertFalse($this->post(self::NOW, $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test'), '/messages/resend-cancelled', ['confirm' => 'yes'])['ok'], 'an admin decides');
-        self::assertTrue($this->post(self::NOW, $admin, '/messages/resend-cancelled', ['confirm' => 'yes'])['ok']);
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 1], $app->queuedTexts->refresh(self::NOW));
         $row = $this->db->pdo->query("SELECT status, body FROM sms_outbox WHERE message_id = 'msg_ORDER_CONFIRMATION_ord_1_resent'")->fetch();
         self::assertSame('QUEUED', $row['status'], 'sending is closed in this test, so it waits');
         self::assertStringContainsString('natanggap na po namin', $row['body'], 'today\'s wording, in the customer\'s language');
-        self::assertCount(0, $this->app(self::NOW)->staffActions->resendPlan()['send'], 'once only');
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], $this->app(self::NOW)->queuedTexts->refresh(self::NOW), 'once only');
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_2' AND status <> 'CANCELLED'")->fetchColumn());
+    }
+
+    #[Test]
+    public function queued_texts_take_the_current_wording_by_themselves_and_the_buttons_are_gone(): void
+    {
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
+        $this->order();                                   // Luzon: queued in Tagalog
+        $this->order('ord_2');                            // will move on
+        $this->order('ord_3');
+        $app = $this->app(self::NOW);
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], $app->queuedTexts->refresh(self::NOW), 'nothing changed: left alone');
+
+        // Luzon switched to English: the waiting text follows.
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/areas', ['area' => 'Luzon', 'language' => 'en-PH'])['ok']);
+        $o2 = $app->orders->find('ord_2');
+        $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::ORDER_PACKED, $o2->riskLevel, $o2->codAmount, $o2->currency,
+            $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
+        $r = $this->app(self::NOW)->queuedTexts->refresh(self::NOW);
+        self::assertSame(['reworded' => 2, 'stopped' => 1, 'requeued' => 0], $r);
+        $status = fn (string $id): string => (string) $this->db->pdo->query("SELECT status || ' ' || detail FROM sms_outbox WHERE message_id = '{$id}'")->fetchColumn();
+        self::assertStringStartsWith('CANCELLED replaced by the current wording', $status('msg_ORDER_CONFIRMATION_ord_1'));
+        self::assertStringStartsWith('CANCELLED the order has moved on', $status('msg_ORDER_CONFIRMATION_ord_2'));
+        self::assertStringStartsWith('QUEUED', $status('msg_ORDER_CONFIRMATION_ord_1_resent'));
+        self::assertStringContainsString('we have received your order',
+            (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE message_id = 'msg_ORDER_CONFIRMATION_ord_1_resent'")->fetchColumn());
+
+        // Back to Tagalog: a second new id, never a reused one.
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/areas', ['area' => 'Luzon', 'language' => 'fil-PH'])['ok']);
+        self::assertSame(2, $this->app(self::NOW)->queuedTexts->refresh(self::NOW)['reworded']);
+        self::assertStringStartsWith('QUEUED', $status('msg_ORDER_CONFIRMATION_ord_1_resent2'));
+
+        // Switched off: the waiting texts are stopped.
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . OrderConfirmationTemplate::TEMPLATE_ID, ['enabled' => '0'])['ok']);
+        self::assertSame(2, $this->app(self::NOW)->queuedTexts->refresh(self::NOW)['stopped']);
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE status = 'QUEUED'")->fetchColumn());
+
+        // The two buttons are no longer on the page.
+        $page = $this->app(self::NOW)->router()->dispatch('GET', '/messages', [], $admin);
+        self::assertStringNotContainsString('cancel-queued', $page['body']);
+        self::assertStringNotContainsString('resend-cancelled', $page['body']);
     }
 
     #[Test]
@@ -532,25 +569,6 @@ final class StaffActionsTest extends TestCase
 
         self::assertFalse($result['ok']);
         self::assertStringContainsString('is off', $result['message']);
-    }
-
-    #[Test]
-    public function an_admin_can_cancel_every_queued_text_and_each_stays_listed_as_cancelled(): void
-    {
-        $this->order();
-        $this->order('ord_2');
-        self::assertSame(2, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE status = 'QUEUED'")->fetchColumn(), 'sending is closed, so they wait');
-
-        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
-        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
-        self::assertFalse($this->post(self::NOW, $lead, '/messages/cancel-queued', ['confirm' => 'yes'])['ok'], 'an admin\'s call');
-        self::assertFalse($this->post(self::NOW, $admin, '/messages/cancel-queued')['ok'], 'needs the tick');
-        $result = $this->post(self::NOW, $admin, '/messages/cancel-queued', ['confirm' => 'yes']);
-
-        self::assertTrue($result['ok'], $result['message']);
-        self::assertStringStartsWith('2 queued texts cancelled', $result['message']);
-        self::assertSame(['CANCELLED' => 2], array_map('intval', array_column($this->db->pdo->query('SELECT status, COUNT(*) n FROM sms_outbox GROUP BY status')->fetchAll(\PDO::FETCH_ASSOC), 'n', 'status')));
-        self::assertSame('2 texts cancelled', $this->db->pdo->query("SELECT detail FROM staff_audit WHERE action = 'CANCEL_QUEUED_TEXTS'")->fetchColumn());
     }
 
     #[Test]

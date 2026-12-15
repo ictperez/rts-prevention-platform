@@ -52,7 +52,7 @@ foreach ($reasons as $r) {
         <button class="btn <?= $elevated ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
       </form>
       <?php if ($conversation !== null): ?>
-        <a class="btn" href="/conversations/<?= T::e($conversation->conversationId) ?>"><?= T::icon('chat') ?>Open conversation</a>
+        <a class="btn" href="<?= T::e(\Rts\Application\Controllers::threadLink($conversation->customerId, $conversation->conversationId)) ?>"><?= T::icon('chat') ?>Open messages</a>
       <?php endif; ?>
       <?php foreach ($reasons as $r): if (str_ends_with((string) $r['code'], '_CORRECTION_PENDING')): ?>
         <a class="btn" href="/changes"><?= T::icon('edit') ?>Open corrections</a>

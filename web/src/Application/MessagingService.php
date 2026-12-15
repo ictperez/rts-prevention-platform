@@ -81,16 +81,34 @@ final class MessagingService
      */
     public function sendTemplatedAs(Order $order, TemplateCategory $category, string $messageId, int $nowMillis): AwarenessResult
     {
-        $language = $this->languageFor($order)['language'];
-        // The customer's wording first; the other one when theirs is off or
-        // missing, rather than sending nothing.
-        $template = $this->templates->activeFor($category, $language)
-            ?? $this->templates->activeFor($category, TextLanguage::other($language));
+        $template = $this->templateFor($order, $category);
         if ($template === null) {
             return AwarenessResult::notSent(sprintf('no enabled %s template', $category->value));
         }
 
         return $this->sendWith($template, $order, $messageId, $nowMillis);
+    }
+
+    /**
+     * What this order's text of this category would say if it were made now,
+     * without sending anything: null when the text is off or cannot be made.
+     * Lets a text still waiting to go be compared with today's wording.
+     */
+    public function wouldSay(Order $order, TemplateCategory $category): ?string
+    {
+        $template = $this->templateFor($order, $category);
+        $render = $template !== null ? $this->renderFor($template, $order) : null;
+
+        return $render !== null && $render->ok ? $render->body : null;
+    }
+
+    /** The customer's wording first; the other one when theirs is off or missing. */
+    private function templateFor(Order $order, TemplateCategory $category): ?SmsTemplate
+    {
+        $language = $this->languageFor($order)['language'];
+
+        return $this->templates->activeFor($category, $language)
+            ?? $this->templates->activeFor($category, TextLanguage::other($language));
     }
 
     /**
@@ -150,21 +168,7 @@ final class MessagingService
             return AwarenessResult::notSent('no customer record for this order');
         }
 
-        $render = $this->renderer->render($template, [
-            'store_name' => $this->brandFor($order->orderId),
-            // The old name, until `install` has renamed it in stored templates.
-            'brand_name' => $this->brandFor($order->orderId),
-            'customer_name' => $customer->name,
-            'order_number' => $order->pancakeOrderId ?? $order->orderId,
-            'item_summary' => $this->stores?->hidesItemsForOrder($order->orderId) === true
-                ? $order->privateItemSummary()
-                : $order->itemSummary(),
-            'total_payable' => $order->totalPayable(),
-            'delivery_address' => $order->shortAddress(),
-            'support_contact' => $this->supportContact,
-            'tracking_number' => $order->waybillNo,
-            'full_address' => trim($order->addressLine . ', ' . $order->shortAddress(), ', '),
-        ]);
+        $render = $this->renderFor($template, $order);
 
         if (!$render->ok) {
             // The render failed, so the send fails with it (§7.4).
@@ -186,5 +190,29 @@ final class MessagingService
         ]);
 
         return AwarenessResult::dispatched($render, $result);
+    }
+
+    private function renderFor(SmsTemplate $template, Order $order): ?\Rts\Domain\Template\RenderResult
+    {
+        $customer = $this->customers->find($order->customerId);
+        if ($customer === null) {
+            return null;
+        }
+
+        return $this->renderer->render($template, [
+            'store_name' => $this->brandFor($order->orderId),
+            // The old name, until `install` has renamed it in stored templates.
+            'brand_name' => $this->brandFor($order->orderId),
+            'customer_name' => $customer->name,
+            'order_number' => $order->pancakeOrderId ?? $order->orderId,
+            'item_summary' => $this->stores?->hidesItemsForOrder($order->orderId) === true
+                ? $order->privateItemSummary()
+                : $order->itemSummary(),
+            'total_payable' => $order->totalPayable(),
+            'delivery_address' => $order->shortAddress(),
+            'support_contact' => $this->supportContact,
+            'tracking_number' => $order->waybillNo,
+            'full_address' => trim($order->addressLine . ', ' . $order->shortAddress(), ', '),
+        ]);
     }
 }

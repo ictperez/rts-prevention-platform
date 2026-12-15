@@ -185,6 +185,7 @@ final class Controllers
         $router->get('/automations', $staff($this->automations(...)));
         $router->get('/automations/{automationId}', $staff($this->automationEdit(...)));
         $router->get('/interventions', $staff($this->interventions(...)));
+        // Conversations and Texts sent are one screen since 2026-12-15; old links still work.
         $router->get('/conversations', $staff($this->conversations(...)));
         $router->get('/conversations/{conversationId}', $staff($this->conversation(...)));
         $router->get('/changes', $staff($this->changes(...)));
@@ -209,8 +210,6 @@ final class Controllers
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
         $router->post('/customers/{customerId}/language', $act($this->postCustomerLanguage(...)));
         $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
-        $router->post('/messages/cancel-queued', $act($this->postCancelQueued(...)));
-        $router->post('/messages/resend-cancelled', $act($this->postResendCancelled(...)));
         $router->post('/templates/new', $act($this->postNewTemplate(...)));
         $router->post('/templates/restore', $act($this->postRestoreTemplates(...)));
         $router->post('/templates/areas', $act($this->postAreaLanguage(...)));
@@ -416,33 +415,36 @@ final class Controllers
         ]));
     }
 
-    private function messages(): array
+    /**
+     * Messages: customers on the left, the chosen one's texts both ways on the
+     * right (owner, 2026-12-15). Replaces Conversations and Texts sent.
+     */
+    private function messages(array $params = [], array $body = [], array $server = []): array
     {
-        return Response::html(Template::page('messages', 'Messages', [
-            'inbound' => $this->app->messages->recentInbound(50),
+        $query = $this->queryOf($server);
+        $tab = (string) ($query['show'] ?? 'all');
+        $tab = array_key_exists($tab, MessageInbox::TABS) ? $tab : 'all';
+        $search = mb_substr(trim((string) ($query['q'] ?? '')), 0, 80);
+        $list = $this->app->inbox->list($tab, $search);
+        $chosen = (string) ($query['c'] ?? '');
+        $thread = $chosen !== '' ? $this->app->inbox->thread($chosen, (string) ($query['conv'] ?? '')) : null;
+        $order = $thread['order'] ?? null;
+
+        return Response::html(Template::page('messages', $thread !== null ? $thread['customer']->name . ' · Messages' : 'Messages', [
+            'tab' => $tab,
+            'search' => $search,
+            'rows' => $list['rows'],
+            'tabCounts' => $list['counts'],
+            'chosen' => $chosen,
+            'thread' => $thread,
+            'order' => $order,
+            'assessment' => $order !== null ? $this->app->orders->latestRiskAssessment($order->orderId) : null,
+            'interventions' => $order !== null ? $this->app->interventions->forOrder($order->orderId) : [],
+            'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
             'counts' => $this->app->messages->countsByStatus(),
-            'transport' => $this->app->sms->transportName(),
-            'canAdmin' => $this->actor()->role->canAdminister(),
-            'resend' => $this->actor()->role->canAdminister() ? $this->app->staffActions->resendPlan() : null,
+            'quarantined' => $this->app->inboundMessages->quarantined(20),
+            'gates' => $this->app->gates->toArray(),
         ]));
-    }
-
-    private function postResendCancelled(array $params, array $body): array
-    {
-        $result = ($body['confirm'] ?? '') === 'yes'
-            ? $this->app->staffActions->resendCancelled($this->actor(), $this->now())
-            : ActionResult::refused('Tick the box to confirm.');
-
-        return $this->redirect('/messages', $result);
-    }
-
-    private function postCancelQueued(array $params, array $body): array
-    {
-        $result = ($body['confirm'] ?? '') === 'yes'
-            ? $this->app->staffActions->cancelAllQueued($this->actor(), $this->now())
-            : ActionResult::refused('Tick the box to confirm.');
-
-        return $this->redirect('/messages', $result);
     }
 
     /** @param array<string,mixed> $server */
@@ -774,45 +776,15 @@ final class Controllers
     }
 
     /** @param array<string,mixed> $server */
+    /** The old Conversations list: now the Messages screen, same tab. */
     private function conversations(array $params, array $body = [], array $server = []): array
     {
-        $filter = (string) ($this->queryOf($server)['show'] ?? 'attention');
-        $filter = in_array($filter, ['attention', 'waiting', 'done', 'all'], true) ? $filter : 'attention';
-        $all = $this->app->conversations->recent(300);
-        $counts = ['attention' => 0, 'waiting' => 0, 'done' => 0, 'all' => count($all)];
-        $shown = [];
-        foreach ($all as $c) {
-            $bucket = $c->state->needsAttention() ? 'attention'
-                : ($c->state === \Rts\Domain\Conversation\ConversationState::PENDING_CUSTOMER ? 'waiting' : 'done');
-            $counts[$bucket]++;
-            if ($filter === 'all' || $filter === $bucket) {
-                $shown[] = $c;
-            }
-        }
-        $orders = [];
-        foreach ($shown as $c) {
-            if ($c->orderId !== null) {
-                $orders[$c->orderId] ??= $this->app->orders->find($c->orderId);
-            }
-        }
+        $show = (string) ($this->queryOf($server)['show'] ?? 'attention');
 
-        return Response::html(Template::page('conversations', 'Conversations', [
-            'conversations' => $shown,
-            'filter' => $filter,
-            'counts' => $counts,
-            'orders' => $orders,
-            'customers' => $this->customerIndex(),
-            'quarantined' => $this->app->inboundMessages->quarantined(20),
-        ]));
+        return Response::redirect('/messages' . (in_array($show, ['attention', 'waiting'], true) ? '?show=' . $show : ''));
     }
 
-    /**
-     * One thread, with the order beside it.
-     *
-     * §9.5: staff see the conversation next to the order timeline, risk score
-     * and reasons. Context is what makes an operator's reply effective - a
-     * message read without the order's state behind it is a guess.
-     */
+    /** An old conversation link: the customer's thread on the Messages screen. */
     private function conversation(array $params): array
     {
         $conversation = $this->app->conversations->find($params['conversationId'] ?? '');
@@ -822,37 +794,13 @@ final class Controllers
             ]), 404);
         }
 
-        $order = $conversation->orderId === null ? null : $this->app->orders->find($conversation->orderId);
-        $customer = $this->app->customers->find($conversation->customerId);
+        return Response::redirect(self::threadLink($conversation->customerId, $conversation->conversationId));
+    }
 
-        // The thread as the customer saw it: their messages and ours, in time order.
-        $outbound = $order !== null
-            ? $this->app->messages->outboxForOrder($order->orderId)
-            : ($customer !== null ? $this->app->messages->outboxForCustomer($customer->customerId) : []);
-        $thread = [];
-        foreach ($this->app->conversations->messages($conversation->conversationId) as $m) {
-            $thread[] = ['at' => $m->createdAtMillis, 'in' => $m->isInbound(), 'message' => $m];
-        }
-        foreach ($outbound as $row) {
-            $thread[] = ['at' => (int) $row['created_at'], 'in' => false, 'row' => $row];
-        }
-        usort($thread, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
-
-        return Response::html(Template::page('conversation', 'Conversation', [
-            'conversation' => $conversation,
-            'messages' => $this->app->conversations->messages($conversation->conversationId),
-            'thread' => $thread,
-            'customer' => $customer,
-            'order' => $order,
-            'assessment' => $order === null
-                ? null
-                : $this->app->orders->latestRiskAssessment($order->orderId),
-            'interventions' => $order === null
-                ? []
-                : $this->app->interventions->forOrder($order->orderId),
-            'storeName' => $order === null ? null : $this->app->stores->storeNameForOrder($order->orderId),
-            'gates' => $this->app->gates->toArray(),
-        ]));
+    /** Where one customer's texts are shown. */
+    public static function threadLink(string $customerId, ?string $conversationId = null): string
+    {
+        return '/messages?' . http_build_query(array_filter(['c' => $customerId, 'conv' => $conversationId], static fn ($v): bool => $v !== null && $v !== ''));
     }
 
     /** The approval queue: proposals waiting for a person. */
@@ -953,7 +901,9 @@ final class Controllers
         $id = (string) ($params['conversationId'] ?? '');
         $result = $this->app->staffActions->reply($this->actor(), $id, mb_substr((string) ($body['text'] ?? ''), 0, 1000), $this->now());
 
-        return $this->back($body, '/conversations/' . rawurlencode($id), $result);
+        $c = $this->app->conversations->find($id);
+
+        return $this->back($body, $c !== null ? self::threadLink($c->customerId, $c->conversationId) : '/messages', $result);
     }
 
     private function postConversationState(array $params, array $body): array
@@ -961,7 +911,9 @@ final class Controllers
         $id = (string) ($params['conversationId'] ?? '');
         $result = $this->app->staffActions->setConversationState($this->actor(), $id, ($body['resolved'] ?? '') === '1', $this->now());
 
-        return $this->back($body, '/conversations/' . rawurlencode($id), $result);
+        $c = $this->app->conversations->find($id);
+
+        return $this->back($body, $c !== null ? self::threadLink($c->customerId, $c->conversationId) : '/messages', $result);
     }
 
     private function postOptOut(array $params, array $body): array

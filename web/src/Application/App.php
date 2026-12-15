@@ -112,6 +112,12 @@ final class App
     public readonly StaffAuditLog $staffAudit;
     public readonly \Rts\Infrastructure\Persistence\SourceOrderPurge $sourcePurge;
     public readonly StaffActions $staffActions;
+
+    /** Keeps texts still waiting to go in today's wording. */
+    public readonly QueuedTexts $queuedTexts;
+
+    /** The Messages screen: every customer's texts, both ways. */
+    public readonly MessageInbox $inbox;
     public readonly SmartSearch $search;
     public readonly \Rts\Infrastructure\Persistence\CustomerDirectory $customerDirectory;
     public readonly \Rts\Infrastructure\Persistence\RemovedDefaults $removedDefaults;
@@ -267,6 +273,8 @@ final class App
         $this->search = new SmartSearch($this);
         $this->customerDirectory = new \Rts\Infrastructure\Persistence\CustomerDirectory($db);
         $this->staffActions = new StaffActions($this);
+        $this->queuedTexts = new QueuedTexts($this);
+        $this->inbox = new MessageInbox($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,
             $this->gatewayTraffic,

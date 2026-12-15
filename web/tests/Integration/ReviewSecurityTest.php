@@ -217,7 +217,7 @@ final class ReviewSecurityTest extends TestCase
         // book. The customer page uses its own layout for exactly this reason.
         $body = $this->get('/review/' . $this->mint()->rawToken)['body'];
 
-        foreach (['/orders', '/customers', '/interventions', '/conversations', '/changes', '/safety'] as $route) {
+        foreach (['/orders', '/customers', '/interventions', '/conversations', '/messages', '/changes', '/safety'] as $route) {
             self::assertStringNotContainsString('href="' . $route . '"', $body, "leaked link: $route");
         }
     }

@@ -52,7 +52,7 @@ $finished = $stats['delivered'] + $stats['returned'];
       <?php else: ?>
         <ul class="result-list">
           <?php foreach ($conversations as $cv): ?>
-            <li><a href="/conversations/<?= T::e(rawurlencode($cv->conversationId)) ?>"><?= T::icon('chat') ?><span>
+            <li><a href="<?= T::e(\Rts\Application\Controllers::threadLink($cv->customerId, $cv->conversationId)) ?>"><?= T::icon('chat') ?><span>
               <strong><?= T::e(['PENDING_STAFF' => 'Needs a reply', 'PENDING_CUSTOMER' => 'Waiting on the customer', 'RESOLVED' => 'Done', 'OPEN' => 'Open'][$cv->state->value] ?? T::words($cv->state->value)) ?></strong>
               <span class="muted tiny"><?= $cv->lastInboundAtMillis !== null ? 'Last reply ' . T::e(T::ago($cv->lastInboundAtMillis, $now)) : 'No reply yet' ?></span></span></a></li>
           <?php endforeach; ?>
