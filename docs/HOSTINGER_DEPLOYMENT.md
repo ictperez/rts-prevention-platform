@@ -884,3 +884,79 @@ cd ~/rts-app && php bin/console outbox:cancel-queued --confirm
 ```
 
 cancels them. Install as in §10.2.
+
+### 10.12 Texts by area, removing any text or automation, sending cancelled texts again (2026-12-15)
+
+The owner: *"all luzon customers should get the tagalog message and all visayas and mindanao
+location should receive the english message"*, *"for Palawan, use tagalog. Romblon, Marinduque,
+Masbate in english"*, *"a switcher if we want to switch back to tagalog dialect for non-luzon
+customers and vice-versa"*, *"function where we can delete an sms template and automation"*, and
+*"for all cancelled queued messages, can we queue the new sms template to the existing orders
+synced right now?"*
+
+**Every text has two wordings.** Each card on **SMS templates** shows the Tagalog wording
+(Luzon) beside the English one (the Visayas and Mindanao). `install` adds the missing wording
+of every built-in text: a Tagalog first text ("natanggap na po namin ang order...") and an
+English one for each status text. A new wording starts on or off as its text is, and is never
+longer in SMS parts than the other. One switch turns both wordings of a text on or off.
+
+**Which wording a customer gets** is decided from the order's delivery province, at the moment
+the text is made:
+
+| Province | Wording |
+| --- | --- |
+| Luzon, including Metro Manila and Palawan | Tagalog |
+| The Visayas and Mindanao, plus Romblon, Marinduque and Masbate | English |
+| Missing, or a name not on the official province list | English |
+
+- **Switch an area:** the box at the top of SMS templates sets Luzon, the Visayas and Mindanao
+  each to Tagalog or English (`SUPERVISOR` and up, logged). The four exceptions above stay as
+  they are whatever the area is set to.
+- **Switch one customer:** on the customer's page, under **Language of texts**, choose "Always
+  Tagalog" or "Always English" (`AGENT` and up, logged). That wins over the area. "By their
+  province" goes back to the area.
+- The order page shows which wording the customer gets and why, under **Texts in**.
+- If a text has only one wording, everyone gets that one. **Add Tagalog wording** or **Add
+  English wording** on its card writes the other.
+- This chooses wording only. Who is texted, how often, and the risk score are unchanged.
+
+**New text** now has a Tagalog box and an English box. Fill in both, or one; leave the other
+box as it starts, and everyone gets the one you wrote.
+
+**Removing.** Every text and every automation can now be removed, built-in ones included
+(`SUPERVISOR` and up, with a box to tick; logged):
+
+- **Remove this text** removes both wordings. It is refused while an automation sends the text,
+  and names that automation: remove or change the automation first.
+- **Remove the English wording** (or Tagalog) removes one; everyone then gets the other.
+- **Remove** on an automation's card, or on its page. Its past runs stay in the log.
+- A removed built-in text or automation stays removed through `install`. **Bring them back**,
+  at the bottom of SMS templates or Automations, restores every removed built-in as first
+  shipped.
+- Removing the first text or its automation stops first texts altogether. `doctor` then shows a
+  WARN, not a FAIL.
+
+**Sending cancelled texts again** (`ADMIN`). After **Cancel all queued texts**, **Texts sent**
+shows **Send cancelled texts again with the new wording**, with how many would go and how many
+are left out and why. It queues today's wording, in each customer's language, once per text,
+only where it still fits the order:
+
+- the first text, to an order still at New;
+- the shipped text, to an order still shipped with a tracking number;
+- nothing to a delivered, returned or cancelled order, or to an order that already got the
+  text again.
+
+Test mode or Live still decides who receives them. From SSH:
+
+```
+cd ~/rts-app && php bin/console outbox:resend-cancelled
+```
+
+shows the count and changes nothing;
+
+```
+cd ~/rts-app && php bin/console outbox:resend-cancelled --confirm
+```
+
+queues them. Install as in §10.2.
+

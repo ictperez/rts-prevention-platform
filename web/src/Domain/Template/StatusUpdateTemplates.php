@@ -96,10 +96,17 @@ final class StatusUpdateTemplates
         . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, bisitahin lang po ang '
         . '{{website}}. Salamat po!';
 
-    /** @return list<SmsTemplate> */
+    /**
+     * Every built-in status text, both wordings: Tagalog first, then the
+     * English one for customers in the Visayas and Mindanao (owner,
+     * 2026-12-15). The English wording of a text shares its name and its
+     * on/off state.
+     *
+     * @return list<SmsTemplate>
+     */
     public static function all(int $nowMillis): array
     {
-        return [
+        $tagalog = [
             self::processing($nowMillis),
             self::packed($nowMillis),
             self::courierReceived($nowMillis),
@@ -107,6 +114,40 @@ final class StatusUpdateTemplates
             self::cancelled($nowMillis),
             self::confirmationRequest($nowMillis),
         ];
+
+        return array_merge($tagalog, array_map(self::english(...), $tagalog));
+    }
+
+    /**
+     * The English wordings, as plain and polite as the Tagalog ones and no
+     * longer in SMS parts. Keyed by the Tagalog template id.
+     */
+    public const ENGLISH_BODIES = [
+        self::PROCESSING => '{{store_name}}: Hello {{customer_name}}, your order {{order_number}} is confirmed '
+            . 'and we are now preparing it. If you need to change anything, just reply here.',
+        self::PACKED => '{{store_name}}: Hello {{customer_name}}, your order {{order_number}} is packed '
+            . 'and waiting for the courier. Please prepare {{total_payable}} for payment on delivery.',
+        self::COURIER_RECEIVED => '{{store_name}}: Hello {{customer_name}}, your order {{order_number}} has been shipped '
+            . 'with J&T Express. Tracking number: {{tracking_number}}. Please prepare {{total_payable}} '
+            . 'and answer the rider\'s call. J&T will text you the next update. Thank you.',
+        self::DELIVERED => '{{store_name}}: Hello {{customer_name}}, your order {{order_number}} has been delivered. '
+            . 'Thank you very much for your purchase! For questions, just reply here.',
+        self::CANCELLED => '{{store_name}}: Hello {{customer_name}}, your order {{order_number}} has been cancelled. '
+            . 'If you would like to order again, just reply here. Thank you.',
+        self::CONFIRMATION_REQUEST => '{{store_name}}: Hello {{customer_name}}, please confirm your order {{order_number}}: '
+            . '{{item_summary}}, {{total_payable}} to pay on delivery, to be delivered to {{full_address}}. '
+            . 'If everything is correct, reply YES. If something is wrong, reply with the correct details. Thank you.',
+    ];
+
+    public static function english(SmsTemplate $tagalog): SmsTemplate
+    {
+        return new SmsTemplate(
+            TextLanguage::idFor(TextLanguage::groupOf($tagalog->templateId), TextLanguage::ENGLISH),
+            $tagalog->category, $tagalog->name, $tagalog->description, TextLanguage::ENGLISH,
+            self::ENGLISH_BODIES[$tagalog->templateId], $tagalog->variables, $tagalog->messageClass,
+            $tagalog->expectedReplyContext, $tagalog->enabled, $tagalog->maxLength, 1,
+            $tagalog->createdAtMillis, $tagalog->updatedAtMillis, 'system',
+        );
     }
 
     public const CONFIRMATION_REQUEST = 'tpl_order_review_fil_ph';

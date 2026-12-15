@@ -392,7 +392,8 @@ final class PancakeSyncTest extends TestCase
 
         $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3001'), 'body', 'message_id');
         self::assertStringContainsString('JT900001', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
-        self::assertStringContainsString('Ang J&T na po ang magte-text ng susunod na update', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
+        // "Sample Province" is on no list, so the English wording (owner, 2026-12-15).
+        self::assertStringContainsString('J&T will text you the next update', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
         self::assertStringContainsString('order 3001', $bodies['msg_ORDER_CONFIRMATION_ord_pk_3001'], 'the customer sees the Pancake number');
         self::assertCount(2, $this->transport->sentMessages(), 'two texts, no repeats');
         self::assertSame(LifecycleState::DELIVERED, $this->app->orders->find('ord_pk_3001')->lifecycleState, 'the status still follows Pancake');

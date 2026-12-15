@@ -91,6 +91,9 @@ final class Database
             'stores' => [
                 'hide_items' => 'INTEGER NOT NULL DEFAULT 0',
             ],
+            'customers' => [
+                'text_language' => 'TEXT NULL',
+            ],
         ];
 
         foreach ($expected as $table => $columns) {
@@ -124,7 +127,8 @@ final class Database
                 name TEXT NOT NULL,
                 phone_e164 TEXT NOT NULL,
                 suppressed INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                text_language TEXT NULL
             )',
 
             'CREATE TABLE IF NOT EXISTS orders (
@@ -701,6 +705,24 @@ final class Database
             // replaces the .env value of the same name; no row means the .env
             // value (or its safe default) applies. Changes are written to
             // staff_audit as well, so this table only ever holds the current value.
+            // Built-in texts and automations a person removed (owner,
+            // 2026-12-15), so `install` does not bring them back. Removing
+            // the row is how one is restored.
+            // The wording each island group gets (owner, 2026-12-15).
+            'CREATE TABLE IF NOT EXISTS area_languages (
+                island_group TEXT PRIMARY KEY,
+                language TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                updated_by TEXT NOT NULL
+            )',
+
+            'CREATE TABLE IF NOT EXISTS removed_defaults (
+                item_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                removed_at INTEGER NOT NULL,
+                removed_by TEXT NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS gate_settings (
                 name TEXT PRIMARY KEY,
                 value TEXT NOT NULL,

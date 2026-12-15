@@ -46,6 +46,7 @@ final class StaffActionsTest extends TestCase
         $this->db->migrate();
         $app = $this->app(self::NOW);
         $app->templates->save(OrderConfirmationTemplate::default(self::NOW));
+        $app->templates->save(OrderConfirmationTemplate::tagalog(self::NOW));
         foreach (StatusUpdateTemplates::all(self::NOW) as $template) {
             // The confirmation request ships off (owner, 2026-12-15); these
             // tests are about the button, so it is switched on here.
@@ -98,19 +99,19 @@ final class StaffActionsTest extends TestCase
         ];
     }
 
-    private function order(string $orderId = 'ord_1', string $amount = '1250.00', int $createdAt = self::NOW, string $addressLine = 'Blk 5 Lot 12 Rizal Street'): Order
+    private function order(string $orderId = 'ord_1', string $amount = '1250.00', int $createdAt = self::NOW, string $addressLine = 'Blk 5 Lot 12 Rizal Street', string $province = 'Metro Manila', string $customerId = 'cus_1'): Order
     {
         $order = new Order(
             orderId: $orderId,
-            customerId: 'cus_1',
+            customerId: $customerId,
             lifecycleState: LifecycleState::ORDER_CREATED,
             riskLevel: RiskLevel::NONE,
             codAmount: $amount,
             currency: 'PHP',
             addressLine: $addressLine,
             barangay: 'Poblacion',
-            cityMunicipality: 'Makati',
-            province: 'Metro Manila',
+            cityMunicipality: $province === 'Metro Manila' ? 'Makati' : 'Town',
+            province: $province,
             createdAtMillis: $createdAt,
             items: [['sku' => 'S1', 'name' => 'Earbuds', 'qty' => 1, 'unitPrice' => $amount]],
         );
@@ -365,17 +366,23 @@ final class StaffActionsTest extends TestCase
     {
         $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
         $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
-        $text = ['name' => 'Thank you note', 'language' => 'fil-PH', 'enabled' => '1', 'do' => 'save'];
+        $text = ['name' => 'Thank you note', 'enabled' => '1', 'do' => 'save', 'english' => ''];
 
-        self::assertFalse($this->post(self::NOW, $agent, '/templates/new', $text + ['body' => '{{store_name}}: Salamat po!'])['ok'], 'an agent cannot add texts');
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => 'Salamat po, {{customer_name}}!'])['ok'], 'the store name must lead');
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: {{promo_code}}'])['ok'], 'only listed variables');
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: see shop.example.ph'])['ok'], 'no links');
-        $made = $this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: Salamat po, {{customer_name}}, sa order {{order_number}}!']);
+        self::assertFalse($this->post(self::NOW, $agent, '/templates/new', $text + ['tagalog' => '{{store_name}}: Salamat po!'])['ok'], 'an agent cannot add texts');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', ['tagalog' => '', 'english' => ''] + $text)['ok'], 'one wording at least');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['tagalog' => 'Salamat po, {{customer_name}}!'])['ok'], 'the store name must lead');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['tagalog' => '{{store_name}}: {{promo_code}}'])['ok'], 'only listed variables');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['tagalog' => '{{store_name}}: see shop.example.ph'])['ok'], 'no links');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', ['english' => '{{store_name}}: see shop.example.ph'] + $text + ['tagalog' => '{{store_name}}: Salamat po!'])['ok'], 'no links in the English wording either');
+        $made = $this->post(self::NOW, $lead, '/templates/new', ['english' => '{{store_name}}: Thank you, {{customer_name}}, for order {{order_number}}!']
+            + $text + ['tagalog' => '{{store_name}}: Salamat po, {{customer_name}}, sa order {{order_number}}!']);
         self::assertTrue($made['ok'], $made['message']);
-        $custom = array_values(array_filter($this->app(self::NOW)->templates->all(), static fn ($t): bool => $t->name === 'Thank you note'))[0];
+        $wordings = array_values(array_filter($this->app(self::NOW)->templates->all(), static fn ($t): bool => $t->name === 'Thank you note'));
+        self::assertCount(2, $wordings, 'one text, two wordings');
+        $custom = array_values(array_filter($wordings, static fn ($t): bool => $t->language === 'fil-PH'))[0];
         self::assertSame(\Rts\Domain\Template\TemplateCategory::CUSTOM, $custom->category);
         self::assertTrue($custom->enabled);
+        $group = \Rts\Domain\Template\TextLanguage::groupOf($custom->templateId);
 
         $auto = ['name' => 'Thank on new order', 'trigger' => 'ORDER_CREATED', 'template_id' => $custom->templateId, 'enabled' => '1'];
         self::assertFalse($this->post(self::NOW, $agent, '/automations/new', $auto)['ok']);
@@ -385,24 +392,118 @@ final class StaffActionsTest extends TestCase
         self::assertTrue($made['ok'], $made['message']);
         self::assertMatchesRegularExpression('~^/automations/auto_c_[0-9a-f]{8}\?~', $made['location'], 'opens the new automation to add rules');
 
-        $this->order();
+        $this->order(); // Metro Manila: Tagalog
+        $this->app(self::NOW)->customers->save(new \Rts\Domain\Order\Customer('cus_2', 'Ana Cruz', '+639000000202'));
+        $this->order('ord_2', province: 'Cebu', customerId: 'cus_2'); // the Visayas: English
 
         $sent = $this->db->pdo->prepare('SELECT body FROM sms_outbox WHERE message_id = ?');
-        $sent->execute(['msg_' . $custom->templateId . '_ord_1']);
+        $sent->execute(['msg_' . $group . '_ord_1']);
         self::assertSame('VELOTIX: Salamat po, Maria Santos, sa order ord_1!', $sent->fetchColumn());
+        $sent->execute(['msg_' . $group . '_ord_2']);
+        self::assertSame('VELOTIX: Thank you, Ana Cruz, for order ord_2!', $sent->fetchColumn());
         self::assertSame(2, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_1'")->fetchColumn(), 'the first text and the new one');
 
-        // Removing: a text in use stays; built-in ones stay.
+        // Removing: a text an automation sends stays until that automation goes.
         $automationId = substr(explode('?', $made['location'])[0], strlen('/automations/'));
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . $custom->templateId . '/delete', ['confirm' => 'yes'])['ok'], 'used by an automation');
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok'], 'built-in');
-        self::assertFalse($this->post(self::NOW, $lead, '/automations/' . \Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED . '/delete', ['confirm' => 'yes'])['ok'], 'built-in');
+        $refused = $this->post(self::NOW, $lead, '/templates/' . $custom->templateId . '/delete', ['confirm' => 'yes']);
+        self::assertFalse($refused['ok'], 'used by an automation');
+        self::assertStringContainsString('Thank on new order', $refused['message']);
+        self::assertFalse($this->post(self::NOW, $agent, '/automations/' . $automationId . '/delete', ['confirm' => 'yes'])['ok'], 'an agent cannot remove');
         self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $automationId . '/delete', ['confirm' => 'yes'])['ok']);
         self::assertTrue($this->post(self::NOW, $lead, '/templates/' . $custom->templateId . '/delete', ['confirm' => 'yes'])['ok']);
-        self::assertNull($this->app(self::NOW)->templates->find($custom->templateId));
+        self::assertSame([], array_values(array_filter($this->app(self::NOW)->templates->all(), static fn ($t): bool => $t->name === 'Thank you note')), 'both wordings removed');
 
         $actions = $this->db->pdo->query("SELECT action FROM staff_audit WHERE action IN ('ADD_TEMPLATE','ADD_AUTOMATION','DELETE_TEMPLATE','DELETE_AUTOMATION') ORDER BY audit_id")->fetchAll(\PDO::FETCH_COLUMN);
         self::assertSame(['ADD_TEMPLATE', 'ADD_AUTOMATION', 'DELETE_AUTOMATION', 'DELETE_TEMPLATE'], $actions);
+    }
+
+    #[Test]
+    public function a_built_in_text_and_automation_can_be_removed_and_install_keeps_them_removed_until_brought_back(): void
+    {
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $packedAuto = \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_PACKED;
+        foreach (\Rts\Domain\Automation\DefaultAutomations::statusUpdates(self::NOW) as $a) {
+            $this->app(self::NOW)->automations->save($a);
+        }
+
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok'], 'its automation still sends it');
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $packedAuto . '/delete', ['confirm' => 'yes'])['ok']);
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok']);
+
+        $app = $this->app(self::NOW);
+        (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 1);
+        self::assertNull($app->templates->find(StatusUpdateTemplates::PACKED), 'install does not bring it back');
+        self::assertNull($app->templates->find('tpl_order_packed_en_ph'), 'nor its English wording');
+        self::assertNull($app->automations->find($packedAuto));
+
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/restore')['ok']);
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/restore')['ok']);
+        $app = $this->app(self::NOW);
+        self::assertNotNull($app->templates->find(StatusUpdateTemplates::PACKED));
+        self::assertNotNull($app->templates->find('tpl_order_packed_en_ph'));
+        self::assertNotNull($app->automations->find($packedAuto));
+
+        // One wording can go on its own; everyone then gets the other.
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/tpl_courier_received_en_ph/delete-wording', ['confirm' => 'yes'])['ok']);
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::COURIER_RECEIVED . '/delete-wording', ['confirm' => 'yes'])['ok'], 'not the last one');
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::COURIER_RECEIVED . '/wording', [
+            'language' => 'en-PH', 'do' => 'save',
+            'body' => '{{store_name}}: Hello {{customer_name}}, order {{order_number}} is with J&T, tracking {{tracking_number}}. Please prepare {{total_payable}}.',
+        ])['ok'], 'and can be written again');
+        self::assertTrue($this->app(self::NOW)->templates->find('tpl_courier_received_en_ph')->enabled, 'on, as the text is');
+    }
+
+    #[Test]
+    public function each_area_and_each_customer_can_be_switched_to_the_other_wording(): void
+    {
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        $this->app(self::NOW)->customers->save(new \Rts\Domain\Order\Customer('cus_2', 'Ana Cruz', '+639000000202'));
+        $this->app(self::NOW)->customers->save(new \Rts\Domain\Order\Customer('cus_3', 'Ben Reyes', '+639000000203'));
+
+        self::assertFalse($this->post(self::NOW, $agent, '/templates/areas', ['area' => 'Visayas', 'language' => 'fil-PH'])['ok'], 'a supervisor decides');
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/areas', ['area' => 'Visayas', 'language' => 'fil-PH'])['ok']);
+        // An agent sets one Luzon customer to English.
+        self::assertTrue($this->post(self::NOW, $agent, '/customers/cus_3/language', ['language' => 'en-PH'])['ok']);
+
+        $this->order('ord_1', province: 'Cebu', customerId: 'cus_2');     // the Visayas, now Tagalog
+        $this->order('ord_2', province: 'Masbate', customerId: 'cus_1');  // the owner's exception: English
+        $this->order('ord_3', province: 'Cavite', customerId: 'cus_3');   // Luzon, but this customer: English
+
+        $body = fn (string $o): string => (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE message_id = 'msg_ORDER_CONFIRMATION_{$o}'")->fetchColumn();
+        self::assertStringContainsString('natanggap na po namin', $body('ord_1'));
+        self::assertStringContainsString('we have received your order', $body('ord_2'));
+        self::assertStringContainsString('we have received your order', $body('ord_3'));
+        self::assertSame(['AREA_TEXT_LANGUAGE', 'CUSTOMER_TEXT_LANGUAGE'], $this->db->pdo->query("SELECT action FROM staff_audit WHERE action LIKE '%TEXT_LANGUAGE' ORDER BY audit_id")->fetchAll(\PDO::FETCH_COLUMN));
+
+        // Back to the area for that customer.
+        self::assertTrue($this->post(self::NOW, $agent, '/customers/cus_3/language', ['language' => ''])['ok']);
+        self::assertNull($this->app(self::NOW)->customers->find('cus_3')->textLanguage);
+    }
+
+    #[Test]
+    public function cancelled_texts_are_queued_again_with_the_new_wording_only_where_they_still_fit(): void
+    {
+        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
+        $this->order();                                   // stays New: gets the first text again
+        $this->app(self::NOW)->customers->save(new \Rts\Domain\Order\Customer('cus_2', 'Ana Cruz', '+639000000202'));
+        $this->order('ord_2', customerId: 'cus_2');       // moves on: nothing again
+        self::assertTrue($this->post(self::NOW, $admin, '/messages/cancel-queued', ['confirm' => 'yes'])['ok']);
+        $app = $this->app(self::NOW);
+        $o2 = $app->orders->find('ord_2');
+        $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::DELIVERED, $o2->riskLevel, $o2->codAmount, $o2->currency,
+            $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
+
+        $plan = $app->staffActions->resendPlan();
+        self::assertCount(1, $plan['send']);
+        self::assertSame(['the order has moved on' => 1], $plan['skipped']);
+
+        self::assertFalse($this->post(self::NOW, $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test'), '/messages/resend-cancelled', ['confirm' => 'yes'])['ok'], 'an admin decides');
+        self::assertTrue($this->post(self::NOW, $admin, '/messages/resend-cancelled', ['confirm' => 'yes'])['ok']);
+        $row = $this->db->pdo->query("SELECT status, body FROM sms_outbox WHERE message_id = 'msg_ORDER_CONFIRMATION_ord_1_resent'")->fetch();
+        self::assertSame('QUEUED', $row['status'], 'sending is closed in this test, so it waits');
+        self::assertStringContainsString('natanggap na po namin', $row['body'], 'today\'s wording, in the customer\'s language');
+        self::assertCount(0, $this->app(self::NOW)->staffActions->resendPlan()['send'], 'once only');
     }
 
     #[Test]
@@ -469,7 +570,8 @@ final class StaffActionsTest extends TestCase
 
         $on = array_map(static fn ($t): string => $t->templateId, array_values(array_filter($app->templates->all(), static fn ($t): bool => $t->enabled)));
         sort($on);
-        $expected = [OrderConfirmationTemplate::TEMPLATE_ID, StatusUpdateTemplates::COURIER_RECEIVED, StatusUpdateTemplates::DELIVERED];
+        $expected = [OrderConfirmationTemplate::TEMPLATE_ID, OrderConfirmationTemplate::TAGALOG_ID, StatusUpdateTemplates::COURIER_RECEIVED,
+            'tpl_courier_received_en_ph', StatusUpdateTemplates::DELIVERED];
         sort($expected);
         self::assertSame($expected, $on, 'the two texts, plus the one a person switched on');
         $autoOn = array_map(static fn ($a): string => $a->automationId, array_values(array_filter($app->automations->all(), static fn ($a): bool => $a->enabled)));

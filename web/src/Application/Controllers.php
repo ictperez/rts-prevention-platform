@@ -207,12 +207,19 @@ final class Controllers
         $router->post('/conversations/{conversationId}/reply', $act($this->postReply(...)));
         $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
+        $router->post('/customers/{customerId}/language', $act($this->postCustomerLanguage(...)));
         $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
         $router->post('/messages/cancel-queued', $act($this->postCancelQueued(...)));
+        $router->post('/messages/resend-cancelled', $act($this->postResendCancelled(...)));
         $router->post('/templates/new', $act($this->postNewTemplate(...)));
+        $router->post('/templates/restore', $act($this->postRestoreTemplates(...)));
+        $router->post('/templates/areas', $act($this->postAreaLanguage(...)));
         $router->post('/templates/{templateId}/delete', $act($this->postDeleteTemplate(...)));
+        $router->post('/templates/{templateId}/wording', $act($this->postWording(...)));
+        $router->post('/templates/{templateId}/delete-wording', $act($this->postDeleteWording(...)));
         $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
         $router->post('/automations/new', $act($this->postNewAutomation(...)));
+        $router->post('/automations/restore', $act($this->postRestoreAutomations(...)));
         $router->post('/automations/{automationId}/delete', $act($this->postDeleteAutomation(...)));
         $router->post('/automations/{automationId}', $act($this->postAutomation(...)));
         $router->post('/safety', $act($this->postSafetySwitch(...)));
@@ -352,6 +359,7 @@ final class Controllers
             'sourceKeys' => $this->app->stores->sourceKeysForOrder($order->orderId),
             'addressFindings' => $order->addressFindings(),
             'gates' => $this->app->gates->toArray(),
+            'textLanguage' => $this->app->messaging->languageFor($order),
         ]));
     }
 
@@ -400,6 +408,11 @@ final class Controllers
             'texts' => $this->app->messages->outboxForCustomer($id, 30),
             'conversations' => $conversations,
             'canAct' => $this->actor()->role->canAct(),
+            // Which wording their texts use: by the latest order's province,
+            // unless staff chose one.
+            'textLanguage' => $orders !== []
+                ? $this->app->messaging->languageFor($orders[0])
+                : \Rts\Domain\Template\TextLanguage::choose('', '', $customer->textLanguage, $this->app->areaLanguages->all()),
         ]));
     }
 
@@ -410,7 +423,17 @@ final class Controllers
             'counts' => $this->app->messages->countsByStatus(),
             'transport' => $this->app->sms->transportName(),
             'canAdmin' => $this->actor()->role->canAdminister(),
+            'resend' => $this->actor()->role->canAdminister() ? $this->app->staffActions->resendPlan() : null,
         ]));
+    }
+
+    private function postResendCancelled(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->resendCancelled($this->actor(), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/messages', $result);
     }
 
     private function postCancelQueued(array $params, array $body): array
@@ -425,57 +448,76 @@ final class Controllers
     /** @param array<string,mixed> $server */
     private function templatesScreen(array $params = [], array $body = [], array $server = []): array
     {
-        $previews = [];
+        // One card per text, holding its Tagalog and English wordings
+        // (owner, 2026-12-15).
+        $groups = [];
         foreach ($this->app->templates->all() as $t) {
-            $previews[$t->templateId] = StaffActions::previewTemplate($t);
+            $key = \Rts\Domain\Template\TextLanguage::groupOf($t->templateId);
+            $groups[$key] ??= ['key' => $key, 'name' => $t->name, 'category' => $t->category, 'wordings' => [], 'enabled' => false, 'previews' => []];
+            $groups[$key]['wordings'][$t->language] = $t;
+            $groups[$key]['previews'][$t->language] = StaffActions::previewTemplate($t);
+            $groups[$key]['enabled'] = $groups[$key]['enabled'] || $t->enabled;
         }
-        // Who sends each text: the automations naming it or its category.
-        $usedBy = [];
-        foreach ($this->app->automations->all() as $a) {
-            foreach ($a->actions as $action) {
-                $key = (string) $action->parameter('template_id', '') ?: 'cat:' . (string) $action->parameter('template_category', '');
-                $usedBy[$key][] = $a;
-            }
+        foreach ($groups as $key => $g) {
+            $first = $g['wordings'][\Rts\Domain\Template\TextLanguage::TAGALOG] ?? reset($g['wordings']);
+            $groups[$key]['first'] = $first;
+            $groups[$key]['name'] = $first->name;
+            $groups[$key]['usedBy'] = $this->app->staffActions->automationsUsing($first);
         }
         $q = $this->queryOf($server);
+        $text = static fn (string $k, string $default): string => is_string($q[$k] ?? null) ? mb_substr($q[$k], 0, 1000) : $default;
         $draft = [
             'open' => isset($q['new']),
-            'name' => is_string($q['name'] ?? null) ? mb_substr($q['name'], 0, 60) : '',
-            'language' => ($q['language'] ?? '') === 'en-PH' ? 'en-PH' : 'fil-PH',
-            'body' => is_string($q['body'] ?? null) ? mb_substr($q['body'], 0, 1000) : '{{store_name}}: Hello {{customer_name}}, ',
+            'name' => mb_substr($text('name', ''), 0, 60),
+            'tagalog' => $text('tagalog', '{{store_name}}: Hello {{customer_name}}, '),
+            'english' => $text('english', '{{store_name}}: Hello {{customer_name}}, '),
             'enabled' => !isset($q['new']) || ($q['enabled'] ?? '') === '1',
         ];
-        $draftPreview = null;
+        $draftPreview = [];
         if (isset($q['preview'])) {
-            $draftPreview = StaffActions::previewTemplate(new \Rts\Domain\Template\SmsTemplate(
-                'tpl_c_preview', \Rts\Domain\Template\TemplateCategory::CUSTOM, $draft['name'], '', $draft['language'], $draft['body'],
-                array_map(static fn (string $v) => \Rts\Domain\Template\TemplateVariable::required($v), array_keys(StaffActions::CUSTOM_VARIABLES)),
-                \Rts\Domain\Template\MessageClass::TRANSACTIONAL, \Rts\Domain\Template\ExpectedReplyContext::NONE, true, 480, 1, 0, 0, '',
-            ));
+            foreach (['fil-PH' => $draft['tagalog'], 'en-PH' => $draft['english']] as $language => $wording) {
+                if (trim($wording) === '' || trim($wording) === '{{store_name}}: Hello {{customer_name}},') {
+                    continue;
+                }
+                $draftPreview[$language] = StaffActions::previewTemplate(new \Rts\Domain\Template\SmsTemplate(
+                    'tpl_c_preview', \Rts\Domain\Template\TemplateCategory::CUSTOM, $draft['name'], '', $language, $wording,
+                    array_map(static fn (string $v) => \Rts\Domain\Template\TemplateVariable::required($v), array_keys(StaffActions::CUSTOM_VARIABLES)),
+                    \Rts\Domain\Template\MessageClass::TRANSACTIONAL, \Rts\Domain\Template\ExpectedReplyContext::NONE, true, 480, 1, 0, 0, '',
+                ));
+            }
         }
 
         return Response::html(Template::page('templates', 'SMS templates', [
-            'templates' => $this->app->templates->all(),
-            'previews' => $previews,
-            'usedBy' => $usedBy,
+            'groups' => array_values($groups),
             'draft' => $draft,
             'draftPreview' => $draftPreview,
             'variables' => StaffActions::CUSTOM_VARIABLES,
             'canEdit' => $this->actor()->role->canConfigure(),
+            'removed' => count($this->app->removedDefaults->ids(\Rts\Infrastructure\Persistence\RemovedDefaults::TEXT)),
+            'areas' => $this->app->areaLanguages->all(),
         ]));
     }
 
     private function postNewTemplate(array $params, array $body): array
     {
         $name = mb_substr((string) ($body['name'] ?? ''), 0, 100);
-        $language = (string) ($body['language'] ?? '');
-        $text = mb_substr((string) ($body['body'] ?? ''), 0, 1000);
+        $tagalog = mb_substr((string) ($body['tagalog'] ?? ''), 0, 1000);
+        $english = mb_substr((string) ($body['english'] ?? ''), 0, 1000);
         $enabled = ($body['enabled'] ?? '') === '1';
-        $keep = ['new' => '1', 'name' => $name, 'language' => $language, 'body' => $text, 'enabled' => $enabled ? '1' : '0'];
+        $keep = ['new' => '1', 'name' => $name, 'tagalog' => $tagalog, 'english' => $english, 'enabled' => $enabled ? '1' : '0'];
         if (($body['do'] ?? '') === 'preview') {
             return $this->redirect('/templates?' . http_build_query($keep + ['preview' => '1']));
         }
-        $result = $this->app->staffActions->createTemplate($this->actor(), $name, $language, $text, $enabled, $this->now());
+        // A box left with only the greeting it started with counts as empty.
+        $starter = '{{store_name}}: Hello {{customer_name}},';
+        $result = $this->app->staffActions->createTemplate(
+            $this->actor(),
+            $name,
+            trim($tagalog) === $starter ? '' : $tagalog,
+            trim($english) === $starter ? '' : $english,
+            $enabled,
+            $this->now(),
+        );
         if (!$result->ok) {
             return $this->redirect('/templates?' . http_build_query($keep), $result);
         }
@@ -490,6 +532,55 @@ final class Controllers
             : ActionResult::refused('Tick the box to confirm.');
 
         return $this->redirect('/templates', $result);
+    }
+
+    private function postDeleteWording(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->deleteWording($this->actor(), (string) ($params['templateId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/templates', $result);
+    }
+
+    private function postWording(array $params, array $body): array
+    {
+        $id = (string) ($params['templateId'] ?? '');
+        $language = (string) ($body['language'] ?? '');
+        $text = mb_substr((string) ($body['body'] ?? ''), 0, 1000);
+        $back = '/templates/' . rawurlencode($id) . '?' . http_build_query(['add' => $language, 'draft' => $text]);
+        if (($body['do'] ?? '') === 'preview') {
+            return $this->redirect($back);
+        }
+        $result = $this->app->staffActions->addWording($this->actor(), $id, $language, $text, $this->now());
+
+        return $result->ok ? $this->redirect('/templates', $result) : $this->redirect($back, $result);
+    }
+
+    private function postRestoreTemplates(array $params, array $body): array
+    {
+        return $this->redirect('/templates', $this->app->staffActions->restoreRemoved(
+            $this->actor(), \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, $this->now()));
+    }
+
+    private function postAreaLanguage(array $params, array $body): array
+    {
+        return $this->redirect('/templates', $this->app->staffActions->setAreaLanguage(
+            $this->actor(), (string) ($body['area'] ?? ''), (string) ($body['language'] ?? ''), $this->now()));
+    }
+
+    private function postRestoreAutomations(array $params, array $body): array
+    {
+        return $this->redirect('/automations', $this->app->staffActions->restoreRemoved(
+            $this->actor(), \Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION, $this->now()));
+    }
+
+    private function postCustomerLanguage(array $params, array $body): array
+    {
+        $id = (string) ($params['customerId'] ?? '');
+        $result = $this->app->staffActions->setCustomerLanguage($this->actor(), $id, (string) ($body['language'] ?? ''), $this->now());
+
+        return $this->back($body, '/customers/' . rawurlencode($id), $result);
     }
 
     private function postNewAutomation(array $params, array $body): array
@@ -525,12 +616,29 @@ final class Controllers
         if ($template === null) {
             return Response::html(Template::page('not_found', 'Template not found', ['path' => '/templates']), 404);
         }
-        $draft = $this->queryOf($server)['draft'] ?? null;
+        $q = $this->queryOf($server);
+        $draft = is_string($q['draft'] ?? null) ? mb_substr($q['draft'], 0, 1000) : null;
+        $add = is_string($q['add'] ?? null) && isset(\Rts\Domain\Template\TextLanguage::ALL[$q['add']])
+            && $q['add'] !== $template->language ? $q['add'] : null;
+        $siblings = $this->app->staffActions->wordingsOf($template->templateId);
+        $variables = $template->category === \Rts\Domain\Template\TemplateCategory::CUSTOM
+            ? array_map(static fn (string $v, string $what) => \Rts\Domain\Template\TemplateVariable::required($v, $what), array_keys(StaffActions::CUSTOM_VARIABLES), StaffActions::CUSTOM_VARIABLES)
+            : $template->variables;
+        $previewOf = $add === null ? $template : new \Rts\Domain\Template\SmsTemplate(
+            'tpl_preview', $template->category, $template->name, '', $add, '', $variables, $template->messageClass,
+            $template->expectedReplyContext, true, $template->maxLength, 1, 0, 0, '',
+        );
+        if ($add !== null && $draft === null) {
+            $draft = '{{store_name}}: Hello {{customer_name}}, ';
+        }
 
         return Response::html(Template::page('template_edit', 'Edit template', [
             'template' => $template,
-            'draft' => is_string($draft) ? mb_substr($draft, 0, 1000) : null,
-            'preview' => StaffActions::previewTemplate($template, is_string($draft) ? $draft : null),
+            'draft' => $draft,
+            'add' => $add,
+            'variables' => $variables,
+            'siblings' => $siblings,
+            'preview' => StaffActions::previewTemplate($previewOf, $draft),
         ]));
     }
 
@@ -550,9 +658,10 @@ final class Controllers
             'templateNames' => $this->templateNames(),
             'storeNames' => $this->storeNames(),
             'canEdit' => $this->actor()->role->canConfigure(),
-            'templates' => $this->app->templates->all(),
+            'templates' => $this->sendableTexts(),
             'creatable' => StaffActions::CREATABLE_TRIGGERS,
             'openNew' => isset($this->queryOf($server)['new']),
+            'removed' => count($this->app->removedDefaults->ids(\Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION)),
         ]));
     }
 
@@ -593,6 +702,28 @@ final class Controllers
         $result = $this->app->staffActions->saveAutomation($this->actor(), $id, $body, $this->now());
 
         return $this->back($body, '/automations/' . rawurlencode($id), $result);
+    }
+
+    /**
+     * One entry per text an automation may send (both wordings are one
+     * text): the Tagalog wording's record when there is one.
+     *
+     * @return list<\Rts\Domain\Template\SmsTemplate>
+     */
+    private function sendableTexts(): array
+    {
+        $texts = [];
+        foreach ($this->app->templates->all() as $t) {
+            if ($t->expectedReplyContext !== \Rts\Domain\Template\ExpectedReplyContext::NONE) {
+                continue;
+            }
+            $key = \Rts\Domain\Template\TextLanguage::groupOf($t->templateId);
+            if (!isset($texts[$key]) || $t->language === \Rts\Domain\Template\TextLanguage::TAGALOG) {
+                $texts[$key] = $t; // both wordings switch on and off together
+            }
+        }
+
+        return array_values($texts);
     }
 
     /** @return array<string,string> template category, and template id, => the name staff know it by */

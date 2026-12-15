@@ -17,6 +17,7 @@ use Rts\Domain\Template\StatusUpdateTemplates;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
 use Rts\Domain\Template\TemplateVariable;
+use Rts\Domain\Template\TextLanguage;
 
 /**
  * Everything a person can change from the operator screens.
@@ -84,7 +85,7 @@ final class StaffActions
 
         if ($this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') === null
             && $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') === null) {
-            return ActionResult::refused('The "Confirmation request (sent by staff)" text is off. A supervisor can switch it on under SMS templates.');
+            return ActionResult::refused('The "Confirmation request (sent by staff)" text is off or was removed. A supervisor can switch it on, or bring it back, under SMS templates.');
         }
         $messageId = sprintf('msg_CONFIRM_%s_%d', $orderId, count($previous) + 1);
         $result = $this->app->messaging->sendTemplatedAs($order, TemplateCategory::ORDER_REVIEW, $messageId, $now);
@@ -306,6 +307,9 @@ final class StaffActions
             );
         }
         $this->app->templates->save($next);
+        if ($enabled !== $template->enabled) {
+            $this->switchWordings($templateId, $enabled, $actor->email, $now); // one switch for both wordings
+        }
         $this->app->staffAudit->record($actor, 'EDIT_TEMPLATE', 'template', $templateId, sprintf('v%d, %s', $next->version, $next->enabled ? 'on' : 'off'), $now);
 
         return ActionResult::ok($next->enabled ? 'Saved. New texts use this wording.' : 'Saved. This text is off and will not be sent.');
@@ -325,12 +329,14 @@ final class StaffActions
     ];
 
     /**
-     * A new text written on the SMS templates screen (owner, 2026-12-15).
-     * It is sent only by an automation that names it, so it can never take
-     * the place of a built-in text. The same checks as an edit: the store name
+     * A new text written on the SMS templates screen (owner, 2026-12-15),
+     * with a Tagalog wording for Luzon and an English one for the Visayas and
+     * Mindanao; either may be left out, and then everyone gets the other. It
+     * is sent only by an automation that names it, so it can never take the
+     * place of a built-in text. The same checks as an edit: the store name
      * first, no links, only the variables listed, GSM-7 characters.
      */
-    public function createTemplate(StaffUser $actor, string $name, string $language, string $body, bool $enabled, int $now): ActionResult
+    public function createTemplate(StaffUser $actor, string $name, string $tagalog, string $english, bool $enabled, int $now): ActionResult
     {
         if (!$actor->role->canConfigure()) {
             return ActionResult::refused('Only a supervisor or admin can add texts.');
@@ -344,27 +350,100 @@ final class StaffActions
                 return ActionResult::refused('A text with that name already exists.');
             }
         }
-        if (!in_array($language, ['en-PH', 'fil-PH'], true)) {
-            return ActionResult::refused('Pick a language from the list.');
+        $bodies = array_filter([
+            TextLanguage::TAGALOG => self::oneLine($tagalog),
+            TextLanguage::ENGLISH => self::oneLine($english),
+        ], static fn (string $b): bool => $b !== '');
+        if ($bodies === []) {
+            return ActionResult::refused('Write the Tagalog wording, the English wording, or both.');
         }
-        $body = trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+        $group = 'tpl_c_' . bin2hex(random_bytes(4));
+        $made = [];
+        foreach ($bodies as $language => $body) {
+            $template = $this->customWording($group, $name, $language, $body, $enabled, $actor->email, $now);
+            if (!$template instanceof SmsTemplate) {
+                return ActionResult::refused(TextLanguage::label($language) . ' wording: ' . $template);
+            }
+            $made[] = $template;
+        }
+        foreach ($made as $template) {
+            $this->app->templates->save($template);
+        }
+        $this->app->staffAudit->record($actor, 'ADD_TEMPLATE', 'template', $group,
+            sprintf('%s (%s), %s', $name, implode(' and ', array_map(TextLanguage::label(...), array_keys($bodies))), $enabled ? 'on' : 'off'), $now);
+        $only = count($bodies) === 1
+            ? sprintf(' It has only the %s wording, so every customer gets that one.', TextLanguage::label((string) array_key_first($bodies)))
+            : '';
+
+        return ActionResult::created(sprintf('"%s" added.%s To send it, make an automation that uses it.', $name, $only), $made[0]->templateId);
+    }
+
+    /**
+     * The missing wording of a text: English for one written only in Tagalog,
+     * or the other way round. It starts on or off as the text is.
+     */
+    public function addWording(StaffUser $actor, string $templateId, string $language, string $body, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can edit texts.');
+        }
+        $existing = $this->app->templates->find($templateId);
+        if ($existing === null) {
+            return ActionResult::refused('No such text.');
+        }
+        if (!isset(TextLanguage::ALL[$language])) {
+            return ActionResult::refused('Pick Tagalog or English.');
+        }
+        $group = TextLanguage::groupOf($templateId);
+        $id = TextLanguage::idFor($group, $language);
+        if ($this->app->templates->find($id) !== null) {
+            return ActionResult::refused('This text already has a ' . TextLanguage::label($language) . ' wording. Edit that one instead.');
+        }
+        $body = self::oneLine($body);
         if ($body === '') {
             return ActionResult::refused('The text cannot be empty.');
         }
+        if ($existing->category === TemplateCategory::CUSTOM) {
+            $template = $this->customWording($group, $existing->name, $language, $body, $existing->enabled, $actor->email, $now);
+            if (!$template instanceof SmsTemplate) {
+                return ActionResult::refused('Not saved: ' . $template);
+            }
+        } else {
+            $template = new SmsTemplate(
+                $id, $existing->category, $existing->name, $existing->description, $language, $body,
+                $existing->variables, $existing->messageClass, $existing->expectedReplyContext, $existing->enabled,
+                $existing->maxLength, 1, $now, $now, $actor->email,
+            );
+            $check = self::previewTemplate($template);
+            if (!$check['ok']) {
+                return ActionResult::refused('Not saved: ' . $check['message']);
+            }
+        }
+        $this->app->templates->save($template);
+        $this->app->staffAudit->record($actor, 'ADD_TEMPLATE', 'template', $id, $existing->name . ', ' . TextLanguage::label($language) . ' wording', $now);
+
+        return ActionResult::created(sprintf('%s wording added to "%s".', TextLanguage::label($language), $existing->name), $id);
+    }
+
+    /**
+     * One wording of a staff-written text, or why it cannot be one.
+     */
+    private function customWording(string $group, string $name, string $language, string $body, bool $enabled, string $by, int $now): SmsTemplate|string
+    {
         if (!str_starts_with($body, '{{store_name}}')) {
-            return ActionResult::refused('Start the text with {{store_name}}: customers see only a mobile number, so the store name tells them who is texting.');
+            return 'Start the text with {{store_name}}: customers see only a mobile number, so the store name tells them who is texting.';
         }
         preg_match_all('/\{\{\s*([a-z_]+)\s*\}\}/', $body, $m);
         $used = array_values(array_unique($m[1]));
         $unknown = array_diff($used, array_keys(self::CUSTOM_VARIABLES));
         if ($unknown !== []) {
-            return ActionResult::refused(sprintf('Unknown variable %s. Use only the ones listed.', '{{' . implode('}}, {{', $unknown) . '}}'));
+            return sprintf('Unknown variable %s. Use only the ones listed.', '{{' . implode('}}, {{', $unknown) . '}}');
         }
         $template = new SmsTemplate(
-            templateId: 'tpl_c_' . bin2hex(random_bytes(4)),
+            templateId: TextLanguage::idFor($group, $language),
             category: TemplateCategory::CUSTOM,
             name: $name,
-            description: 'Written by ' . $actor->email . '. Sent only by an automation that uses it.',
+            description: 'Written by ' . $by . '. Sent only by an automation that uses it.',
             language: $language,
             body: $body,
             variables: array_map(static fn (string $v): TemplateVariable => TemplateVariable::required($v, self::CUSTOM_VARIABLES[$v]), $used),
@@ -375,19 +454,42 @@ final class StaffActions
             version: 1,
             createdAtMillis: $now,
             updatedAtMillis: $now,
-            updatedBy: $actor->email,
+            updatedBy: $by,
         );
         $check = self::previewTemplate($template);
-        if (!$check['ok']) {
-            return ActionResult::refused('Not saved: ' . $check['message']);
-        }
-        $this->app->templates->save($template);
-        $this->app->staffAudit->record($actor, 'ADD_TEMPLATE', 'template', $template->templateId, $name . ($enabled ? ', on' : ', off'), $now);
 
-        return ActionResult::created(sprintf('"%s" added. To send it, make an automation that uses it.', $name), $template->templateId);
+        return $check['ok'] ? $template : $check['message'];
     }
 
-    /** The on/off switch on the SMS templates list. */
+    private static function oneLine(string $body): string
+    {
+        return trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+    }
+
+    /** @return list<SmsTemplate> every wording of the text this template belongs to */
+    public function wordingsOf(string $templateId): array
+    {
+        $group = TextLanguage::groupOf($templateId);
+        $found = [];
+        foreach ($this->app->templates->all() as $t) {
+            if (TextLanguage::groupOf($t->templateId) === $group) {
+                $found[] = $t;
+            }
+        }
+
+        return $found;
+    }
+
+    private function switchWordings(string $templateId, bool $enabled, string $by, int $now): void
+    {
+        foreach ($this->wordingsOf($templateId) as $t) {
+            if ($t->templateId !== $templateId && $t->enabled !== $enabled) {
+                $this->app->templates->save($t->withEnabled($enabled, $by, $now));
+            }
+        }
+    }
+
+    /** The on/off switch on the SMS templates list: both wordings at once. */
     public function setTemplateEnabled(StaffUser $actor, string $templateId, bool $enabled, int $now): ActionResult
     {
         if (!$actor->role->canConfigure()) {
@@ -397,16 +499,49 @@ final class StaffActions
         if ($template === null) {
             return ActionResult::refused('No such text.');
         }
-        if ($template->enabled === $enabled) {
+        $changed = false;
+        foreach ($this->wordingsOf($templateId) as $t) {
+            if ($t->enabled !== $enabled) {
+                $this->app->templates->save($t->withEnabled($enabled, $actor->email, $now));
+                $changed = true;
+            }
+        }
+        if (!$changed) {
             return ActionResult::ok('Nothing to change.');
         }
-        $this->app->templates->save($template->withEnabled($enabled, $actor->email, $now));
         $this->app->staffAudit->record($actor, 'EDIT_TEMPLATE', 'template', $templateId, $enabled ? 'switched on' : 'switched off', $now);
 
         return ActionResult::ok(sprintf('"%s" is %s.', $template->name, $enabled ? 'on' : 'off'));
     }
 
-    /** Removes a text staff wrote, if no automation uses it. Built-in texts stay. */
+    /** @return list<string> names of the automations that send this text */
+    public function automationsUsing(SmsTemplate $template): array
+    {
+        $group = TextLanguage::groupOf($template->templateId);
+        $names = [];
+        foreach ($this->app->automations->all() as $a) {
+            foreach ($a->actions as $action) {
+                $byId = (string) $action->parameter('template_id', '');
+                $byCategory = (string) $action->parameter('template_category', '');
+                if (($byId !== '' && TextLanguage::groupOf($byId) === $group)
+                    || ($byId === '' && $template->category !== TemplateCategory::CUSTOM && $byCategory === $template->category->value)) {
+                    $names[] = $a->name;
+                    break;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Removes a text, both wordings (owner, 2026-12-15: "function where we
+     * can delete an sms template and automation"). Not while an automation
+     * sends it: remove or change that automation first, so nothing is left
+     * pointing at a text that is gone. A built-in text is remembered as
+     * removed, so `install` does not bring it back; "Bring back" restores it.
+     * Texts already sent keep their record.
+     */
     public function deleteTemplate(StaffUser $actor, string $templateId, int $now): ActionResult
     {
         if (!$actor->role->canConfigure()) {
@@ -416,20 +551,128 @@ final class StaffActions
         if ($template === null) {
             return ActionResult::refused('No such text.');
         }
-        if ($template->category !== TemplateCategory::CUSTOM) {
-            return ActionResult::refused('Built-in texts cannot be removed. Switch it off instead.');
+        $users = $this->automationsUsing($template);
+        if ($users !== []) {
+            return ActionResult::refused(sprintf(
+                'The automation%s %s send%s this text. Remove %s first.',
+                count($users) === 1 ? '' : 's',
+                '"' . implode('", "', $users) . '"',
+                count($users) === 1 ? 's' : '',
+                count($users) === 1 ? 'that automation' : 'those automations',
+            ));
         }
-        foreach ($this->app->automations->all() as $a) {
-            foreach ($a->actions as $action) {
-                if ((string) $action->parameter('template_id', '') === $templateId) {
-                    return ActionResult::refused(sprintf('The automation "%s" uses this text. Remove that automation first.', $a->name));
-                }
+        foreach ($this->wordingsOf($templateId) as $t) {
+            $this->app->templates->delete($t->templateId);
+            if ($t->category !== TemplateCategory::CUSTOM) {
+                $this->app->removedDefaults->add($t->templateId, \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, $actor->email, $now);
             }
         }
-        $this->app->templates->delete($templateId);
-        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', $templateId, $template->name, $now);
+        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', TextLanguage::groupOf($templateId), $template->name, $now);
+        $note = $template->category === TemplateCategory::ORDER_REVIEW
+            ? ' The "Ask customer to confirm" button will say so until it is brought back.'
+            : '';
 
-        return ActionResult::ok(sprintf('"%s" removed.', $template->name));
+        return ActionResult::ok(sprintf('"%s" removed.%s', $template->name, $note));
+    }
+
+    /** Removes one wording of a text that has both; everyone then gets the other. */
+    public function deleteWording(StaffUser $actor, string $templateId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can remove texts.');
+        }
+        $template = $this->app->templates->find($templateId);
+        if ($template === null) {
+            return ActionResult::refused('No such text.');
+        }
+        if (count($this->wordingsOf($templateId)) < 2) {
+            return ActionResult::refused('This is the text\'s only wording. Remove the whole text instead.');
+        }
+        $this->app->templates->delete($templateId);
+        if ($template->category !== TemplateCategory::CUSTOM) {
+            $this->app->removedDefaults->add($templateId, \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, $actor->email, $now);
+        }
+        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', $templateId, $template->name . ', ' . TextLanguage::label($template->language) . ' wording', $now);
+
+        return ActionResult::ok(sprintf('%s wording of "%s" removed. Every customer now gets the %s one.',
+            TextLanguage::label($template->language), $template->name, TextLanguage::label(TextLanguage::other($template->language))));
+    }
+
+    /**
+     * Brings back every removed built-in text, or automation, as first
+     * shipped. Texts come back with their default on/off state.
+     */
+    public function restoreRemoved(StaffUser $actor, string $kind, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can bring texts back.');
+        }
+        if (!in_array($kind, [\Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, \Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION], true)) {
+            return ActionResult::refused('Nothing to bring back.');
+        }
+        $ids = $this->app->removedDefaults->ids($kind);
+        if ($ids === []) {
+            return ActionResult::ok('Nothing was removed.');
+        }
+        $this->app->removedDefaults->clear($kind);
+        (new TestOrders($this->app))->installDefaults($now);
+        $what = $kind === \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT ? 'text wording' : 'automation';
+        $this->app->staffAudit->record($actor, 'RESTORE_DEFAULTS', strtolower($kind), implode(',', $ids), sprintf('%d %s(s)', count($ids), $what), $now);
+
+        return ActionResult::ok(sprintf('%d built-in %s(s) brought back.', count($ids), $what));
+    }
+
+    /**
+     * The wording one island group gets (owner, 2026-12-15: "a switcher if we
+     * want to switch back to tagalog dialect for non-luzon customers and
+     * vice-versa"). Wording only: who is texted is unchanged. The province
+     * exceptions and a per-customer choice still win over it.
+     */
+    public function setAreaLanguage(StaffUser $actor, string $group, string $language, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can change which wording an area gets.');
+        }
+        if (!isset(TextLanguage::DEFAULT_AREAS[$group]) || !isset(TextLanguage::ALL[$language])) {
+            return ActionResult::refused('Pick an area and Tagalog or English.');
+        }
+        if (($this->app->areaLanguages->all()[$group] ?? null) === $language) {
+            return ActionResult::ok('Nothing to change.');
+        }
+        $this->app->areaLanguages->set($group, $language, $actor->email, $now);
+        $this->app->staffAudit->record($actor, 'AREA_TEXT_LANGUAGE', 'area', $group, TextLanguage::label($language), $now);
+
+        return ActionResult::ok(sprintf('Customers in %s now get the %s wording. Texts already waiting keep theirs.', $group === 'Luzon' ? 'Luzon' : 'the ' . $group, TextLanguage::label($language)));
+    }
+
+    /**
+     * The wording one customer's texts use (owner, 2026-12-15): by their
+     * delivery province, or Tagalog or English whatever the province, for
+     * a customer who replied in the other language.
+     */
+    public function setCustomerLanguage(StaffUser $actor, string $customerId, string $language, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        $customer = $this->app->customers->find($customerId);
+        if ($customer === null) {
+            return ActionResult::refused('No such customer.');
+        }
+        if ($language !== '' && !isset(TextLanguage::ALL[$language])) {
+            return ActionResult::refused('Pick by area, Tagalog or English.');
+        }
+        $value = $language === '' ? null : $language;
+        if ($value === $customer->textLanguage) {
+            return ActionResult::ok('Nothing to change.');
+        }
+        $this->app->customers->setTextLanguage($customerId, $value);
+        $label = $value === null ? 'by area' : TextLanguage::label($value);
+        $this->app->staffAudit->record($actor, 'CUSTOMER_TEXT_LANGUAGE', 'customer', $customerId, $label, $now);
+
+        return ActionResult::ok($value === null
+            ? 'This customer\'s texts follow their delivery province again.'
+            : sprintf('This customer\'s texts are now in %s.', $label));
     }
 
     /**
@@ -729,7 +972,11 @@ final class StaffActions
         return ActionResult::created(sprintf('"%s" added%s.%s', $name, $enabled ? ' and on' : ', off', $note), $automation->automationId);
     }
 
-    /** Removes an automation staff made. Built-in ones are switched off instead. */
+    /**
+     * Removes an automation (owner, 2026-12-15), built-in ones included; a
+     * built-in one is remembered as removed so `install` does not add it
+     * back, and "Bring back" restores it. Its past runs stay in the log.
+     */
     public function deleteAutomation(StaffUser $actor, string $automationId, int $now): ActionResult
     {
         if (!$actor->role->canConfigure()) {
@@ -739,13 +986,109 @@ final class StaffActions
         if ($a === null) {
             return ActionResult::refused('No such automation.');
         }
-        if (!str_starts_with($a->automationId, 'auto_c_')) {
-            return ActionResult::refused('Built-in automations cannot be removed. Switch it off instead.');
-        }
         $this->app->automations->delete($automationId);
+        if (!str_starts_with($a->automationId, 'auto_c_')) {
+            // A built-in one: remembered, so `install` does not add it back.
+            $this->app->removedDefaults->add($automationId, \Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION, $actor->email, $now);
+        }
         $this->app->staffAudit->record($actor, 'DELETE_AUTOMATION', 'automation', $automationId, $a->name, $now);
 
         return ActionResult::ok(sprintf('"%s" removed. Its past runs stay in the log.', $a->name));
+    }
+
+    /** What every "cancel all queued texts" reason contains. */
+    public const CLEARED_REASON = 'clearing queued texts';
+
+    /**
+     * Which of the texts cancelled by "Cancel all queued texts" would be
+     * queued again with today's wording (owner, 2026-12-15: "for all
+     * cancelled queued messages, can we queue the new sms template to the
+     * existing orders"). Only a text that still fits where the order is now:
+     * the first text to an order still at New, the shipped text to an order
+     * still shipped with a tracking number. Nothing to a delivered, returned
+     * or cancelled order, and nothing the order already got since.
+     *
+     * @return array{send: list<array{order: \Rts\Domain\Order\Order, category: TemplateCategory}>, skipped: array<string,int>}
+     */
+    public function resendPlan(): array
+    {
+        $send = [];
+        $skipped = [];
+        $seen = [];
+        foreach ($this->app->messages->cancelledWith(self::CLEARED_REASON) as $row) {
+            if (!preg_match('/^msg_(ORDER_CONFIRMATION|COURIER_RECEIVED)_(.+)$/', (string) $row['message_id'], $m)) {
+                $skipped['a text that is off now'] = ($skipped['a text that is off now'] ?? 0) + 1;
+                continue;
+            }
+            [, $categoryName, $orderId] = $m;
+            if (isset($seen[$categoryName . $orderId])) {
+                continue;
+            }
+            $seen[$categoryName . $orderId] = true;
+            $order = $this->app->orders->find($orderId);
+            $category = TemplateCategory::from($categoryName);
+            $fits = $order !== null && match ($category) {
+                TemplateCategory::ORDER_CONFIRMATION => $order->lifecycleState === \Rts\Domain\Order\LifecycleState::ORDER_CREATED,
+                default => $order->lifecycleState === \Rts\Domain\Order\LifecycleState::COURIER_HANDOVER && trim((string) $order->waybillNo) !== '',
+            };
+            if (!$fits) {
+                $skipped['the order has moved on'] = ($skipped['the order has moved on'] ?? 0) + 1;
+                continue;
+            }
+            $already = array_filter(
+                $this->app->messages->outboxForOrder($orderId),
+                static fn (array $o): bool => str_starts_with((string) $o['message_id'], 'msg_' . $categoryName . '_')
+                    && $o['status'] !== 'CANCELLED',
+            );
+            if ($already !== []) {
+                $skipped['the order already got it again'] = ($skipped['the order already got it again'] ?? 0) + 1;
+                continue;
+            }
+            $send[] = ['order' => $order, 'category' => $category];
+        }
+
+        return ['send' => $send, 'skipped' => $skipped];
+    }
+
+    /**
+     * Queues the plan above, once: each text goes under a new id, so running
+     * this twice adds nothing. Shared by the screen and the console.
+     *
+     * @return array{planned: int, queued: int, notSent: int}
+     */
+    public function queueResend(int $now): array
+    {
+        $plan = $this->resendPlan();
+        $queued = 0;
+        $notSent = 0;
+        foreach ($plan['send'] as $item) {
+            $result = $this->app->messaging->sendTemplatedAs(
+                $item['order'],
+                $item['category'],
+                sprintf('msg_%s_%s_resent', $item['category']->value, $item['order']->orderId),
+                $now,
+            );
+            $result->rendered && $result->send !== null && in_array($result->send->outcome, [SendOutcome::ACCEPTED, SendOutcome::QUEUED_FOR_DEVICE, SendOutcome::BLOCKED_BY_GATE], true)
+                ? $queued++
+                : $notSent++;
+        }
+
+        return ['planned' => count($plan['send']), 'queued' => $queued, 'notSent' => $notSent];
+    }
+
+    public function resendCancelled(StaffUser $actor, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can send cancelled texts again.');
+        }
+        $r = $this->queueResend($now);
+        $this->app->staffAudit->record($actor, 'RESEND_CANCELLED_TEXTS', 'outbox', 'cancelled', sprintf('%d queued, %d not', $r['queued'], $r['notSent']), $now);
+        if ($r['planned'] === 0) {
+            return ActionResult::ok('No cancelled text fits its order now. Nothing was queued.');
+        }
+
+        return ActionResult::ok(sprintf('%d text(s) queued again with the new wording.%s Test mode or Live decides who receives them.',
+            $r['queued'], $r['notSent'] > 0 ? sprintf(' %d could not be made (the text is off, or the customer opted out).', $r['notSent']) : ''));
     }
 
     /**

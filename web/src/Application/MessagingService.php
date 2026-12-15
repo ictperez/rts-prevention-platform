@@ -13,6 +13,7 @@ use Rts\Domain\Repository\TemplateRepository;
 use Rts\Domain\Template\SmsTemplate;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
+use Rts\Domain\Template\TextLanguage;
 
 /**
  * Renders a template for an order and hands it to the send pipeline.
@@ -38,16 +39,16 @@ final class MessagingService
         private readonly string $brandName = 'VELOTIX',
         private readonly string $supportContact = 'reply HELP',
         private readonly int $validitySeconds = 86_400,
-        /**
-         * Languages in order of preference. The owner chose Taglish for
-         * customer texts (2026-12-14); a category with no Taglish template
-         * falls back to the English one rather than sending nothing.
-         *
-         * @var list<string>
-         */
-        private readonly array $languages = ['fil-PH', 'en-PH'],
         private readonly ?StoreRepository $stores = null,
+        /** The wording each island group gets, read at send time; null: the owner's starting choice. */
+        private readonly ?\Closure $areaLanguages = null,
     ) {
+    }
+
+    /** @return array<string,string> */
+    private function areas(): array
+    {
+        return $this->areaLanguages !== null ? ($this->areaLanguages)() : TextLanguage::DEFAULT_AREAS;
     }
 
     /**
@@ -80,13 +81,11 @@ final class MessagingService
      */
     public function sendTemplatedAs(Order $order, TemplateCategory $category, string $messageId, int $nowMillis): AwarenessResult
     {
-        $template = null;
-        foreach ($this->languages as $language) {
-            $template = $this->templates->activeFor($category, $language);
-            if ($template !== null) {
-                break;
-            }
-        }
+        $language = $this->languageFor($order)['language'];
+        // The customer's wording first; the other one when theirs is off or
+        // missing, rather than sending nothing.
+        $template = $this->templates->activeFor($category, $language)
+            ?? $this->templates->activeFor($category, TextLanguage::other($language));
         if ($template === null) {
             return AwarenessResult::notSent(sprintf('no enabled %s template', $category->value));
         }
@@ -95,21 +94,51 @@ final class MessagingService
     }
 
     /**
-     * One named template, as an automation made on the screen sends it
-     * (owner, 2026-12-15). Off means not sent. The message id is per template
-     * for a staff-written text and per category for a built-in one, so an
+     * Which wording this order's customer gets, and why (owner, 2026-12-15):
+     * Tagalog in Luzon, English in the Visayas and Mindanao, unless staff
+     * chose one for the customer. Wording only: who is texted is unchanged.
+     *
+     * @return array{language: string, reason: string}
+     */
+    public function languageFor(Order $order): array
+    {
+        $customer = $this->customers->find($order->customerId);
+
+        return TextLanguage::choose($order->province, $order->cityMunicipality, $customer?->textLanguage, $this->areas());
+    }
+
+    /**
+     * One named text, as an automation made on the screen sends it
+     * (owner, 2026-12-15), in the customer's wording when the text has one.
+     * Off means not sent. The message id is per text for a staff-written one
+     * (both wordings share it) and per category for a built-in one, so an
      * automation that repeats a built-in text cannot send it twice.
      */
     public function sendTemplateById(Order $order, string $templateId, int $nowMillis): AwarenessResult
     {
-        $template = $this->templates->find($templateId);
-        if ($template === null) {
+        $named = $this->templates->find($templateId);
+        $group = TextLanguage::groupOf($templateId);
+        $language = $this->languageFor($order)['language'];
+        $candidates = [
+            $this->templates->find(TextLanguage::idFor($group, $language)),
+            $named,
+            $this->templates->find(TextLanguage::idFor($group, TextLanguage::other($language))),
+        ];
+        $existing = array_values(array_filter($candidates, static fn (?SmsTemplate $t): bool => $t !== null));
+        if ($existing === []) {
             return AwarenessResult::notSent(sprintf('the text %s no longer exists', $templateId));
         }
-        if (!$template->enabled) {
-            return AwarenessResult::notSent(sprintf('the "%s" text is off', $template->name));
+        $template = null;
+        foreach ($existing as $candidate) {
+            if ($candidate->enabled) {
+                $template = $candidate;
+                break;
+            }
         }
-        $key = $template->category === TemplateCategory::CUSTOM ? $template->templateId : $template->category->value;
+        if ($template === null) {
+            return AwarenessResult::notSent(sprintf('the "%s" text is off', $existing[0]->name));
+        }
+        $key = $template->category === TemplateCategory::CUSTOM ? $group : $template->category->value;
 
         return $this->sendWith($template, $order, sprintf('msg_%s_%s', $key, $order->orderId), $nowMillis);
     }

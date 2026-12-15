@@ -114,6 +114,8 @@ final class App
     public readonly StaffActions $staffActions;
     public readonly SmartSearch $search;
     public readonly \Rts\Infrastructure\Persistence\CustomerDirectory $customerDirectory;
+    public readonly \Rts\Infrastructure\Persistence\RemovedDefaults $removedDefaults;
+    public readonly \Rts\Infrastructure\Persistence\AreaLanguages $areaLanguages;
 
     /**
      * The gates in force: the ones given, with any switch an admin set on the
@@ -150,12 +152,14 @@ final class App
         $this->scorer = new RiskScorer($weights ?? RiskWeights::placeholder());
         $this->lifecycle = new LifecycleEngine();
         $this->templates = new PdoTemplateRepository($db);
+        $this->removedDefaults = new \Rts\Infrastructure\Persistence\RemovedDefaults($db);
+        $this->areaLanguages = new \Rts\Infrastructure\Persistence\AreaLanguages($db);
         // Built before the messaging services: a store's name leads its texts.
         $this->stores = new PdoStoreRepository($db);
         // The awareness service is built before the order service, which fires
         // it: what to say is decided before anything can ask for it to be said.
-        $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms, stores: $this->stores);
-        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms, stores: $this->stores);
+        $this->awareness = new AwarenessMessageService($this->templates, $this->customers, $this->sms, stores: $this->stores, areaLanguages: $this->areaLanguages->all(...));
+        $this->messaging = new MessagingService($this->templates, $this->customers, $this->sms, stores: $this->stores, areaLanguages: $this->areaLanguages->all(...));
         // Built before the engine, which reads a customer's denial of an
         // order from it.
         $this->conversations = new PdoConversationRepository($db);

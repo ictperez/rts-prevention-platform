@@ -42,6 +42,17 @@ final class OrderConfirmationTemplate
 {
     public const TEMPLATE_ID = 'tpl_order_confirmation_en_ph';
 
+    /** The Tagalog wording, for Luzon (owner, 2026-12-15). */
+    public const TAGALOG_ID = 'tpl_order_confirmation_fil_ph';
+
+    /** As many SMS parts as the English one: the owner's rule for every rewording. */
+    public const BODY_TAGALOG = '{{store_name}}: Hello {{customer_name}}, natanggap na po namin ang order '
+        . '{{order_number}} ({{item_summary}}). Pakihanda po ang {{total_payable}} '
+        . 'pagdating sa {{delivery_address}}. '
+        . 'Kung tama po ang lahat, wala na pong kailangang gawin. '
+        . 'Kung may babaguhin, mag-reply lang po. '
+        . 'Para sa tanong, {{support_contact}}.';
+
     /**
      * "Received", not "confirmed": the owner's wording (2026-12-14). At this
      * point the shop has only received the order; "confirmed" is a later
@@ -118,6 +129,18 @@ final class OrderConfirmationTemplate
             createdAtMillis: $nowMillis,
             updatedAtMillis: $nowMillis,
             updatedBy: 'system',
+        );
+    }
+
+    /** The same text in Tagalog, for customers in Luzon (owner, 2026-12-15). */
+    public static function tagalog(int $nowMillis, bool $enabled = true): SmsTemplate
+    {
+        $english = self::default($nowMillis);
+
+        return new SmsTemplate(
+            self::TAGALOG_ID, $english->category, $english->name, $english->description, TextLanguage::TAGALOG,
+            self::BODY_TAGALOG, $english->variables, $english->messageClass, $english->expectedReplyContext,
+            $enabled, $english->maxLength, 1, $nowMillis, $nowMillis, 'system',
         );
     }
 }

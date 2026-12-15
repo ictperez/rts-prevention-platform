@@ -252,6 +252,13 @@ On and Off apart; supervisors create texts and automations on those screens;
 an admin can cancel every queued text (Texts sent, or `outbox:cancel-queued
 --confirm`). Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.11.
 
+**Texts by area (2026-12-15).** Every text has a Tagalog wording (Luzon,
+Palawan) and an English one (the Visayas, Mindanao, Romblon, Marinduque,
+Masbate, and unknown provinces); each area and each customer can be switched.
+Any text or automation can be removed, built-in ones restored; an admin can
+queue cancelled texts again with the new wording where they still fit the
+order. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.12.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

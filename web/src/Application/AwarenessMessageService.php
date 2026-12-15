@@ -15,6 +15,7 @@ use Rts\Domain\Repository\TemplateRepository;
 use Rts\Domain\Template\RenderResult;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
+use Rts\Domain\Template\TextLanguage;
 
 /**
  * Fires the awareness SMS at ORDER_CREATED (CLAUDE.md §6.2).
@@ -42,7 +43,15 @@ final class AwarenessMessageService
         private readonly string $supportContact = 'reply HELP',
         private readonly int $validitySeconds = 86_400,
         private readonly ?StoreRepository $stores = null,
+        /** The wording each island group gets, read at send time; null: the owner's starting choice. */
+        private readonly ?\Closure $areaLanguages = null,
     ) {
+    }
+
+    /** @return array<string,string> */
+    private function areas(): array
+    {
+        return $this->areaLanguages !== null ? ($this->areaLanguages)() : TextLanguage::DEFAULT_AREAS;
     }
 
     /**
@@ -55,14 +64,18 @@ final class AwarenessMessageService
      */
     public function sendOrderConfirmation(Order $order, int $nowMillis): AwarenessResult
     {
-        $template = $this->templates->activeFor(TemplateCategory::ORDER_CONFIRMATION);
-        if ($template === null) {
-            return AwarenessResult::notSent('no enabled ORDER_CONFIRMATION template');
-        }
-
         $customer = $this->customers->find($order->customerId);
         if ($customer === null) {
             return AwarenessResult::notSent('no customer record for this order');
+        }
+
+        // Tagalog in Luzon, English elsewhere (owner, 2026-12-15); the other
+        // wording when the customer's is off or missing.
+        $language = TextLanguage::choose($order->province, $order->cityMunicipality, $customer->textLanguage, $this->areas())['language'];
+        $template = $this->templates->activeFor(TemplateCategory::ORDER_CONFIRMATION, $language)
+            ?? $this->templates->activeFor(TemplateCategory::ORDER_CONFIRMATION, TextLanguage::other($language));
+        if ($template === null) {
+            return AwarenessResult::notSent('no enabled ORDER_CONFIRMATION template');
         }
 
         $render = $this->renderer->render($template, [

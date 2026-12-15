@@ -32,6 +32,22 @@
         <div style="margin-top:8px"><button class="btn small danger" type="submit">Cancel queued texts</button></div></form>
     </div></details>
   <?php endif; ?>
+  <?php if ($canAdmin && $resend !== null && ($resend['send'] !== [] || $resend['skipped'] !== [])): $n = count($resend['send']); ?>
+    <details class="more"><summary>Send cancelled texts again with the new wording<?= $n > 0 ? ' · ' . $n : '' ?></summary><div>
+      <p class="small" style="margin:0 0 8px">Queues today's wording again for texts cancelled by "Cancel all queued texts", once each, and only where it still fits the order:
+        the first text to an order still at New, the shipped text to an order still shipped with a tracking number. Nothing goes to a delivered, returned or cancelled order. Test mode or Live still decides who receives them.</p>
+      <?php if ($resend['skipped'] !== []): ?>
+        <p class="muted tiny" style="margin:0 0 8px">Left out: <?= T::e(implode(', ', array_map(static fn (string $why, int $c): string => $c . ' because ' . $why, array_keys($resend['skipped']), $resend['skipped']))) ?>.</p>
+      <?php endif; ?>
+      <?php if ($n > 0): ?>
+        <form method="post" action="/messages/resend-cancelled"><?= T::csrf() ?>
+          <label class="check"><input type="checkbox" name="confirm" value="yes"> Queue <?= $n ?> text<?= $n === 1 ? '' : 's' ?> again</label>
+          <div style="margin-top:8px"><button class="btn small primary" type="submit">Queue again</button></div></form>
+      <?php else: ?>
+        <p class="small">No cancelled text fits its order now.</p>
+      <?php endif; ?>
+    </div></details>
+  <?php endif; ?>
 </div>
 
 <div class="card flush">

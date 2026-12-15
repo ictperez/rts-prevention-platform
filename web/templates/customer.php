@@ -74,6 +74,25 @@ $finished = $stats['delivered'] + $stats['returned'];
       <?php endif; ?>
     </section>
 
+    <section class="card">
+      <div class="card-top"><h2>Language of texts</h2></div>
+      <p class="small" style="margin:0 0 8px"><strong><?= T::e(\Rts\Domain\Template\TextLanguage::label($textLanguage['language'])) ?></strong>
+        <span class="muted">· <?= T::e($textLanguage['reason']) ?></span></p>
+      <?php if ($canAct): ?>
+        <form class="row-gap" method="post" action="/customers/<?= T::e(rawurlencode($customer->customerId)) ?>/language"><?= T::csrf() ?>
+          <input type="hidden" name="back" value="/customers/<?= T::e(rawurlencode($customer->customerId)) ?>">
+          <label class="sr-only" for="text-language">Language of texts</label>
+          <select id="text-language" name="language" style="max-width:240px">
+            <option value="" <?= $customer->textLanguage === null ? 'selected' : '' ?>>By their province</option>
+            <option value="fil-PH" <?= $customer->textLanguage === 'fil-PH' ? 'selected' : '' ?>>Always Tagalog</option>
+            <option value="en-PH" <?= $customer->textLanguage === 'en-PH' ? 'selected' : '' ?>>Always English</option>
+          </select>
+          <button class="btn small" type="submit">Save</button>
+        </form>
+        <p class="muted tiny" style="margin-top:6px">For a customer who replied in the other language. Applies to texts made from now on.</p>
+      <?php endif; ?>
+    </section>
+
     <?php if ($canAct && !$customer->suppressed): ?>
       <details class="more card">
         <summary>Customer asked to stop receiving texts</summary>

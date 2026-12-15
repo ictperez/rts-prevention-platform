@@ -132,6 +132,7 @@ foreach ($reasons as $r) {
       <dt>Barangay</dt><dd><?= T::e($order->barangay !== '' ? $order->barangay : '—') ?></dd>
       <dt>City</dt><dd><?= T::e($order->cityMunicipality !== '' ? $order->cityMunicipality : '—') ?></dd>
       <dt>Province</dt><dd><?= T::e($order->province !== '' ? $order->province : '—') ?></dd>
+      <dt>Texts in</dt><dd><?= T::e(\Rts\Domain\Template\TextLanguage::label($textLanguage['language'])) ?> <span class="muted tiny">· <?= T::e($textLanguage['reason']) ?><?php if ($customer !== null): ?> · <a href="/customers/<?= T::e(rawurlencode($customer->customerId)) ?>">change for this customer</a><?php endif; ?></span></dd>
       <dt>J&amp;T waybill</dt><dd><?= T::e($order->waybillNo ?? 'not shipped yet') ?></dd>
       <dt>Placed</dt><dd><?= T::e(T::time($order->createdAtMillis, true)) ?></dd>
       <dt>Store</dt><dd><?= $storeName !== null ? T::e($storeName) : '<span class="muted">not linked yet</span>' ?>

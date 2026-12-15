@@ -19,6 +19,13 @@ final readonly class Customer
         public string $phoneE164,
         public bool $suppressed = false,
         public ?string $pancakeCustomerId = null,
+        /**
+         * The wording a staff member chose for this customer's texts
+         * (`fil-PH` or `en-PH`), or null to choose by the delivery province
+         * (owner, 2026-12-15). Changed only through
+         * {@see \Rts\Domain\Repository\CustomerRepository::setTextLanguage()}.
+         */
+        public ?string $textLanguage = null,
     ) {
     }
 

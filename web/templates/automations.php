@@ -69,12 +69,26 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
           <span><?= $done ?> done · <?= $skipped ?> skipped in 30 days</span>
           <a href="/automations/<?= T::e(rawurlencode($a->automationId)) ?>"><?= $canEdit ? 'Rules and test' : 'Details' ?> <?= T::icon('arrow') ?></a>
         </div>
+        <?php if ($canEdit): ?>
+          <details class="more"><summary>Remove</summary><div>
+            <form method="post" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>/delete"><?= T::csrf() ?>
+              <label class="check"><input type="checkbox" name="confirm" value="yes"> Remove “<?= T::e($a->name) ?>”.<?= str_starts_with($a->automationId, 'auto_c_') ? '' : ' It is built in: it can be brought back at the bottom of this page.' ?> Its past runs stay in the log.</label>
+              <div style="margin-top:8px"><button class="btn small danger" type="submit">Remove automation</button></div></form>
+          </div></details>
+        <?php endif; ?>
       </div>
       <?= T::toggle($a->enabled, '/automations/' . rawurlencode($a->automationId), ['back' => '/automations', 'enabled' => $a->enabled ? '0' : '1'], $a->name, $canEdit) ?>
     </section>
   <?php endforeach; ?>
   </div>
 <?php endforeach; endif; ?>
+
+<?php if ($canEdit && ($removed ?? 0) > 0): ?>
+  <form class="card row-gap" method="post" action="/automations/restore"><?= T::csrf() ?>
+    <span style="flex:1"><?= (int) $removed ?> built-in automation(s) removed.</span>
+    <button class="btn small" type="submit">Bring them back</button>
+  </form>
+<?php endif; ?>
 
 <section class="card flush">
   <div class="card-top pad"><h2>Recent runs</h2></div>
@@ -86,7 +100,7 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
       <?php foreach ($runs as $run): [$word, $tone] = $outcomeWords[$run->outcome->value] ?? [T::words($run->outcome->value), 'mute']; ?>
         <tr>
           <td class="lead muted small" style="white-space:nowrap"><?= T::e(T::time($run->startedAtMillis)) ?></td>
-          <td data-label="Automation"><?= T::e($names[$run->automationId] ?? $run->automationId) ?></td>
+          <td data-label="Automation"><?= T::e($names[$run->automationId] ?? 'A removed automation') ?></td>
           <td data-label="Order"><a class="row" href="/orders/<?= T::e($run->orderId) ?>"><?= T::e($run->orderId) ?></a></td>
           <td data-label="What happened"><span class="chip <?= $tone ?>"><?= T::e($word) ?></span>
             <?php if ($run->error !== '' && $run->outcome->value === 'FAILED'): ?><div class="muted tiny"><?= T::e(mb_strimwidth($run->error, 0, 120, '…')) ?></div><?php endif; ?></td>

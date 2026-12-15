@@ -466,7 +466,13 @@ foreach ($counts as $n) {
   .result-list svg.i { color: var(--faint); flex: none; }
   .card-top.pad { padding: 16px 18px 4px; }
   /* ---- templates and automations: new forms, on/off lists ---- */
-  details.new-card { padding: 14px 18px; }
+  .area-rows{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.area-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.seg{display:flex;gap:6px}
+.seg form{margin:0}
+.wordings{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:8px 0}
+.wording-head{margin-bottom:4px}
+details.new-card { padding: 14px 18px; }
   details.new-card > summary { cursor: pointer; font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; list-style: none; }
   details.new-card > summary::-webkit-details-marker { display: none; }
   details.new-card > summary svg.i { color: var(--teal); }

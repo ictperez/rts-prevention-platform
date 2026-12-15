@@ -96,6 +96,13 @@ interface MessageRepository
      */
     public function cancelAllQueued(string $reason): int;
 
+    /**
+     * Texts cancelled with a reason containing this text, oldest first.
+     *
+     * @return list<array<string,mixed>> outbox rows
+     */
+    public function cancelledWith(string $reasonContains): array;
+
     /** @return array<string,int> status => count */
     public function countsByStatus(): array;
 }

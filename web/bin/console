@@ -276,6 +276,21 @@ switch ($command) {
         printf("cancelled %d queued text(s). They stay listed as cancelled; sent texts were not touched.\n", $n);
         break;
 
+    case 'outbox:resend-cancelled':
+        // Owner, 2026-12-15: queue today's wording again for the texts
+        // "cancel queued" stopped, where it still fits the order.
+        $plan = $app->staffActions->resendPlan();
+        foreach ($plan['skipped'] as $why => $n) {
+            printf("left out: %d because %s\n", $n, $why);
+        }
+        if (!in_array('--confirm', array_slice($argv, 2), true)) {
+            printf("%d text(s) would be queued again. Nothing changed. Run again with --confirm to queue them.\n", count($plan['send']));
+            break;
+        }
+        $r = $app->staffActions->queueResend($now);
+        printf("queued %d text(s) again with the new wording; %d could not be made. Test mode or Live decides who receives them.\n", $r['queued'], $r['notSent']);
+        break;
+
     case 'pancake:shops':
     case 'pancake:probe':
     case 'pancake:sources':
@@ -326,6 +341,9 @@ switch ($command) {
           outbox:cancel-queued [--confirm]
                           cancel every text still waiting to go (shows the count; cancels only
                           with --confirm). Sent texts are untouched; cancelled ones stay listed.
+          outbox:resend-cancelled [--confirm]
+                          queue today's wording again for texts cancel-queued stopped, where
+                          it still fits the order (first text: still New; shipped: still shipped)
           orders:clear-source "<page name>" ... [--confirm]
                           remove the stored orders from page/account names no longer used
                           (platform only; Pancake untouched). Shows what it would do;
@@ -707,9 +725,10 @@ function doctor(App $app, string $appRoot): void
     $staff = array_filter($app->staff->all(), static fn ($u) => $u->active);
     $line($staff !== [] ? 'PASS' : 'FAIL', sprintf('%d active staff account(s) - add one with staff:add', count($staff)));
 
+    $firstText = array_filter($app->templates->all(), static fn ($t): bool => $t->category === \Rts\Domain\Template\TemplateCategory::ORDER_CONFIRMATION);
     $line(
-        $app->templates->find(\Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID) !== null ? 'PASS' : 'FAIL',
-        'awareness template installed - run install',
+        $firstText !== [] ? 'PASS' : ($app->removedDefaults->has(\Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID) ? 'WARN' : 'FAIL'),
+        $firstText !== [] ? 'first text (awareness) installed' : 'no first text: removed on the SMS templates screen, or run install',
     );
     $line('INFO', 'transport: ' . $app->sms->transportName());
     $line('INFO', 'recipient scope: ' . $app->gates->recipientScopeSummary());

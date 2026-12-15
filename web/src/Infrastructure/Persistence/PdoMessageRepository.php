@@ -164,6 +164,16 @@ final class PdoMessageRepository implements MessageRepository
         return $this->cancelQueuedWhere('o.order_id = ?', $orderId, MessageStatus::CANCELLED, $reason);
     }
 
+    public function cancelledWith(string $reasonContains): array
+    {
+        $stmt = $this->db->pdo->prepare(
+            "SELECT * FROM sms_outbox WHERE status = 'CANCELLED' AND instr(detail, ?) > 0 ORDER BY created_at",
+        );
+        $stmt->execute([$reasonContains]);
+
+        return $stmt->fetchAll();
+    }
+
     public function cancelAllQueued(string $reason): int
     {
         return $this->cancelQueuedWhere('o.status = ?', 'QUEUED', MessageStatus::CANCELLED, $reason);

@@ -41,9 +41,12 @@ final class TestOrders
     public function installDefaults(int $nowMillis): void
     {
         $this->renameBrandToStore($nowMillis);
+        $removed = $this->app->removedDefaults;
         $awareness = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
         if ($awareness === null) {
-            $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
+            if (!$removed->has(OrderConfirmationTemplate::TEMPLATE_ID)) {
+                $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
+            }
         } elseif (in_array($awareness->body, [OrderConfirmationTemplate::BODY_V1, OrderConfirmationTemplate::BODY_V2], true)) {
             // An earlier default, never edited (the "is confirmed" wording,
             // or the first "received" wording): reword it as a new version.
@@ -52,14 +55,31 @@ final class TestOrders
                 $awareness->withBody(OrderConfirmationTemplate::BODY, 'system', $nowMillis),
             );
         }
-        if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null) {
+        if ($this->app->templates->find(OrderConfirmationTemplate::TAGALOG_ID) === null
+            && !$removed->has(OrderConfirmationTemplate::TAGALOG_ID)) {
+            // The Tagalog wording (owner, 2026-12-15), on or off as the
+            // English one is.
+            $english = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
+            $this->app->templates->save(OrderConfirmationTemplate::tagalog($nowMillis, $english?->enabled ?? true));
+        }
+        if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null
+            && !$removed->has(DefaultAutomations::AWARENESS_ON_ORDER_CREATED)) {
             $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated($nowMillis));
         }
         // Added only when missing: an administrator's edit is never overwritten.
         foreach (\Rts\Domain\Template\StatusUpdateTemplates::all($nowMillis) as $template) {
+            if ($removed->has($template->templateId)) {
+                continue; // a person removed it
+            }
             $stored = $this->app->templates->find($template->templateId);
             if ($stored === null) {
-                $this->app->templates->save($template);
+                // A new wording of a text that is already there (the English
+                // ones, 2026-12-15) starts on or off as that text is.
+                $sibling = $this->app->templates->find(\Rts\Domain\Template\TextLanguage::idFor(
+                    \Rts\Domain\Template\TextLanguage::groupOf($template->templateId),
+                    \Rts\Domain\Template\TextLanguage::other($template->language),
+                ));
+                $this->app->templates->save($sibling === null ? $template : $template->startingAs($sibling->enabled));
                 continue;
             }
             if ((\Rts\Domain\Template\StatusUpdateTemplates::SUPERSEDED[$stored->body] ?? null) === $template->templateId) {
@@ -83,6 +103,9 @@ final class TestOrders
             }
         }
         foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {
+            if ($removed->has($automation->automationId)) {
+                continue;
+            }
             $stored = $this->app->automations->find($automation->automationId);
             if ($stored === null) {
                 $this->app->automations->save($automation);

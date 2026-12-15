@@ -110,4 +110,14 @@ final readonly class SmsTemplate
             $updatedBy,
         );
     }
+
+    /** The same record, on or off, before it is first stored: no new version. */
+    public function startingAs(bool $enabled): self
+    {
+        return new self(
+            $this->templateId, $this->category, $this->name, $this->description, $this->language, $this->body,
+            $this->variables, $this->messageClass, $this->expectedReplyContext, $enabled, $this->maxLength,
+            $this->version, $this->createdAtMillis, $this->updatedAtMillis, $this->updatedBy,
+        );
+    }
 }

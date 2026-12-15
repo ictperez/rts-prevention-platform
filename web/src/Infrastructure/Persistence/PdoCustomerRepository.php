@@ -50,6 +50,14 @@ final class PdoCustomerRepository implements CustomerRepository
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function setTextLanguage(string $customerId, ?string $language): void
+    {
+        // Its own statement: save() never writes this column, so a Pancake
+        // sync that saves the customer again cannot undo a staff choice.
+        $this->db->pdo->prepare('UPDATE customers SET text_language = ? WHERE customer_id = ?')
+            ->execute([$language, $customerId]);
+    }
+
     public function all(int $limit = 200): array
     {
         $stmt = $this->db->pdo->prepare('SELECT * FROM customers ORDER BY name LIMIT ?');
@@ -66,6 +74,7 @@ final class PdoCustomerRepository implements CustomerRepository
             $row['phone_e164'],
             (bool) $row['suppressed'],
             $row['pancake_customer_id'],
+            isset($row['text_language']) && $row['text_language'] !== '' ? (string) $row['text_language'] : null,
         );
     }
 }

@@ -16,4 +16,7 @@ interface CustomerRepository
 
     /** @return list<Customer> */
     public function all(int $limit = 200): array;
+
+    /** Sets the wording this customer's texts use; null chooses by the delivery province. */
+    public function setTextLanguage(string $customerId, ?string $language): void;
 }

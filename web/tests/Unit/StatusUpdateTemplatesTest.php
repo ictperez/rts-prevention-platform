@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Rts\Domain\Template\ExpectedReplyContext;
 use Rts\Domain\Template\StatusUpdateTemplates;
 use Rts\Domain\Template\TemplateRenderer;
+use Rts\Domain\Template\TextLanguage;
 
 final class StatusUpdateTemplatesTest extends TestCase
 {
@@ -26,7 +27,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function each_renders_brand_first_in_gsm7_within_two_segments(): void
     {
         foreach (self::allOn() as $template) {
-            if ($template->templateId === StatusUpdateTemplates::CONFIRMATION_REQUEST) {
+            if (TextLanguage::groupOf($template->templateId) === TextLanguage::groupOf(StatusUpdateTemplates::CONFIRMATION_REQUEST)) {
                 continue; // asks a question on purpose; tested below
             }
             $render = (new TemplateRenderer())->render($template, self::VALUES);
@@ -37,7 +38,7 @@ final class StatusUpdateTemplatesTest extends TestCase
             self::assertSame('GSM-7', $render->segments?->encoding, $template->templateId . ' must stay GSM-7');
             self::assertLessThanOrEqual(2, $render->segments?->segments, $template->templateId);
             self::assertSame(ExpectedReplyContext::NONE, $render->expectedReplyContext, 'none of them asks a question');
-            if ($template->templateId !== StatusUpdateTemplates::CANCELLED) {
+            if (TextLanguage::groupOf($template->templateId) !== TextLanguage::groupOf(StatusUpdateTemplates::CANCELLED)) {
                 self::assertStringNotContainsStringIgnoringCase('cancel', $render->body, 'cancellation is not advertised');
             }
         }
@@ -149,14 +150,14 @@ final class StatusUpdateTemplatesTest extends TestCase
             if (str_contains($oldBody, '{{website}}')) {
                 continue; // the wording with a link, which no longer renders at all
             }
-            $current = array_values(array_filter(self::allOn(), static fn ($t): bool => $t->templateId === $id))[0];
+            $current = array_values(array_filter(self::tagalogOn(), static fn ($t): bool => $t->templateId === $id))[0];
             $old = $renderer->render($current->withBody($oldBody, 'system', 0), $values);
             $new = $renderer->render($current, $values);
             self::assertTrue($new->ok, $id);
             self::assertLessThanOrEqual($old->segments?->segments, $new->segments?->segments, $id);
             $checked[$id] = true;
         }
-        self::assertCount(count(self::allOn()), $checked, 'every text has its earlier wording on record');
+        self::assertCount(count(self::tagalogOn()), $checked, 'every text has its earlier wording on record');
     }
 
     #[Test]
@@ -169,7 +170,7 @@ final class StatusUpdateTemplatesTest extends TestCase
         foreach (StatusUpdateTemplates::SUPERSEDED as $oldBody => $id) {
             $latestOld[$id] = $oldBody;
         }
-        foreach (self::allOn() as $t) {
+        foreach (self::tagalogOn() as $t) {
             $body = $t->templateId === StatusUpdateTemplates::DELIVERED
                 ? '{{store_name}}: {{customer_name}}, salamat sa order {{order_number}}!' // an edit by the shop
                 : $latestOld[$t->templateId];
@@ -178,7 +179,7 @@ final class StatusUpdateTemplatesTest extends TestCase
 
         (new \Rts\Application\TestOrders($app))->installDefaults(1000);
 
-        foreach (self::allOn() as $t) {
+        foreach (self::tagalogOn() as $t) {
             $stored = $app->templates->find($t->templateId);
             if ($t->templateId === StatusUpdateTemplates::DELIVERED) {
                 self::assertStringContainsString('salamat sa order', $stored->body, 'an edited text is left alone');
@@ -205,6 +206,51 @@ final class StatusUpdateTemplatesTest extends TestCase
     private static function on(\Rts\Domain\Template\SmsTemplate $t): \Rts\Domain\Template\SmsTemplate
     {
         return $t->enabled ? $t : $t->withEnabled(true, 'test', 0);
+    }
+
+    /** @return list<\Rts\Domain\Template\SmsTemplate> */
+    private static function tagalogOn(): array
+    {
+        return array_values(array_filter(self::allOn(), static fn ($t): bool => $t->language === TextLanguage::TAGALOG));
+    }
+
+    #[Test]
+    public function every_text_has_an_english_wording_that_costs_no_more_parts_than_the_tagalog_one(): void
+    {
+        // Owner, 2026-12-15: Luzon gets Tagalog, the Visayas and Mindanao
+        // English. The English wording must not make a text cost more.
+        $values = self::VALUES + ['item_summary' => 'Ceramic Mug Set and 2 more',
+            'full_address' => '12 Rizal St, Poblacion, Makati City, Metro Manila'];
+        $renderer = new TemplateRenderer();
+        foreach (self::tagalogOn() as $tagalog) {
+            $english = array_values(array_filter(self::allOn(), static fn ($t): bool => $t->templateId === TextLanguage::idFor(TextLanguage::groupOf($tagalog->templateId), TextLanguage::ENGLISH)));
+            self::assertCount(1, $english, $tagalog->templateId);
+            self::assertSame(TextLanguage::ENGLISH, $english[0]->language);
+            self::assertSame($tagalog->name, $english[0]->name, 'one text, two wordings');
+            self::assertSame($tagalog->expectedReplyContext, $english[0]->expectedReplyContext);
+            $t = $renderer->render($tagalog, $values);
+            $e = $renderer->render($english[0], $values);
+            self::assertTrue($e->ok, $english[0]->templateId . ': ' . $e->failureReason);
+            self::assertSame('GSM-7', $e->segments?->encoding);
+            self::assertLessThanOrEqual($t->segments?->segments, $e->segments?->segments, $english[0]->templateId);
+        }
+        // The first text, with the sample order the screens preview and a long one.
+        foreach ([\Rts\Application\StaffActions::SAMPLE_VALUES, ['store_name' => 'VELOTIX', 'customer_name' => 'Maria Synthetic Dela Cruz', 'order_number' => '1284567',
+            'item_summary' => 'Ceramic Mug Set and 2 more', 'total_payable' => 'PHP 1,299.00',
+            'delivery_address' => 'Poblacion, Makati City, Metro Manila', 'support_contact' => 'reply HELP']] as $first) {
+            $en = $renderer->render(\Rts\Domain\Template\OrderConfirmationTemplate::default(0), $first);
+            $fil = $renderer->render(\Rts\Domain\Template\OrderConfirmationTemplate::tagalog(0), $first);
+            self::assertTrue($fil->ok, $fil->failureReason);
+            self::assertSame('GSM-7', $fil->segments?->encoding);
+            self::assertLessThanOrEqual($en->segments?->segments, $fil->segments?->segments, 'the Tagalog first text costs no more than the English one');
+        }
+        // And every status text with the screens' sample order too.
+        foreach (self::tagalogOn() as $tagalog) {
+            $english = StatusUpdateTemplates::english($tagalog);
+            $t = $renderer->render($tagalog, \Rts\Application\StaffActions::SAMPLE_VALUES);
+            $e = $renderer->render($english, \Rts\Application\StaffActions::SAMPLE_VALUES);
+            self::assertLessThanOrEqual($t->segments?->segments, $e->segments?->segments, $english->templateId . ' with the sample order');
+        }
     }
 
     /** @return list<\Rts\Domain\Template\SmsTemplate> */
