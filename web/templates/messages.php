@@ -49,7 +49,7 @@ $rows = $list['rows']; ?>
         <td data-label="Status"><span class="row-gap" style="gap:4px">
           <?php if ($r['bucket'] === 'attention'): ?><span class="chip warm">Needs reply</span>
           <?php elseif ($r['bucket'] === 'waiting'): ?><span class="chip info">Waiting on customer</span><?php endif; ?>
-          <?php if ($r['queued'] > 0): ?><span class="chip warm"><?= (int) $r['queued'] ?> not sent yet</span>
+          <?php if ($r['queued'] > 0): ?><span class="chip warm"><?= (int) $r['queued'] ?> in Outbox</span>
           <?php elseif ($r['lastStatus'] !== ''): ?><span class="chip <?= $statusTone($r['lastStatus']) ?>"><?= T::e(T::words($r['lastStatus'])) ?></span><?php endif; ?>
           <?php if ($c->suppressed): ?><span class="chip bad">opted out</span><?php endif; ?>
         </span></td>

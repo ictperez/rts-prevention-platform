@@ -567,6 +567,15 @@ final class StaffActionsTest extends TestCase
         self::assertSame(1, $inbox->list('all', 'ord_12', 1)['total'], 'by order number');
         self::assertSame(1, $inbox->list('all', '00031', 1)['total'], 'by the last digits of the phone');
         self::assertSame(0, $inbox->list('all', '%', 1)['total'], 'a wildcard is searched for literally');
+
+        // Delivered: our latest text reached their phone.
+        self::assertSame(0, $first['counts']['delivered']);
+        $this->app(self::NOW)->messages->updateStatus('msg_ORDER_CONFIRMATION_ord_07', \Rts\Domain\Messaging\MessageStatus::DELIVERED);
+        $delivered = $this->app(self::NOW)->inbox->list('delivered', '', 1);
+        self::assertSame(1, $delivered['counts']['delivered']);
+        self::assertSame(['Buyer 07'], array_map(static fn (array $r): string => $r['customer']->name, $delivered['rows']));
+        self::assertStringContainsString('>Delivered<span class="n">1</span>',
+            $this->app(self::NOW)->router()->dispatch('GET', '/messages', [], $this->signedIn(StaffRole::VIEWER, 'look@example.test'))['body']);
     }
 
     #[Test]

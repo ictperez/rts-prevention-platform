@@ -22,7 +22,7 @@ use Rts\Domain\Order\Order;
  */
 final class MessageInbox
 {
-    public const TABS = ['all' => 'All', 'attention' => 'Needs reply', 'waiting' => 'Waiting on customer', 'queued' => 'Not sent yet'];
+    public const TABS = ['all' => 'All', 'attention' => 'Needs reply', 'waiting' => 'Waiting on customer', 'queued' => 'Outbox', 'delivered' => 'Delivered'];
 
     public const PER_PAGE = 50;
 
@@ -52,7 +52,8 @@ final class MessageInbox
                 SELECT l.customer_id, l.last_at,
                        EXISTS (SELECT 1 FROM conversations c WHERE c.customer_id = l.customer_id AND c.state IN ('OPEN', 'PENDING_STAFF')) AS attention,
                        (SELECT c.state FROM conversations c WHERE c.customer_id = l.customer_id ORDER BY c.updated_at DESC LIMIT 1) AS latest_state,
-                       (SELECT COUNT(*) FROM sms_outbox o WHERE o.customer_id = l.customer_id AND o.status = 'QUEUED') AS queued
+                       (SELECT COUNT(*) FROM sms_outbox o WHERE o.customer_id = l.customer_id AND o.status = 'QUEUED') AS queued,
+                       (SELECT o.status FROM sms_outbox o WHERE o.customer_id = l.customer_id ORDER BY o.created_at DESC, o.rowid DESC LIMIT 1) AS last_out_status
                   FROM last l JOIN customers cu ON cu.customer_id = l.customer_id
                  WHERE {$searchSql}
             )";
@@ -61,13 +62,16 @@ final class MessageInbox
             'attention' => 'attention = 1',
             'waiting' => "attention = 0 AND latest_state = 'PENDING_CUSTOMER'",
             'queued' => 'queued > 0',
+            // Our latest text reached their phone (owner, 2026-12-15).
+            'delivered' => "last_out_status = 'DELIVERED'",
         ];
 
         $stmt = $pdo->prepare($base . " SELECT COUNT(*) AS n_all, COALESCE(SUM({$tabSql['attention']}), 0) AS n_attention,
-                COALESCE(SUM({$tabSql['waiting']}), 0) AS n_waiting, COALESCE(SUM({$tabSql['queued']}), 0) AS n_queued FROM base");
+                COALESCE(SUM({$tabSql['waiting']}), 0) AS n_waiting, COALESCE(SUM({$tabSql['queued']}), 0) AS n_queued,
+                COALESCE(SUM({$tabSql['delivered']}), 0) AS n_delivered FROM base");
         $stmt->execute($searchArgs);
         $c = $stmt->fetch();
-        $counts = ['all' => (int) $c['n_all'], 'attention' => (int) $c['n_attention'], 'waiting' => (int) $c['n_waiting'], 'queued' => (int) $c['n_queued']];
+        $counts = ['all' => (int) $c['n_all'], 'attention' => (int) $c['n_attention'], 'waiting' => (int) $c['n_waiting'], 'queued' => (int) $c['n_queued'], 'delivered' => (int) $c['n_delivered']];
 
         $total = $counts[$tab] ?? $counts['all'];
         $pages = max(1, (int) ceil($total / self::PER_PAGE));

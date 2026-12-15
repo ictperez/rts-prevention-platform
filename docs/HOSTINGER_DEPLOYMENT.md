@@ -1012,7 +1012,7 @@ clicked to open the conversation"*.
 
 - **The list** is a full-width table, 50 customers a page, the most recent texts first:
   customer and masked phone, their latest order with its risk, the last text (ours or theirs),
-  a status (Needs reply, Waiting on customer, "N not sent yet", or the last text's status), and
+  a status (Needs reply, Waiting on customer, "N in Outbox", or the last text's status), and
   when. Customers who need a reply have a dot. Tabs: All, Needs reply, Waiting on customer, Not
   sent yet. Search by name, order number or the last 4 digits of the phone. Measured on a test
   copy with 5,000 customers: about 30 ms a page, searching included.
@@ -1037,4 +1037,9 @@ any customer". Test mode includes "not started" (nothing sent, not even to the t
 the Safety switches screen still says which. On Safety switches, the status pill and the chosen
 card use the same colours: green for Live, yellow for Test mode. Grey still means no SIM is
 connected. The console's `gates` command keeps its technical wording.
+
+**Messages tabs (2026-12-15).** The owner: *"add Delivered in Messages category"* and *"Not yet
+sent should be Outbox"*. The tabs are now All, Needs reply, Waiting on customer, **Outbox**
+(customers with a text still waiting to go; each row says "N in Outbox") and **Delivered**
+(customers whose latest text from us reached their phone, as the network confirmed).
 
