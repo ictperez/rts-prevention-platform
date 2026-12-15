@@ -44,10 +44,10 @@ final class TestOrders
         $awareness = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
         if ($awareness === null) {
             $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
-        } elseif ($awareness->body === OrderConfirmationTemplate::BODY_V1) {
-            // The old "is confirmed" default, never edited: reword it to
-            // "received" as a new version. Any other body is an
-            // administrator's edit and is left alone.
+        } elseif (in_array($awareness->body, [OrderConfirmationTemplate::BODY_V1, OrderConfirmationTemplate::BODY_V2], true)) {
+            // An earlier default, never edited (the "is confirmed" wording,
+            // or the first "received" wording): reword it as a new version.
+            // Any other body is an administrator's edit and is left alone.
             $this->app->templates->save(
                 $awareness->withBody(OrderConfirmationTemplate::BODY, 'system', $nowMillis),
             );

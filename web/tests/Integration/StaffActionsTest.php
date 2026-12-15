@@ -146,7 +146,7 @@ final class StaffActionsTest extends TestCase
         $sent = $this->db->pdo->query("SELECT body, status, expected_reply_context FROM sms_outbox WHERE message_id LIKE 'msg_CONFIRM_ord_1_%'")->fetch(\PDO::FETCH_ASSOC);
         self::assertIsArray($sent);
         self::assertSame('ORDER_DETAILS_CONFIRMATION', $sent['expected_reply_context']);
-        self::assertStringContainsString('mag-reply lang ng OO o YES', $sent['body']);
+        self::assertStringContainsString('mag-reply ng OO o YES', $sent['body']);
         self::assertStringNotContainsString('http', $sent['body']);
 
         $this->inbound('OO po', self::NOW + 3 * self::HOUR, $open);

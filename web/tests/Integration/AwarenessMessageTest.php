@@ -243,7 +243,7 @@ final class AwarenessMessageTest extends TestCase
         $app->orderService->recordNewOrder($this->order(), self::NOW);
         $body = $app->messages->outboxForOrder('ord_1')[0]['body'];
 
-        self::assertStringContainsString('we received your order ord_1', $body);
+        self::assertStringContainsString('we have received your order ord_1', $body);
         self::assertStringNotContainsString('confirmed', $body);
     }
 
@@ -267,6 +267,17 @@ final class AwarenessMessageTest extends TestCase
 
         (new TestOrders($app))->installDefaults(self::NOW + 2000);
         self::assertSame(2, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->version, 'idempotent');
+    }
+
+    #[Test]
+    public function install_upgrades_the_first_received_wording_to_the_politer_one(): void
+    {
+        $app = $this->app();
+        $app->templates->save(OrderConfirmationTemplate::default(self::NOW)->withBody(OrderConfirmationTemplate::BODY_V2, 'system', self::NOW));
+
+        (new TestOrders($app))->installDefaults(self::NOW + 1000);
+
+        self::assertSame(OrderConfirmationTemplate::BODY, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->body);
     }
 
     #[Test]

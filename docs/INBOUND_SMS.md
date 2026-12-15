@@ -163,7 +163,7 @@ prioritise, in order: **order awareness · address accuracy · delivery readines
 ### 3.2 Illustrative shape — not final copy
 
 ```
-{{store_name}}: Hi {{customer_name}}, your order {{order_no}} is confirmed.
+{{store_name}}: Hello {{customer_name}}, we have received your order {{order_no}}.
 {{item_summary}}
 Total on delivery: {{cod_total}}
 Deliver to: {{address_short}}

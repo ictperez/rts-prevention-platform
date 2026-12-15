@@ -48,7 +48,20 @@ final class OrderConfirmationTemplate
      * step with its own text, and saying it first would make that text
      * meaningless.
      */
-    public const BODY = '{{store_name}}: Hi {{customer_name}}, we received your order {{order_number}} '
+    public const BODY = '{{store_name}}: Hello {{customer_name}}, we have received your order '
+        . '{{order_number}} ({{item_summary}}). Please prepare {{total_payable}} '
+        . 'for payment on delivery to {{delivery_address}}. '
+        . 'If all details are correct, no action is needed. '
+        . 'To change anything, just reply here. '
+        . 'For questions, {{support_contact}}.';
+
+    /**
+     * The version 2 default, the first "received" wording (2026-12-14).
+     * Reworded the next day (owner: "more professional but still friendly to
+     * all ages"). Kept only so that `install` can recognise an unedited copy
+     * of it and upgrade it.
+     */
+    public const BODY_V2 = '{{store_name}}: Hi {{customer_name}}, we received your order {{order_number}} '
         . '({{item_summary}}). Please prepare {{total_payable}} '
         . 'for payment on delivery to {{delivery_address}}. '
         . 'If everything is correct, no action is needed. '

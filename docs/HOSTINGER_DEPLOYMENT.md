@@ -783,3 +783,29 @@ not started, and your test phone. Press **Start test mode** only when you want t
 phone to receive texts.
 
 To undo a switch, use the screen. To undo the release, put the backup back (§10.5).
+
+### 10.9 Text wording, more professional (2026-12-15)
+
+The owner: *"change SMS templates to something more professional but still friendly to all
+ages."* Every text now opens the same way, `[Store]: Hello [name],`, uses complete sentences
+and "po" throughout, spells words out ("Tracking number", not "tracking no.") and avoids slang
+("nakaempake", not "naka-pack"; "kinansela", not "na-cancel"). The first text stays in English,
+the others in Taglish, as before. What each text says is unchanged.
+
+No text costs more than before: with typical names and addresses, every text takes the same
+number of parts as its old wording or fewer (the first text drops from 3 parts to 2, the
+cancelled text stays at 1). A test checks this for every text.
+
+| Text | New wording |
+| --- | --- |
+| First text (order received) | Hello [name], we have received your order [no.] ([items]). Please prepare [amount] for payment on delivery to [address]. If all details are correct, no action is needed. To change anything, just reply here. For questions, reply HELP. |
+| Confirmed (off by default) | Hello [name], kumpirmado na po ang inyong order [no.] at inihahanda na namin. Mag-reply lang po kung may nais baguhin. |
+| Packed | Hello [name], nakaempake na po ang inyong order [no.] at hinihintay na ang courier. Pakihanda po ang [amount] pagdating. |
+| Shipped | Hello [name], naipadala na po ang inyong order [no.] sa J&T Express. Tracking number: [no.]. Pakihanda po ang [amount] at sagutin ang tawag ng rider. Ang J&T na po ang magte-text ng susunod na update. Salamat po. |
+| Delivered (off by default) | Hello [name], naihatid na po ang inyong order [no.]. Maraming salamat po sa inyong pagbili! Para sa tanong, mag-reply lang po. |
+| Cancelled | Hello [name], kinansela na po ang inyong order [no.]. Kung nais po ninyong umorder muli, mag-reply lang po. Salamat po. |
+| Ask customer to confirm (staff) | Hello [name], pakikumpirma po ang inyong order [no.]: [items], [amount] na babayaran pagdating, ihahatid sa [full address]. Kung tama po ang lahat, mag-reply ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po. |
+
+Each begins with the store name and a colon. Install as in §10.2. `install` changes a saved
+text only if its wording is still exactly one of the earlier defaults; a text someone edited on
+**SMS Templates** is left as it is. Whether a text is on or off does not change.

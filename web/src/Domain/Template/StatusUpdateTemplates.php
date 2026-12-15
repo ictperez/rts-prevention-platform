@@ -47,9 +47,9 @@ final class StatusUpdateTemplates
      * The shipped text. The owner (2026-12-14): after Shipped the next update
      * comes from J&T's own text, not from this platform - so it says so.
      */
-    public const COURIER_RECEIVED_BODY = '{{store_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
-        . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
-        . 'at sagutin ang tawag ng rider. Hintayin lang po ang text ng J&T para sa susunod na update. Salamat po!';
+    public const COURIER_RECEIVED_BODY = '{{store_name}}: Hello {{customer_name}}, naipadala na po ang inyong order '
+        . '{{order_number}} sa J&T Express. Tracking number: {{tracking_number}}. Pakihanda po ang {{total_payable}} '
+        . 'at sagutin ang tawag ng rider. Ang J&T na po ang magte-text ng susunod na update. Salamat po.';
 
     /**
      * Earlier default wordings, each with the template that replaced it.
@@ -65,6 +65,23 @@ final class StatusUpdateTemplates
             . 'at sagutin ang tawag ng rider. Salamat po!' => self::COURIER_RECEIVED,
         // Cancelled, when it named a website (release cd360e7).
         self::CANCELLED_BODY_WITH_WEBSITE => self::CANCELLED,
+        // The first wordings, before the owner asked for texts "more
+        // professional but still friendly to all ages" (2026-12-15).
+        '{{store_name}}: Hi {{customer_name}}, naipadala na po ang order {{order_number}} via J&T, '
+            . 'tracking no. {{tracking_number}}. Pakihanda po ang {{total_payable}} '
+            . 'at sagutin ang tawag ng rider. Hintayin lang po ang text ng J&T para sa susunod na update. Salamat po!' => self::COURIER_RECEIVED,
+        '{{store_name}}: Hi {{customer_name}}, confirmed na po ang order {{order_number}} '
+            . 'at inihahanda na namin. Mag-reply lang po dito kung may kailangang baguhin.' => self::PROCESSING,
+        '{{store_name}}: Hi {{customer_name}}, naka-pack na po ang order {{order_number}} '
+            . 'at hinihintay na lang ang courier. Pakihanda po ang {{total_payable}} pagdating.' => self::PACKED,
+        '{{store_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
+            . 'Salamat po sa pagbili! May tanong? Mag-reply lang po dito.' => self::DELIVERED,
+        '{{store_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
+            . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, mag-reply lang po dito. '
+            . 'Salamat po!' => self::CANCELLED,
+        '{{store_name}}: Hi {{customer_name}}, paki-confirm lang po ang order {{order_number}}: '
+            . '{{item_summary}}, {{total_payable}} babayaran pagdating, ipapadala sa {{full_address}}. '
+            . 'Kung tama po lahat, mag-reply lang ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po!' => self::CONFIRMATION_REQUEST,
     ];
 
     /**
@@ -109,9 +126,9 @@ final class StatusUpdateTemplates
             name: 'Confirmation request (sent by staff)',
             description: 'Sent when a staff member presses "Ask customer to confirm". A reply of OO or YES confirms the order and clears its risk.',
             language: 'fil-PH',
-            body: '{{store_name}}: Hi {{customer_name}}, paki-confirm lang po ang order {{order_number}}: '
-                . '{{item_summary}}, {{total_payable}} babayaran pagdating, ipapadala sa {{full_address}}. '
-                . 'Kung tama po lahat, mag-reply lang ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po!',
+            body: '{{store_name}}: Hello {{customer_name}}, pakikumpirma po ang inyong order {{order_number}}: '
+                . '{{item_summary}}, {{total_payable}} na babayaran pagdating, ihahatid sa {{full_address}}. '
+                . 'Kung tama po ang lahat, mag-reply ng OO o YES. Kung may mali, i-reply po ang tamang detalye. Salamat po.',
             variables: [
                 TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
@@ -138,8 +155,8 @@ final class StatusUpdateTemplates
             TemplateCategory::ORDER_PROCESSING,
             'Order confirmed (being prepared)',
             'Sent when Pancake confirms the order or starts preparing it - once per order.',
-            '{{store_name}}: Hi {{customer_name}}, confirmed na po ang order {{order_number}} '
-                . 'at inihahanda na namin. Mag-reply lang po dito kung may kailangang baguhin.',
+            '{{store_name}}: Hello {{customer_name}}, kumpirmado na po ang inyong order {{order_number}} '
+                . 'at inihahanda na namin. Mag-reply lang po kung may nais baguhin.',
             [],
             $nowMillis,
         );
@@ -152,8 +169,8 @@ final class StatusUpdateTemplates
             TemplateCategory::ORDER_PACKED,
             'Order packed',
             'Sent when Pancake marks the order packed or waiting for pickup.',
-            '{{store_name}}: Hi {{customer_name}}, naka-pack na po ang order {{order_number}} '
-                . 'at hinihintay na lang ang courier. Pakihanda po ang {{total_payable}} pagdating.',
+            '{{store_name}}: Hello {{customer_name}}, nakaempake na po ang inyong order {{order_number}} '
+                . 'at hinihintay na ang courier. Pakihanda po ang {{total_payable}} pagdating.',
             [TemplateVariable::required('total_payable', 'Cash due at the door, with currency')],
             $nowMillis,
         );
@@ -183,8 +200,8 @@ final class StatusUpdateTemplates
             TemplateCategory::DELIVERED,
             'Delivered',
             'Sent when Pancake marks the order received or the cash collected.',
-            '{{store_name}}: Hi {{customer_name}}, na-deliver na po ang order {{order_number}}. '
-                . 'Salamat po sa pagbili! May tanong? Mag-reply lang po dito.',
+            '{{store_name}}: Hello {{customer_name}}, naihatid na po ang inyong order {{order_number}}. '
+                . 'Maraming salamat po sa inyong pagbili! Para sa tanong, mag-reply lang po.',
             [],
             $nowMillis,
         );
@@ -198,9 +215,8 @@ final class StatusUpdateTemplates
             'Order cancelled',
             'Sent once when Pancake marks the order cancelled - the last text the order gets. '
                 . 'Not sent to a customer who said they never placed the order.',
-            '{{store_name}}: Hi {{customer_name}}, na-cancel na po ang order {{order_number}}. '
-                . 'Kung magbago ang isip ninyo o gusto ninyong umorder ulit, mag-reply lang po dito. '
-                . 'Salamat po!',
+            '{{store_name}}: Hello {{customer_name}}, kinansela na po ang inyong order {{order_number}}. '
+                . 'Kung nais po ninyong umorder muli, mag-reply lang po. Salamat po.',
             [],
             $nowMillis,
         );

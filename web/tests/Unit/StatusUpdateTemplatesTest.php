@@ -135,6 +135,60 @@ final class StatusUpdateTemplatesTest extends TestCase
     }
 
     #[Test]
+    public function the_reworded_texts_cost_no_more_parts_than_the_ones_they_replace(): void
+    {
+        // Owner, 2026-12-15: "more professional but still friendly to all
+        // ages". Politeness must not make a customer text cost more: each
+        // text takes no more parts than the wording it replaced.
+        $values = self::VALUES + ['item_summary' => 'Ceramic Mug Set and 2 more',
+            'full_address' => '12 Rizal St, Poblacion, Makati City, Metro Manila'];
+        $renderer = new TemplateRenderer();
+        $checked = [];
+        foreach (StatusUpdateTemplates::SUPERSEDED as $oldBody => $id) {
+            if (str_contains($oldBody, '{{website}}')) {
+                continue; // the wording with a link, which no longer renders at all
+            }
+            $current = array_values(array_filter(StatusUpdateTemplates::all(0), static fn ($t): bool => $t->templateId === $id))[0];
+            $old = $renderer->render($current->withBody($oldBody, 'system', 0), $values);
+            $new = $renderer->render($current, $values);
+            self::assertTrue($new->ok, $id);
+            self::assertLessThanOrEqual($old->segments?->segments, $new->segments?->segments, $id);
+            $checked[$id] = true;
+        }
+        self::assertCount(count(StatusUpdateTemplates::all(0)), $checked, 'every text has its earlier wording on record');
+    }
+
+    #[Test]
+    public function install_rewords_every_unedited_earlier_default_and_keeps_edited_ones(): void
+    {
+        $db = \Rts\Infrastructure\Persistence\Database::inMemory();
+        $db->migrate();
+        $app = new \Rts\Application\App($db, \Rts\Application\Gates::allClosed(), new \Rts\Infrastructure\Sms\FakeSmsTransport(0));
+        $latestOld = [];
+        foreach (StatusUpdateTemplates::SUPERSEDED as $oldBody => $id) {
+            $latestOld[$id] = $oldBody;
+        }
+        foreach (StatusUpdateTemplates::all(0) as $t) {
+            $body = $t->templateId === StatusUpdateTemplates::DELIVERED
+                ? '{{store_name}}: {{customer_name}}, salamat sa order {{order_number}}!' // an edit by the shop
+                : $latestOld[$t->templateId];
+            $app->templates->save($t->withBody($body, 'staff:owner@example.test', 0));
+        }
+
+        (new \Rts\Application\TestOrders($app))->installDefaults(1000);
+
+        foreach (StatusUpdateTemplates::all(0) as $t) {
+            $stored = $app->templates->find($t->templateId);
+            if ($t->templateId === StatusUpdateTemplates::DELIVERED) {
+                self::assertStringContainsString('salamat sa order', $stored->body, 'an edited text is left alone');
+                continue;
+            }
+            self::assertSame($t->body, $stored->body, $t->templateId);
+            self::assertStringStartsWith('{{store_name}}: Hello {{customer_name}}, ', $stored->body);
+        }
+    }
+
+    #[Test]
     public function the_shipped_text_is_not_sent_without_a_tracking_number(): void
     {
         $values = self::VALUES;
