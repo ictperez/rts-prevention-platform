@@ -1028,3 +1028,13 @@ clicked to open the conversation"*.
 
 Nothing to set up: upload the zip, run `install` and `doctor` as in §10.12.
 
+### 10.15 Live is green, test mode yellow (2026-12-15)
+
+The owner: *"update this to LIVE and TEST MODE only"*, *"LIVE is green TEST MODE yellow"*,
+*"even in Safety Switches"*. The dashboard's top-right pill says only **Live** (green) or
+**Test mode** (yellow), instead of "Texts on · ALL_CUSTOMERS - an open SMS_ALLOW_SEND reaches
+any customer". Test mode includes "not started" (nothing sent, not even to the test phones);
+the Safety switches screen still says which. On Safety switches, the status pill and the chosen
+card use the same colours: green for Live, yellow for Test mode. Grey still means no SIM is
+connected. The console's `gates` command keeps its technical wording.
+

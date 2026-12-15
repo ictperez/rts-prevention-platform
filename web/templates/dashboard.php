@@ -15,8 +15,8 @@ $textTotal = array_sum(array_map('intval', $messageCounts)); ?>
       <h1 id="hero-h">Today's work</h1>
       <div class="hero-date"><?= T::e($today) ?></div>
     </div>
-    <a class="hero-pill <?= $sending ? 'on' : 'off' ?>" href="/safety">
-      <?= T::icon($sending ? 'send' : 'shield') ?> <?= $sending ? 'Texts on · ' . T::e($recipientScope) : 'Texts off' ?>
+    <a class="hero-pill <?= $live ? 'on' : 'off' ?>" href="/safety" title="Change on Safety switches">
+      <?= T::icon($live ? 'send' : 'shield') ?> <?= $live ? 'Live' : 'Test mode' ?>
     </a>
   </div>
   <div class="hero-stats">

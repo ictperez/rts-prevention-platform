@@ -318,7 +318,8 @@ final class Controllers
             'customers' => $customers,
             'transport' => $this->app->sms->transportName(),
             'gates' => $this->app->gates->toArray(),
-            'recipientScope' => $this->app->gates->recipientScopeSummary(),
+            // Only the two words of the Safety screen (owner, 2026-12-15).
+            'live' => $this->app->gates->smsAllowSend && $this->app->gates->smsToAllCustomers,
             'recentTotal' => $today['total'],
         ]));
     }

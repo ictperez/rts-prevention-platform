@@ -150,7 +150,9 @@ foreach ($counts as $n) {
   .hero-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
                border: 1px solid rgba(255,255,255,.18); color: #E2E8F0; background: rgba(255,255,255,.06); }
   .hero-pill:hover { color: #fff; text-decoration: none; border-color: var(--teal-hover); }
-  .hero-pill.on { color: #FDE68A; border-color: rgba(253,230,138,.4); }
+  /* Live is green, test mode yellow, everywhere (owner, 2026-12-15). */
+  .hero-pill.on { color: #6EE7B7; border-color: rgba(110,231,183,.5); background: rgba(16,185,129,.16); }
+  .hero-pill.off { color: #FDE68A; border-color: rgba(253,230,138,.5); background: rgba(253,230,138,.10); }
   .hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
   @media (min-width: 760px) { .hero-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .stat { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
@@ -360,7 +362,8 @@ foreach ($counts as $n) {
   @media (min-width: 1000px) { .grid-even { grid-template-columns: 1fr 1fr; } }
   .live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; }
   .live-pill .dot, .seen .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
-  .live-pill.on { background: var(--teal-soft); color: var(--teal-ink); }
+  .live-pill.on { background: #D1FAE5; color: #065F46; }
+  .live-pill.test { background: #FEF3C7; color: #92400E; }
   .live-pill.off { background: var(--soft); color: var(--ink-3); }
   .switch-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--soft); color: var(--ink-3); flex: none; }
   .state-pill { font-size: 12.5px; font-weight: 700; padding: 3px 11px; border-radius: 999px; letter-spacing: .02em; }
@@ -380,10 +383,14 @@ foreach ($counts as $n) {
   .mode-option.chosen { border-color: var(--teal); background: var(--teal-soft); }
   .mode-option.chosen .radio { border: 6px solid var(--teal); }
   .mode-option.chosen h2 { color: var(--teal-ink); }
-  .mode-option.live.chosen { border-color: #F59E0B; background: var(--warn-soft); }
-  .mode-option.live.chosen .radio { border-color: #D97706; }
-  .mode-option.live.chosen h2 { color: #78350F; }
-  .mode-option.live.chosen .state-pill.on { background: #D97706; }
+  .mode-option.live.chosen { border-color: #10B981; background: #ECFDF5; }
+  .mode-option.live.chosen .radio { border-color: #059669; }
+  .mode-option.live.chosen h2 { color: #065F46; }
+  .mode-option.live.chosen .state-pill.on { background: #059669; }
+  .mode-option.test.chosen { border-color: #F59E0B; background: #FEF3C7; }
+  .mode-option.test.chosen .radio { border-color: #D97706; }
+  .mode-option.test.chosen h2 { color: #78350F; }
+  .mode-option.test.chosen .state-pill.on { background: #D97706; }
   details.go-live summary { list-style: none; display: inline-flex; }
   details.go-live summary::-webkit-details-marker { display: none; }
   details.go-live[open] summary { display: none; }

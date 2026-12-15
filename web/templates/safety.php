@@ -21,7 +21,7 @@ $connected = $transport === 'GATEWAY';
   <div>
     <h1>Safety switches</h1>
   </div>
-  <span class="live-pill <?= $live && $connected ? 'on' : 'off' ?>"><span class="dot"></span><?=
+  <span class="live-pill <?= !$connected ? 'off' : ($live ? 'on' : 'test') ?>"><span class="dot"></span><?=
     !$connected ? 'No SIM connected: no text leaves' : ($live ? 'Live: texting customers' : ($paused ? 'Test mode, not started' : 'Test mode: test phones only')) ?></span>
 </div>
 

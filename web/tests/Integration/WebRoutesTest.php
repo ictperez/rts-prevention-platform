@@ -117,7 +117,7 @@ final class WebRoutesTest extends TestCase
         // capable of messaging a customer right now.
         $body = $this->get('/')['body'];
 
-        self::assertStringContainsString('Texts off', $body);
+        self::assertStringContainsString('Test mode', $body);
         self::assertStringContainsString('FAKE', $body);
     }
 
@@ -341,6 +341,17 @@ final class WebRoutesTest extends TestCase
         self::assertSame(0, preg_match_all('/<a class="row" href="\/messages\?/', $this->get('/messages?show=queued')['body']));
         self::assertStringContainsString('No match', $this->get('/messages?q=nobody-by-this-name')['body']);
         self::assertSame('/messages?show=attention', $this->get('/conversations?show=attention')['headers']['Location'], 'old links still land');
+    }
+
+    #[Test]
+    public function the_dashboard_says_only_live_or_test_mode(): void
+    {
+        $body = $this->get('/')['body'];
+
+        self::assertMatchesRegularExpression('~class="hero-pill off"[^>]*>\s*<svg.*?</svg>\s*Test mode\s*</a>~s', $body);
+        self::assertStringNotContainsString('ALL_CUSTOMERS', $body);
+        self::assertStringNotContainsString('SMS_ALLOW_SEND', $body);
+        self::assertStringNotContainsString('Texts on', $body);
     }
 
     #[Test]
