@@ -596,6 +596,21 @@ final class StaffActionsTest extends TestCase
         self::assertSame(['ord_c', 'ord_b', 'ord_a'], $ids($orders->search(new OrderQuery())));
         self::assertSame(['ord_a', 'ord_b', 'ord_c'], $ids($orders->search(new OrderQuery(sort: 'oldest'))));
         self::assertSame(['ord_b', 'ord_c', 'ord_a'], $ids($orders->search(new OrderQuery(sort: 'amount_desc'))));
+        self::assertSame('ord_c', $ids($orders->search(new OrderQuery(sort: 'risk')))[0], 'riskiest first');
+        self::assertSame('ord_c', $ids($orders->search(new OrderQuery(sort: 'risk_asc')))[2], 'riskiest last');
+        self::assertSame(['ord_c', 'ord_b', 'ord_a'], $ids($orders->search(new OrderQuery(sort: 'order_desc'))));
+        self::assertSame(['ord_a', 'ord_b', 'ord_c'], $ids($orders->search(new OrderQuery(sort: 'order_asc'))));
+
+        // Clicking a heading sorts by it; clicking it again turns the order round.
+        self::assertStringContainsString('sort=risk', (new OrderQuery())->columnSort('risk')['href']);
+        self::assertSame('', (new OrderQuery())->columnSort('risk')['state']);
+        self::assertStringContainsString('sort=risk_asc', (new OrderQuery(sort: 'risk'))->columnSort('risk')['href']);
+        self::assertSame('first', (new OrderQuery(sort: 'risk'))->columnSort('risk')['state']);
+        self::assertStringContainsString('sort=order_asc', (new OrderQuery(sort: 'order_desc'))->columnSort('order')['href']);
+        self::assertSame('first', (new OrderQuery())->columnSort('placed')['state'], 'newest is the usual order');
+        self::assertStringContainsString('sort=oldest', (new OrderQuery())->columnSort('placed')['href']);
+        self::assertStringNotContainsString('sort=', (new OrderQuery(sort: 'oldest'))->columnSort('placed')['href']);
+        self::assertStringContainsString('store=s1', (new OrderQuery(store: 's1'))->columnSort('risk')['href'], 'filters are kept');
         self::assertSame(['ord_b'], $ids($orders->search(new OrderQuery(store: $storeId))));
         self::assertSame(['ord_c', 'ord_a'], $ids($orders->search(new OrderQuery(store: 'none'))));
         self::assertSame('ord_b', $ids($orders->search(new OrderQuery(sort: 'store')))[0], 'named stores first');
@@ -607,6 +622,8 @@ final class StaffActionsTest extends TestCase
         $screen = $this->app(self::NOW)->router()->dispatch('GET', '/orders', [], $supervisor + ['QUERY_STRING' => 'store=' . $storeId]);
         self::assertSame(200, $screen['status']);
         self::assertStringContainsString('href="/orders/ord_b"', $screen['body']);
+        self::assertStringContainsString('class="th-sort"', $screen['body'], 'the Risk, Order and date headings can be clicked');
+        self::assertStringContainsString('sort=risk', $screen['body']);
         // ord_a may be offered as a search suggestion, but it is not listed.
         self::assertStringNotContainsString('href="/orders/ord_a"', $screen['body']);
     }

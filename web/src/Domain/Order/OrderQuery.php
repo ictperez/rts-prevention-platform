@@ -36,10 +36,27 @@ final readonly class OrderQuery
         'newest' => 'Newest first',
         'oldest' => 'Oldest first',
         'risk' => 'Highest risk first',
+        'risk_asc' => 'Lowest risk first',
+        'order_desc' => 'Order number: high to low',
+        'order_asc' => 'Order number: low to high',
         'amount_desc' => 'Amount: high to low',
         'amount_asc' => 'Amount: low to high',
         'store' => 'Store A-Z',
         'updated' => 'Recently updated',
+    ];
+
+    /**
+     * The table headings that sort when clicked (owner, 2026-12-15): the
+     * first sort is what one click gives, the second what a click on the
+     * same heading gives next.
+     *
+     * @var array<string,array{0:string,1:string}>
+     */
+    public const COLUMN_SORTS = [
+        'order' => ['order_desc', 'order_asc'],
+        'risk' => ['risk', 'risk_asc'],
+        'amount' => ['amount_desc', 'amount_asc'],
+        'placed' => ['newest', 'oldest'],
     ];
 
     public const PER_PAGE = 50;
@@ -110,6 +127,25 @@ final readonly class OrderQuery
         $values = array_filter($values, static fn (mixed $v): bool => $v !== '' && $v !== [] && $v !== null && $v !== 1);
 
         return '/orders' . ($values === [] ? '' : '?' . http_build_query($values));
+    }
+
+    /**
+     * Where a click on a column heading goes, and how that column is sorted
+     * now: "desc"/"asc" for the first/second sort, or "" when it is not the
+     * sort in use.
+     *
+     * @return array{href: string, state: string}
+     */
+    public function columnSort(string $column): array
+    {
+        [$first, $second] = self::COLUMN_SORTS[$column];
+        $state = match ($this->sort) {
+            $first => 'first',
+            $second => 'second',
+            default => '',
+        };
+
+        return ['href' => $this->link(['sort' => $state === 'first' ? $second : ($first === 'newest' ? '' : $first)]), 'state' => $state];
     }
 
     public function isFiltered(): bool

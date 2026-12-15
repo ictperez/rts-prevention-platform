@@ -80,6 +80,10 @@ final class PdoOrderRepository implements OrderRepository
         $order = match ($query->sort) {
             'oldest' => 'o.created_at ASC',
             'risk' => 'o.rts_risk_score DESC, o.created_at DESC',
+            'risk_asc' => 'o.rts_risk_score ASC, o.created_at DESC',
+            // Pancake numbers are digits: shorter is smaller, then by text.
+            'order_desc' => 'LENGTH(COALESCE(o.pancake_order_id, o.order_id)) DESC, COALESCE(o.pancake_order_id, o.order_id) DESC',
+            'order_asc' => 'LENGTH(COALESCE(o.pancake_order_id, o.order_id)) ASC, COALESCE(o.pancake_order_id, o.order_id) ASC',
             'amount_desc' => 'CAST(o.cod_amount AS REAL) DESC, o.created_at DESC',
             'amount_asc' => 'CAST(o.cod_amount AS REAL) ASC, o.created_at DESC',
             'store' => 'store_name IS NULL, store_name COLLATE NOCASE, o.created_at DESC',

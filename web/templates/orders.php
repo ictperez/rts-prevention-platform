@@ -97,8 +97,22 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
       <?php if ($query->isFiltered()): ?>Nothing matches these filters. <a href="<?= T::e((new OrderQuery(tab: $query->tab))->link()) ?>">Clear them</a> to see more.
       <?php else: ?>New orders appear a few minutes after they are created in Pancake.<?php endif; ?></div>
   <?php else: ?>
+    <?php $arrow = static fn (string $state): string => match ($state) { 'first' => '↓', 'second' => '↑', default => '↕' }; ?>
+    <nav class="sort-bar" aria-label="Sort orders">
+      <?php foreach (['risk' => 'Risk', 'order' => 'Order', 'placed' => 'Date', 'amount' => 'Amount'] as $col => $label): $c = $query->columnSort($col); ?>
+        <a class="chip<?= $c['state'] !== '' ? ' on' : '' ?>" href="<?= T::e($c['href']) ?>"><?= T::e($label) ?> <span aria-hidden="true"><?= $arrow($c['state']) ?></span></a>
+      <?php endforeach; ?>
+    </nav>
     <div class="table-wrap"><table class="rtable click">
-      <tr class="head"><th>Order</th><th>Customer</th><th>Store</th><th>Status</th><th>Risk</th><th>To collect</th><th>Placed</th></tr>
+      <?php $th = static function (string $column, string $label) use ($query): string {
+          $c = $query->columnSort($column);
+          $aria = $c['state'] === '' ? 'none' : ($c['state'] === 'first' ? 'descending' : 'ascending');
+          $hint = $c['state'] === 'first' ? 'reverse' : 'sort by ' . strtolower($label);
+
+          return '<th aria-sort="' . $aria . '"><a class="th-sort' . ($c['state'] !== '' ? ' on' : '') . '" href="' . T::e($c['href']) . '" title="Click to ' . T::e($hint) . '">'
+              . T::e($label) . '<span class="th-arrow" aria-hidden="true">' . match ($c['state']) { 'first' => '↓', 'second' => '↑', default => '↕' } . '</span></a></th>';
+      }; ?>
+      <tr class="head"><?= $th('order', 'Order') ?><th>Customer</th><th>Store</th><th>Status</th><?= $th('risk', 'Risk') ?><?= $th('amount', 'To collect') ?><?= $th('placed', 'Placed') ?></tr>
       <?php foreach ($result['orders'] as $o): $c = $result['customers'][$o->orderId] ?? ['name' => '', 'phone' => '']; ?>
         <tr>
           <td class="lead"><a class="row" href="/orders/<?= T::e($o->orderId) ?>"><?= T::e($o->pancakeOrderId ?? $o->orderId) ?></a>

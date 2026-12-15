@@ -466,7 +466,16 @@ foreach ($counts as $n) {
   .result-list svg.i { color: var(--faint); flex: none; }
   .card-top.pad { padding: 16px 18px 4px; }
   /* ---- templates and automations: new forms, on/off lists ---- */
-  .area-rows{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .th-sort{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.th-sort:hover{color:var(--ink,#0f172a)}
+.th-sort.on{color:var(--ink,#0f172a)}
+.th-arrow{opacity:.45;font-size:11px}
+.th-sort.on .th-arrow{opacity:1}
+.sort-bar{display:none}
+@media (max-width: 759px){.sort-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.sort-bar .chip{display:flex;justify-content:center;align-items:center;gap:3px;min-height:40px;padding:0 4px;border:1px solid var(--line);border-radius:999px;background:#fff;color:inherit;text-decoration:none;font-weight:600;font-size:13px}
+.sort-bar .chip.on{background:var(--ink,#0f172a);border-color:var(--ink,#0f172a);color:#fff}}
+.area-rows{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .area-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .seg{display:flex;gap:6px}
 .seg form{margin:0}

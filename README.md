@@ -259,6 +259,10 @@ Any text or automation can be removed, built-in ones restored; an admin can
 queue cancelled texts again with the new wording where they still fit the
 order. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.12.
 
+**Sorting by heading (2026-12-15).** On Orders, click Order, Risk, To collect
+or Placed to sort; click again to reverse. Phones get the same buttons above
+the list. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.13.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

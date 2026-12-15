@@ -960,3 +960,18 @@ cd ~/rts-app && php bin/console outbox:resend-cancelled --confirm
 
 queues them. Install as in §10.2.
 
+### 10.13 Sorting orders by clicking a heading (2026-12-15)
+
+The owner: *"i should be able to click RISK in Orders page to sort it faster. also with Order
+and date"*.
+
+On **Orders**, the **Order**, **Risk**, **To collect** and **Placed** headings can be clicked.
+The first click sorts by that column (highest risk, highest order number, highest amount, newest
+first); clicking the same heading again turns the order round. An arrow shows which column is in
+use (↓ or ↑); the others show ↕. The tab, store, dates, risk boxes and search stay as they were.
+On a phone, where the list shows cards instead of columns, the same four buttons (Risk, Order,
+Date, Amount) sit above the list. The **Sort by** box under "Filter and sort" still works and
+offers the same choices.
+
+Nothing to set up: upload the zip, run `install` and `doctor` as in §10.12.
+
