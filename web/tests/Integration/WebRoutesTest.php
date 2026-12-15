@@ -151,7 +151,7 @@ final class WebRoutesTest extends TestCase
         self::assertStringContainsString("script-src 'self';", $csp);
         self::assertStringNotContainsString("'unsafe-eval'", $csp);
         self::assertSame(1, preg_match_all('/<script\b/', $response['body']));
-        self::assertStringContainsString('<script src="/assets/suggest.js" defer></script>', $response['body']);
+        self::assertMatchesRegularExpression('~<script src="/assets/suggest\.js\?v=[0-9a-f]{10}" defer></script>~', $response['body']);
         self::assertFileExists(__DIR__ . '/../../public/assets/suggest.js');
         self::assertStringNotContainsString('https://', $response['body']);
         self::assertStringContainsString('/assets/outfit-latin.woff2', $response['body']);

@@ -629,6 +629,8 @@ final class StaffActionsTest extends TestCase
         self::assertStringNotContainsString('Why these are waiting', $page['body']);
         self::assertStringContainsString('class="tick-all" data-tick-all', $page['body'], 'a select-all box left of Customer');
         self::assertStringNotContainsString('Tick all on this page', $page['body']);
+        // The script's address changes with its content, so a week-old cached copy is not used.
+        self::assertMatchesRegularExpression('~<script src="/assets/suggest\.js\?v=[0-9a-f]{10}" defer>~', $page['body']);
         self::assertStringContainsString('name="ids[]" value="msg_ORDER_CONFIRMATION_ord_2"', $page['body']);
         self::assertStringContainsString('value="send"', $page['body']);
         self::assertStringContainsString('Held over a day', $page['body']);

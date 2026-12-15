@@ -1154,3 +1154,11 @@ the CUSTOMER label"*.
   scripts a "Select all" link does the same.
 
 **Owner steps.** Back up, install the zip, `php bin/console install` (adds the `recycle_bin` table).
+
+**Follow-up (same day).** The select-all box did nothing on the server because browsers keep
+`/assets/` files for a week, so they still ran the old script. The page now asks for
+`suggest.js?v=<content hash>`, which changes whenever the script does, so a new release is always
+picked up. The phone's last check-in and pace now sit in the row with **Send now** / **Don't send**
+(their own line on a phone). At the bottom of Messages, **Our texts by status** (a count per status
+and what each means) and **Texts from unknown numbers** are two separate cards, side by side on a
+wide screen.

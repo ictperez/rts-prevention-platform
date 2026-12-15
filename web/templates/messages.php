@@ -48,15 +48,16 @@ $rows = $list['rows']; ?>
       <?php if ($outbox['total'] > count($outbox['rows'])): ?>
         <label class="check small"><input type="checkbox" name="every" value="1"> All <?= (int) $outbox['total'] ?> in the Outbox</label>
       <?php endif; ?>
-      <span class="grow"></span>
+      <?php if ($phone !== null && !$phone['online']): ?>
+        <span class="batch-note small st-bad"><?= $phone['at'] === null ? 'No sending phone is connected.' : 'Phone last checked in ' . T::e(T::ago((int) $phone['at'], $now)) . '.' ?> Open the gateway app: texts only go while it runs.</span>
+      <?php elseif ($onPhone > 0): ?>
+        <span class="batch-note muted small">The phone sends up to <?= (int) $outbox['pace']['parts'] ?> SMS parts every <?= (int) $outbox['pace']['minutes'] ?> minutes (about <?= intdiv((int) $outbox['pace']['parts'], 2) ?> texts) to keep the SIM safe.</span>
+      <?php else: ?>
+        <span class="grow"></span>
+      <?php endif; ?>
       <?php if ($canSend): ?><button class="btn primary small" type="submit" name="do" value="send"><?= T::icon('send') ?>Send now</button><?php endif; ?>
       <?php if ($canStop): ?><button class="btn small" type="submit" name="do" value="stop">Don't send</button><?php endif; ?>
     </div>
-    <?php if ($phone !== null && !$phone['online']): ?>
-      <p class="batch-note st-bad"><?= $phone['at'] === null ? 'No sending phone is connected.' : 'The phone last checked in ' . T::e(T::ago((int) $phone['at'], $now)) . '.' ?> Open the gateway app on the phone: texts only go while it runs.</p>
-    <?php elseif ($onPhone > 0): ?>
-      <p class="batch-note muted small">“On the phone” texts send by themselves: the phone sends up to <?= (int) $outbox['pace']['parts'] ?> SMS parts every <?= (int) $outbox['pace']['minutes'] ?> minutes (about <?= intdiv((int) $outbox['pace']['parts'], 2) ?> texts) to keep the SIM safe.</p>
-    <?php endif; ?>
     <div class="table-wrap"><table class="rtable msg-table outbox-table">
       <tr class="head"><th class="tick"><input type="checkbox" class="tick-all" data-tick-all aria-label="Select all texts on this page" <?= $outbox['selectAll'] ? 'checked' : '' ?>></th><th>Customer</th><th>Order</th><th>Text</th><th>Status</th><th>Made</th></tr>
       <?php foreach ($outbox['rows'] as $r): $id = (string) $r['message_id']; ?>
@@ -122,30 +123,36 @@ $rows = $list['rows']; ?>
 
 <?php endif; ?>
 
-<div class="card">
-  <details class="section">
-    <summary>Our texts by status</summary>
+<div class="grid-even msg-foot">
+  <section class="card">
+    <div class="card-top"><h2>Our texts by status</h2><span class="muted small"><?= array_sum(array_map('intval', $counts)) ?> in all</span></div>
     <?php if ($counts === []): ?>
       <p class="muted">No texts yet.</p>
     <?php else: ?>
-      <div class="row-gap" style="margin-top:8px">
-        <?php foreach ($counts as $status => $n): ?><span class="chip <?= $statusTone((string) $status) ?>"><?= T::e(T::words((string) $status)) ?> · <?= (int) $n ?></span><?php endforeach; ?>
+      <div class="status-list">
+        <?php foreach ($counts as $status => $n): ?>
+          <div class="status-row"><span class="chip <?= $statusTone((string) $status) ?>"><?= T::e(T::words((string) $status)) ?></span><strong><?= (int) $n ?></strong></div>
+        <?php endforeach; ?>
       </div>
-      <ul class="small muted">
-        <li><strong>Queued</strong>: made, but test mode or a switch keeps it from going, so it waits. A waiting text always has the current wording.</li>
+      <ul class="small muted status-help">
+        <li><strong>Queued</strong>: waiting to go; see the Outbox tab.</li>
         <li><strong>Sent</strong> / <strong>Delivered</strong>: the phone sent it; delivered means the network confirmed it reached the handset.</li>
         <li><strong>Send failed</strong> / <strong>Expired</strong> / <strong>Cancelled</strong>: it did not go out and will not.</li>
       </ul>
     <?php endif; ?>
-  </details>
-  <details class="section">
-    <summary>Texts from unknown numbers (<?= count($quarantined) ?>)</summary>
-    <p class="muted small">From numbers that match no customer. Kept: it may be someone whose order is under another number. Search the order by name on Orders.</p>
-    <?php foreach ($quarantined as $m): ?>
-      <div class="small" style="border-top:1px solid var(--line);padding:6px 0">
-        <span class="muted"><?= T::e(\Rts\Domain\Order\PhoneNumber::mask((string) $m['from_e164'])) ?> · <?= T::e(T::time((int) $m['received_at'])) ?></span>
-        <div><?= T::e((string) $m['body']) ?></div>
-      </div>
-    <?php endforeach; ?>
-  </details>
+  </section>
+  <section class="card">
+    <div class="card-top"><h2>Texts from unknown numbers</h2><span class="muted small"><?= count($quarantined) ?></span></div>
+    <?php if ($quarantined === []): ?>
+      <p class="muted">None. Texts from numbers that match no customer show here.</p>
+    <?php else: ?>
+      <p class="muted small" style="margin-top:0">From numbers that match no customer. Kept: it may be someone whose order is under another number. Search the order by name on Orders.</p>
+      <?php foreach ($quarantined as $m): ?>
+        <div class="unknown-row">
+          <div class="muted small"><?= T::e(\Rts\Domain\Order\PhoneNumber::mask((string) $m['from_e164'])) ?> · <?= T::e(T::time((int) $m['received_at'])) ?></div>
+          <div><?= T::e((string) $m['body']) ?></div>
+        </div>
+      <?php endforeach; ?>
+    <?php endif; ?>
+  </section>
 </div>

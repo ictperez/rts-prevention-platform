@@ -41,7 +41,7 @@ foreach ($counts as $n) {
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<script src="/assets/suggest.js" defer></script>
+<script src="<?= T::e(T::asset('suggest.js')) ?>" defer></script>
 <style>
   /* Velotix design (velotix.de, read 2026-12-14): ink #0F172A, teal #00826F
      turning #00A88E on hover, borders #E2E8F0, light #F8FAFC, font Outfit.
@@ -204,8 +204,15 @@ foreach ($counts as $n) {
   .legend-n { font-weight: 600; font-variant-numeric: tabular-nums; }
   .legend-pct { width: 42px; text-align: right; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
+  .msg-foot { margin-top: 16px; }
+  .msg-foot .card { margin-bottom: 0; }
+  .status-list { display: grid; gap: 0; }
+  .status-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+  .status-row:first-child { border-top: 0; }
+  .status-help { margin: 12px 0 0; padding-left: 18px; }
+  .unknown-row { padding: 10px 0; border-top: 1px solid var(--line); }
   .batch-bar label.phone-only { display: none; }
-  @media (max-width: 759px) { .batch-bar label.phone-only { display: inline-flex; } }
+  @media (max-width: 759px) { .batch-bar label.phone-only { display: inline-flex; } .batch-bar .batch-note { flex-basis: 100%; order: -1; } }
   .bin-card { margin-top: 16px; }
   .bin-actions { text-align: right; white-space: nowrap; }
   .bin-actions form { display: inline-block; vertical-align: top; }
@@ -213,7 +220,7 @@ foreach ($counts as $n) {
   .bin-foot { border-top: 1px solid var(--line); }
   .batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   .batch-bar .grow { flex: 1; }
-  .batch-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  .batch-note { margin: 0; flex: 1; min-width: 200px; }
   .batch-note.st-bad { color: var(--bad); font-weight: 600; }
   .outbox-table th.tick, .outbox-table td.tick { width: 36px; text-align: center; }
   .outbox-table td.tick input { width: 18px; height: 18px; }

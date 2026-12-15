@@ -30,6 +30,22 @@ final class Template
         self::$shared = $values;
     }
 
+    /**
+     * An asset's address with its content hash attached, so a browser that
+     * kept last week's copy (assets are cached for a week) fetches the new
+     * one as soon as a release changes it.
+     */
+    public static function asset(string $name): string
+    {
+        static $versions = [];
+        $file = __DIR__ . '/../../../public/assets/' . $name;
+        $versions[$name] ??= preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name) === 1 && is_file($file)
+            ? substr((string) md5_file($file), 0, 10)
+            : '';
+
+        return '/assets/' . $name . ($versions[$name] !== '' ? '?v=' . $versions[$name] : '');
+    }
+
     public static function setDirectory(string $directory): void
     {
         self::$directory = $directory;
