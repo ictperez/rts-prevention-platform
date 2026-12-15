@@ -211,6 +211,7 @@ final class Template
             'file' => '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
             'store' => '<path d="M4 9.5V20h16V9.5"/><path d="M3 4h18l-1 5.5a3 3 0 0 1-5.5 0 3 3 0 0 1-5 0 3 3 0 0 1-5.5 0z"/><path d="M10 20v-5h4v5"/>',
             'zap' => '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+            'plus' => '<path d="M12 5v14M5 12h14"/>',
             'shield' => '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
             'list' => '<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
             'key' => '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="m17 6 3 3"/>',

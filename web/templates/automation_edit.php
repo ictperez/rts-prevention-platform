@@ -81,5 +81,12 @@ $riskChoices = ['' => 'Any risk', 'NONE' => 'No risk only', 'LOW' => 'Low or no 
         <?php endif; ?>
       <?php endif; ?>
     </section>
+    <?php if ($canEdit && str_starts_with($a->automationId, 'auto_c_')): ?>
+      <details class="more card"><summary>Remove this automation</summary><div>
+        <form method="post" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>/delete"><?= T::csrf() ?>
+          <label class="check"><input type="checkbox" name="confirm" value="yes"> Remove “<?= T::e($a->name) ?>”. Its past runs stay in the log.</label>
+          <div style="margin-top:8px"><button class="btn small danger" type="submit">Remove automation</button></div></form>
+      </div></details>
+    <?php endif; ?>
   </div>
 </div>

@@ -242,10 +242,15 @@ final class WebRoutesTest extends TestCase
         $body = $this->get('/templates')['body'];
 
         self::assertStringContainsString('Order confirmation', $body);
-        self::assertStringContainsString('customer_name', $body);
-        self::assertStringContainsString('ORDER_DETAILS_CONFIRMATION', $body);
+        self::assertStringContainsString('On · 1', $body, 'the list is split into On and Off');
+        self::assertStringContainsString('Off · 0', $body);
         // The placeholders are shown as text, not rendered into the page.
         self::assertStringContainsString('{{store_name}}', $body);
+
+        // The wording and its variables are on the text's own page.
+        $edit = $this->get('/templates/' . OrderConfirmationTemplate::TEMPLATE_ID)['body'];
+        self::assertStringContainsString('customer_name', $edit);
+        self::assertStringContainsString('ORDER_DETAILS_CONFIRMATION', $edit);
     }
 
     #[Test]

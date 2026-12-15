@@ -37,6 +37,9 @@ namespace Rts\Domain\Template;
  */
 final class StatusUpdateTemplates
 {
+    // Owner, 2026-12-15: only the first text and the shipped text are on.
+    // The others ship off; an administrator switches one on on its screen.
+
     public const PROCESSING = 'tpl_order_processing_fil_ph';
     public const PACKED = 'tpl_order_packed_fil_ph';
     public const COURIER_RECEIVED = 'tpl_courier_received_fil_ph';
@@ -139,7 +142,7 @@ final class StatusUpdateTemplates
             ],
             messageClass: MessageClass::TRANSACTIONAL,
             expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
-            enabled: true,
+            enabled: false,
             maxLength: 480,
             version: 1,
             createdAtMillis: $nowMillis,
@@ -159,6 +162,7 @@ final class StatusUpdateTemplates
                 . 'at inihahanda na namin. Mag-reply lang po kung may nais baguhin.',
             [],
             $nowMillis,
+            false,
         );
     }
 
@@ -173,6 +177,7 @@ final class StatusUpdateTemplates
                 . 'at hinihintay na ang courier. Pakihanda po ang {{total_payable}} pagdating.',
             [TemplateVariable::required('total_payable', 'Cash due at the door, with currency')],
             $nowMillis,
+            false,
         );
     }
 
@@ -204,6 +209,7 @@ final class StatusUpdateTemplates
                 . 'Maraming salamat po sa inyong pagbili! Para sa tanong, mag-reply lang po.',
             [],
             $nowMillis,
+            false,
         );
     }
 
@@ -219,6 +225,7 @@ final class StatusUpdateTemplates
                 . 'Kung nais po ninyong umorder muli, mag-reply lang po. Salamat po.',
             [],
             $nowMillis,
+            false,
         );
     }
 
@@ -231,6 +238,7 @@ final class StatusUpdateTemplates
         string $body,
         array $extra,
         int $nowMillis,
+        bool $enabled = true,
     ): SmsTemplate {
         return new SmsTemplate(
             templateId: $id,
@@ -246,7 +254,7 @@ final class StatusUpdateTemplates
             ], $extra),
             messageClass: MessageClass::TRANSACTIONAL,
             expectedReplyContext: ExpectedReplyContext::NONE,
-            enabled: true,
+            enabled: $enabled,
             maxLength: 320,
             version: 1,
             createdAtMillis: $nowMillis,

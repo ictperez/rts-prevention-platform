@@ -16,6 +16,7 @@ use Rts\Domain\Template\SmsTemplate;
 use Rts\Domain\Template\StatusUpdateTemplates;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
+use Rts\Domain\Template\TemplateVariable;
 
 /**
  * Everything a person can change from the operator screens.
@@ -81,6 +82,10 @@ final class StaffActions
             }
         }
 
+        if ($this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') === null
+            && $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') === null) {
+            return ActionResult::refused('The "Confirmation request (sent by staff)" text is off. A supervisor can switch it on under SMS templates.');
+        }
         $messageId = sprintf('msg_CONFIRM_%s_%d', $orderId, count($previous) + 1);
         $result = $this->app->messaging->sendTemplatedAs($order, TemplateCategory::ORDER_REVIEW, $messageId, $now);
         if (!$result->rendered) {
@@ -306,6 +311,127 @@ final class StaffActions
         return ActionResult::ok($next->enabled ? 'Saved. New texts use this wording.' : 'Saved. This text is off and will not be sent.');
     }
 
+    /** The variables a staff-written text may use, with what each holds. */
+    public const CUSTOM_VARIABLES = [
+        'store_name' => 'The store name. Every text starts with it: customers see only a mobile number',
+        'customer_name' => 'The customer\'s name',
+        'order_number' => 'The order number the customer knows',
+        'item_summary' => 'What was ordered ("1 item" for a store that hides product names)',
+        'total_payable' => 'Cash due at the door, like PHP 1499.00',
+        'delivery_address' => 'Barangay, city and province',
+        'full_address' => 'Street line, barangay, city and province',
+        'tracking_number' => 'The J&T tracking number. The text is not sent until the order has one',
+        'support_contact' => 'How to get help ("reply HELP")',
+    ];
+
+    /**
+     * A new text written on the SMS templates screen (owner, 2026-12-15).
+     * It is sent only by an automation that names it, so it can never take
+     * the place of a built-in text. The same checks as an edit: the store name
+     * first, no links, only the variables listed, GSM-7 characters.
+     */
+    public function createTemplate(StaffUser $actor, string $name, string $language, string $body, bool $enabled, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can add texts.');
+        }
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+        if ($name === '' || mb_strlen($name) > 60) {
+            return ActionResult::refused('Give the text a name of 1-60 characters, so staff can pick it in an automation.');
+        }
+        foreach ($this->app->templates->all() as $t) {
+            if (mb_strtolower($t->name) === mb_strtolower($name)) {
+                return ActionResult::refused('A text with that name already exists.');
+            }
+        }
+        if (!in_array($language, ['en-PH', 'fil-PH'], true)) {
+            return ActionResult::refused('Pick a language from the list.');
+        }
+        $body = trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+        if ($body === '') {
+            return ActionResult::refused('The text cannot be empty.');
+        }
+        if (!str_starts_with($body, '{{store_name}}')) {
+            return ActionResult::refused('Start the text with {{store_name}}: customers see only a mobile number, so the store name tells them who is texting.');
+        }
+        preg_match_all('/\{\{\s*([a-z_]+)\s*\}\}/', $body, $m);
+        $used = array_values(array_unique($m[1]));
+        $unknown = array_diff($used, array_keys(self::CUSTOM_VARIABLES));
+        if ($unknown !== []) {
+            return ActionResult::refused(sprintf('Unknown variable %s. Use only the ones listed.', '{{' . implode('}}, {{', $unknown) . '}}'));
+        }
+        $template = new SmsTemplate(
+            templateId: 'tpl_c_' . bin2hex(random_bytes(4)),
+            category: TemplateCategory::CUSTOM,
+            name: $name,
+            description: 'Written by ' . $actor->email . '. Sent only by an automation that uses it.',
+            language: $language,
+            body: $body,
+            variables: array_map(static fn (string $v): TemplateVariable => TemplateVariable::required($v, self::CUSTOM_VARIABLES[$v]), $used),
+            messageClass: \Rts\Domain\Template\MessageClass::TRANSACTIONAL,
+            expectedReplyContext: ExpectedReplyContext::NONE,
+            enabled: $enabled,
+            maxLength: 480,
+            version: 1,
+            createdAtMillis: $now,
+            updatedAtMillis: $now,
+            updatedBy: $actor->email,
+        );
+        $check = self::previewTemplate($template);
+        if (!$check['ok']) {
+            return ActionResult::refused('Not saved: ' . $check['message']);
+        }
+        $this->app->templates->save($template);
+        $this->app->staffAudit->record($actor, 'ADD_TEMPLATE', 'template', $template->templateId, $name . ($enabled ? ', on' : ', off'), $now);
+
+        return ActionResult::created(sprintf('"%s" added. To send it, make an automation that uses it.', $name), $template->templateId);
+    }
+
+    /** The on/off switch on the SMS templates list. */
+    public function setTemplateEnabled(StaffUser $actor, string $templateId, bool $enabled, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can switch texts on or off.');
+        }
+        $template = $this->app->templates->find($templateId);
+        if ($template === null) {
+            return ActionResult::refused('No such text.');
+        }
+        if ($template->enabled === $enabled) {
+            return ActionResult::ok('Nothing to change.');
+        }
+        $this->app->templates->save($template->withEnabled($enabled, $actor->email, $now));
+        $this->app->staffAudit->record($actor, 'EDIT_TEMPLATE', 'template', $templateId, $enabled ? 'switched on' : 'switched off', $now);
+
+        return ActionResult::ok(sprintf('"%s" is %s.', $template->name, $enabled ? 'on' : 'off'));
+    }
+
+    /** Removes a text staff wrote, if no automation uses it. Built-in texts stay. */
+    public function deleteTemplate(StaffUser $actor, string $templateId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can remove texts.');
+        }
+        $template = $this->app->templates->find($templateId);
+        if ($template === null) {
+            return ActionResult::refused('No such text.');
+        }
+        if ($template->category !== TemplateCategory::CUSTOM) {
+            return ActionResult::refused('Built-in texts cannot be removed. Switch it off instead.');
+        }
+        foreach ($this->app->automations->all() as $a) {
+            foreach ($a->actions as $action) {
+                if ((string) $action->parameter('template_id', '') === $templateId) {
+                    return ActionResult::refused(sprintf('The automation "%s" uses this text. Remove that automation first.', $a->name));
+                }
+            }
+        }
+        $this->app->templates->delete($templateId);
+        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', $templateId, $template->name, $now);
+
+        return ActionResult::ok(sprintf('"%s" removed.', $template->name));
+    }
+
     /**
      * The text a template would produce for a sample order.
      *
@@ -526,6 +652,120 @@ final class StaffActions
             sprintf('%s, %d extra rule%s', $enabled ? 'on' : 'off', $extra, $extra === 1 ? '' : 's'), $now);
 
         return ActionResult::ok(sprintf('Saved. %s is %s.', $a->name, $enabled ? 'on' : 'off'));
+    }
+
+    /**
+     * The statuses an automation made on the screen can start from: the ones
+     * the Pancake sync actually reaches. Statuses only a courier feed would
+     * report (on its way, out for delivery, failed attempt) are left out
+     * until there is one, so nobody builds an automation that never runs.
+     */
+    public const CREATABLE_TRIGGERS = [
+        'ORDER_CREATED', 'ORDER_CONFIRMED', 'ORDER_PROCESSING', 'ORDER_PACKED',
+        'COURIER_HANDOVER', 'DELIVERED', 'RTS', 'ORDER_CANCELLED',
+    ];
+
+    /**
+     * A new automation made on the Automations screen (owner, 2026-12-15):
+     * when an order reaches a status, send one text. It carries the rules
+     * every built-in one does - never to someone who opted out; after the
+     * first text, only orders that got it; a cancelled text never to someone
+     * who said they did not order - and the send gates still decide whether a
+     * text leaves. More rules are added on its own page.
+     */
+    public function createAutomation(StaffUser $actor, string $name, string $trigger, string $templateId, bool $enabled, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can add automations.');
+        }
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+        if ($name === '' || mb_strlen($name) > 60) {
+            return ActionResult::refused('Give the automation a name of 1-60 characters.');
+        }
+        $when = \Rts\Domain\Automation\AutomationTrigger::tryFrom($trigger);
+        if ($when === null || !in_array($when->value, self::CREATABLE_TRIGGERS, true)) {
+            return ActionResult::refused('Pick when it should run from the list.');
+        }
+        $template = $this->app->templates->find($templateId);
+        if ($template === null) {
+            return ActionResult::refused('Pick a text from the list.');
+        }
+        if ($template->expectedReplyContext !== ExpectedReplyContext::NONE) {
+            return ActionResult::refused(sprintf('"%s" asks the customer a question and is sent only by a person. Pick another text.', $template->name));
+        }
+
+        $conditions = [new \Rts\Domain\Automation\Condition('customer.suppressed', \Rts\Domain\Automation\ConditionOperator::EQ, false)];
+        if ($when !== \Rts\Domain\Automation\AutomationTrigger::ORDER_CREATED) {
+            $conditions[] = new \Rts\Domain\Automation\Condition('order.awareness_issued', \Rts\Domain\Automation\ConditionOperator::EQ, true);
+        }
+        if ($when === \Rts\Domain\Automation\AutomationTrigger::ORDER_CANCELLED) {
+            $conditions[] = new \Rts\Domain\Automation\Condition('order.customer_denied_order', \Rts\Domain\Automation\ConditionOperator::EQ, false);
+        }
+        $automation = new \Rts\Domain\Automation\Automation(
+            automationId: 'auto_c_' . bin2hex(random_bytes(4)),
+            name: $name,
+            description: sprintf('Made by %s: sends "%s" at %s.', $actor->email, $template->name, $when->value),
+            enabled: $enabled,
+            trigger: $when,
+            conditions: $conditions,
+            actions: [new \Rts\Domain\Automation\Action(\Rts\Domain\Automation\ActionType::SEND_SMS, ['template_id' => $template->templateId])],
+            delay: 'PT0S',
+            priority: 30,
+            maxRetries: 3,
+            retryBackoff: 'PT1M',
+            rateLimit: [],
+            idempotencyKeyTemplate: \Rts\Domain\Automation\Automation::DEFAULT_IDEMPOTENCY_TEMPLATE,
+            version: 1,
+            createdAtMillis: $now,
+            updatedAtMillis: $now,
+            updatedBy: 'staff:' . $actor->email,
+        );
+        $this->app->automations->save($automation);
+        $this->app->staffAudit->record($actor, 'ADD_AUTOMATION', 'automation', $automation->automationId,
+            sprintf('%s: %s -> "%s", %s', $name, $when->value, $template->name, $enabled ? 'on' : 'off'), $now);
+
+        $note = $template->enabled ? '' : sprintf(' The text "%s" is off, so nothing is sent until it is switched on.', $template->name);
+
+        return ActionResult::created(sprintf('"%s" added%s.%s', $name, $enabled ? ' and on' : ', off', $note), $automation->automationId);
+    }
+
+    /** Removes an automation staff made. Built-in ones are switched off instead. */
+    public function deleteAutomation(StaffUser $actor, string $automationId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can remove automations.');
+        }
+        $a = $this->app->automations->find($automationId);
+        if ($a === null) {
+            return ActionResult::refused('No such automation.');
+        }
+        if (!str_starts_with($a->automationId, 'auto_c_')) {
+            return ActionResult::refused('Built-in automations cannot be removed. Switch it off instead.');
+        }
+        $this->app->automations->delete($automationId);
+        $this->app->staffAudit->record($actor, 'DELETE_AUTOMATION', 'automation', $automationId, $a->name, $now);
+
+        return ActionResult::ok(sprintf('"%s" removed. Its past runs stay in the log.', $a->name));
+    }
+
+    /**
+     * Cancels every text still waiting to go (owner, 2026-12-15: most queued
+     * texts carried wording since replaced). An admin's call, confirmed with a
+     * tick. A text a phone already took keeps its real status; nothing is
+     * deleted - each stays listed as cancelled, with the reason, so the
+     * history still adds up. New texts are made as usual afterwards.
+     */
+    public function cancelAllQueued(StaffUser $actor, int $now): ActionResult
+    {
+        if (!$actor->role->canAdminister()) {
+            return ActionResult::refused('Only an admin can cancel every queued text.');
+        }
+        $n = $this->app->messages->cancelAllQueued('cancelled by ' . $actor->email . ': clearing queued texts');
+        $this->app->staffAudit->record($actor, 'CANCEL_QUEUED_TEXTS', 'outbox', 'all', sprintf('%d text%s cancelled', $n, $n === 1 ? '' : 's'), $now);
+
+        return ActionResult::ok($n === 0
+            ? 'No text was waiting to go.'
+            : sprintf('%d queued text%s cancelled. They stay listed as cancelled and will not be sent.', $n, $n === 1 ? '' : 's'));
     }
 
     // --- safety switches --------------------------------------------------

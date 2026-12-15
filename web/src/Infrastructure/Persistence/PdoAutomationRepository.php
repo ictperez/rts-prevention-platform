@@ -93,6 +93,11 @@ final class PdoAutomationRepository implements AutomationRepository
         return array_map($this->hydrate(...), $stmt->fetchAll());
     }
 
+    public function delete(string $automationId): void
+    {
+        $this->db->pdo->prepare('DELETE FROM automations WHERE automation_id = ?')->execute([$automationId]);
+    }
+
     public function all(): array
     {
         return array_map($this->hydrate(...), $this->db->pdo->query(

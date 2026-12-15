@@ -22,6 +22,9 @@ interface TemplateRepository
     /** The enabled template for a category, or null when none is active. */
     public function activeFor(TemplateCategory $category, string $language = 'en-PH'): ?SmsTemplate;
 
+    /** Removes a template; texts already sent keep its id. */
+    public function delete(string $templateId): void;
+
     /** @return list<SmsTemplate> */
     public function all(): array;
 }

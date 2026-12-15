@@ -828,3 +828,59 @@ texts that list the items change; the store name still leads every text.
 - An order whose page is not linked to a store names the product.
 
 Install as in §10.2; `install` adds the switch to the database, off.
+
+### 10.11 Two texts on, new texts and automations from the screens, clearing queued texts (2026-12-15)
+
+The owner: *"there are so many sms templates right now that are turned on. if we only have 2
+then retain that. i want to be able to create sms template in-page. then have categories of On
+and Off like in automations. in automations i want to be able to create automations in-page
+too."* And: *"can we also be able to clear all queued messages from the existing orders now?
+most of it uses the outdated message templates."*
+
+**Only two texts are on.** The first text ("we have received your order") and the shipped
+text (with the J&T tracking number). Everything else is off: order confirmed, being prepared,
+packed, delivered, cancelled, and the "Ask customer to confirm" text. `install` switches off
+each of these only where nobody changed it; a text or automation a person switched on or
+edited stays as they left it. The packed and cancelled automations are switched off the same
+way.
+
+- The **Ask customer to confirm** button on an order now says its text is off. A supervisor
+  switches the "Confirmation request (sent by staff)" text on under SMS templates to use it.
+- A cancelled order no longer gets the closing text unless that text and its automation are
+  both switched on again.
+
+**SMS templates** and **Automations** each list what is on first, then what is off. Each text
+has its own on/off switch on the list.
+
+**New text** (SMS templates, `SUPERVISOR` and up): a name, Filipino/Taglish or English, and
+the wording. The wording must start with `{{store_name}}`, may use only the variables listed
+beside the form, and may contain no link; **Check preview** shows it filled in with a sample
+order and its SMS part count. A new text sends nothing by itself: an automation must use it.
+A text made on the screen can be removed while no automation uses it; the built-in texts
+cannot be removed, only switched off.
+
+**New automation** (Automations, `SUPERVISOR` and up): a name, when it runs (a new order, or
+an order confirmed, being prepared, packed, shipped, delivered, returned or cancelled), and
+which text it sends. It keeps the platform's own rules: never to a customer who opted out,
+and, except for a new order, only to orders that got the first text. Extra rules and the
+dry-run test are on its page, as for the built-in ones. One made on the screen can be removed
+there; the built-in ones can only be switched off. Each automation sends a text once per
+order. Test mode or Live still decides who receives it.
+
+**Cancel all queued texts** (`ADMIN`). On **Texts sent**, "Cancel all N queued texts", with a
+box to tick, marks every text that has not gone yet as cancelled, so the old wording cannot
+go out later. Texts already sent are untouched; the cancelled ones stay listed as cancelled,
+and the activity log records who did it and how many. A text the phone is sending at that
+moment is left to finish. From SSH:
+
+```
+cd ~/rts-app && php bin/console outbox:cancel-queued
+```
+
+shows how many are waiting and changes nothing;
+
+```
+cd ~/rts-app && php bin/console outbox:cancel-queued --confirm
+```
+
+cancels them. Install as in §10.2.

@@ -27,6 +27,12 @@ enum TemplateCategory: string
     case RTS_WARNING = 'RTS_WARNING';
     case DELIVERED = 'DELIVERED';
     case ORDER_CANCELLED = 'ORDER_CANCELLED';
+    /**
+     * A text staff wrote on the SMS templates screen (owner, 2026-12-15).
+     * Never picked by category: only an automation that names the template
+     * sends it, so a new text cannot take the place of a built-in one.
+     */
+    case CUSTOM = 'CUSTOM';
 
     /** Why this message is worth a customer's attention and the seller's money. */
     public function rtsPurpose(): string
@@ -44,6 +50,7 @@ enum TemplateCategory: string
             self::RTS_WARNING => 'Last-chance intervention',
             self::DELIVERED => 'Closure, dispute reduction',
             self::ORDER_CANCELLED => 'Closure: the customer is not left expecting a parcel, and a rider is not sent to a door that will refuse it',
+            self::CUSTOM => 'Written by staff; sent only by an automation that names it',
         };
     }
 
@@ -66,7 +73,7 @@ enum TemplateCategory: string
             self::DELIVERY_FAILED => LifecycleState::DELIVERY_FAILED,
             self::DELIVERED => LifecycleState::DELIVERED,
             self::ORDER_CANCELLED => LifecycleState::ORDER_CANCELLED,
-            self::ORDER_REVIEW_REMINDER, self::RTS_WARNING => null,
+            self::ORDER_REVIEW_REMINDER, self::RTS_WARNING, self::CUSTOM => null,
         };
     }
 }

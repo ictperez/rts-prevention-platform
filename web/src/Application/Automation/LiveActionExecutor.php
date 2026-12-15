@@ -67,6 +67,22 @@ final class LiveActionExecutor implements ActionExecutor
 
     private function sendSms(Action $action, Order $order, int $nowMillis): ActionResult
     {
+        $templateId = (string) $action->parameter('template_id', '');
+        if ($templateId !== '') {
+            $result = $this->messaging->sendTemplateById($order, $templateId, $nowMillis);
+            if (!$result->rendered) {
+                return ActionResult::failed($action, $result->reason);
+            }
+
+            return ActionResult::ok($action, sprintf(
+                '%s: %s (%d segment%s)',
+                $templateId,
+                $result->send?->outcome->value ?? 'NOT_DISPATCHED',
+                $result->segments,
+                $result->segments === 1 ? '' : 's',
+            ));
+        }
+
         $category = TemplateCategory::tryFrom((string) $action->parameter('template_category', ''));
         if ($category === null) {
             return ActionResult::failed(

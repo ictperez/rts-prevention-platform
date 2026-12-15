@@ -25,6 +25,9 @@ interface AutomationRepository
      */
     public function enabledFor(AutomationTrigger $trigger): array;
 
+    /** Removes an automation; its past runs stay in the log. */
+    public function delete(string $automationId): void;
+
     /** @return list<Automation> */
     public function all(): array;
 

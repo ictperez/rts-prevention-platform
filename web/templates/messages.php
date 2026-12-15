@@ -24,6 +24,14 @@
       </ul>
     </details>
   <?php endif; ?>
+  <?php $queued = (int) ($counts['QUEUED'] ?? 0); if ($canAdmin && $queued > 0): ?>
+    <details class="more"><summary>Cancel all <?= $queued ?> queued text<?= $queued === 1 ? '' : 's' ?></summary><div>
+      <p class="small" style="margin:0 0 8px">Every text still waiting to go is marked cancelled and will never be sent, for every order. Use it when the waiting texts have old wording. Texts already sent are not touched, and the cancelled ones stay listed.</p>
+      <form method="post" action="/messages/cancel-queued"><?= T::csrf() ?>
+        <label class="check"><input type="checkbox" name="confirm" value="yes"> Cancel all <?= $queued ?> queued text<?= $queued === 1 ? '' : 's' ?></label>
+        <div style="margin-top:8px"><button class="btn small danger" type="submit">Cancel queued texts</button></div></form>
+    </div></details>
+  <?php endif; ?>
 </div>
 
 <div class="card flush">

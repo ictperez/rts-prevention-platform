@@ -162,11 +162,15 @@ final class AutomationRules
     /**
      * What an action does, in words.
      *
-     * @param array<string,string> $templateNames template category => name
+     * @param array<string,string> $templateNames template category or template id => name
      */
     public static function describeAction(Action $a, array $templateNames = []): string
     {
         if ($a->type === ActionType::SEND_SMS) {
+            $id = (string) $a->parameter('template_id', '');
+            if ($id !== '') {
+                return 'Send the “' . ($templateNames[$id] ?? 'removed') . '” text';
+            }
             $category = (string) $a->parameter('template_category', '');
 
             return 'Send the “' . ($templateNames[$category] ?? ucfirst(strtolower(str_replace('_', ' ', $category)))) . '” text';

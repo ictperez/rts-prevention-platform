@@ -265,6 +265,17 @@ switch ($command) {
     case 'orders:clear-source':
         exit(clearSourceOrders($app, array_slice($argv, 2), $now));
 
+    case 'outbox:cancel-queued':
+        // Owner, 2026-12-15: cancel the texts queued with old wording.
+        $queued = (int) ($app->messages->countsByStatus()['QUEUED'] ?? 0);
+        if (!in_array('--confirm', array_slice($argv, 2), true)) {
+            printf("%d text(s) queued. Nothing changed. Run again with --confirm to cancel them all.\n", $queued);
+            break;
+        }
+        $n = $app->messages->cancelAllQueued('cancelled from the console: clearing queued texts');
+        printf("cancelled %d queued text(s). They stay listed as cancelled; sent texts were not touched.\n", $n);
+        break;
+
     case 'pancake:shops':
     case 'pancake:probe':
     case 'pancake:sources':
@@ -312,6 +323,9 @@ switch ($command) {
           gates         show the safety flags and the active transport
 
         Stores:
+          outbox:cancel-queued [--confirm]
+                          cancel every text still waiting to go (shows the count; cancels only
+                          with --confirm). Sent texts are untouched; cancelled ones stay listed.
           orders:clear-source "<page name>" ... [--confirm]
                           remove the stored orders from page/account names no longer used
                           (platform only; Pancake untouched). Shows what it would do;

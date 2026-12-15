@@ -4,17 +4,53 @@ $outcomeWords = ['SUCCESS' => ['Done', 'ok'], 'PARTIAL' => ['Partly done', 'warm
 $names = [];
 foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
 ?>
-<div class="page-head">
-  <div>
-    <h1>Automations</h1>
-  </div>
+<div class="page-head row-gap">
+  <h1 style="flex:1">Automations</h1>
+  <?php if ($canEdit): ?><a class="btn primary" href="/automations?new=1#new-automation"><?= T::icon('plus') ?>New automation</a><?php endif; ?>
 </div>
+
+<?php if ($canEdit):
+  $sendable = array_values(array_filter($templates, static fn ($t): bool => $t->expectedReplyContext->value === 'NONE')); ?>
+<details class="card new-card" id="new-automation" <?= $openNew ? 'open' : '' ?>>
+  <summary><?= T::icon('plus') ?> New automation</summary>
+  <form method="post" action="/automations/new" style="margin-top:12px">
+    <?= T::csrf() ?>
+    <div class="grid2">
+      <div>
+        <label class="field" for="na-name">Name</label>
+        <input id="na-name" type="text" name="name" maxlength="60" required placeholder="e.g. Delivered thank-you">
+      </div>
+      <div>
+        <label class="field" for="na-when">When</label>
+        <select id="na-when" name="trigger">
+          <?php foreach ($creatable as $tr): ?><option value="<?= T::e($tr) ?>"><?= T::e(R::WHEN[$tr] ?? $tr) ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label class="field" for="na-text">Send this text</label>
+        <select id="na-text" name="template_id">
+          <?php foreach ($sendable as $t): ?><option value="<?= T::e($t->templateId) ?>"><?= T::e($t->name) ?><?= $t->enabled ? '' : ' (off)' ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <div style="align-self:end">
+        <label class="check"><input type="checkbox" name="enabled" value="1" checked> On</label>
+      </div>
+    </div>
+    <p class="muted tiny" style="margin:10px 0">Every automation keeps the platform's own rules: never to a customer who asked us to stop, and after the first text only to orders that got it. Test mode or Live still decides who receives it. Add more rules and try it on an order on the next page. To write a new text first, use <a href="/templates?new=1#new-text">New text</a> under SMS templates.</p>
+    <button class="btn primary" type="submit">Create automation</button>
+  </form>
+</details>
+<?php endif; ?>
 
 <?php if ($automations === []): ?>
   <div class="card"><div class="empty">No automations stored. Run <code>php bin/console install</code>.</div></div>
-<?php else: ?>
+<?php else:
+  $groups = ['On' => array_values(array_filter($automations, static fn ($a): bool => $a->enabled)), 'Off' => array_values(array_filter($automations, static fn ($a): bool => !$a->enabled))];
+  foreach ($groups as $label => $list): ?>
+  <h2 class="sub-title"><?= $label ?> · <?= count($list) ?></h2>
+  <?php if ($list === []): ?><div class="card"><div class="empty"><?= $label === 'On' ? 'No automation is on. Nothing is sent on its own.' : 'Every automation is on.' ?></div></div><?php endif; ?>
   <div class="auto-list">
-  <?php foreach ($automations as $a):
+  <?php foreach ($list as $a):
       $c = $counts[$a->automationId] ?? [];
       $done = ($c['SUCCESS'] ?? 0) + ($c['PARTIAL'] ?? 0);
       $skipped = ($c['SKIPPED_CONDITIONS'] ?? 0) + ($c['SKIPPED_DUPLICATE'] ?? 0);
@@ -22,6 +58,7 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     <section class="card auto-card <?= $a->enabled ? 'is-on' : 'is-off' ?>">
       <span class="switch-icon"><?= T::icon('zap') ?></span>
       <div class="auto-main">
+        <div class="auto-name muted tiny"><?= T::e($a->name) ?></div>
         <div class="auto-when"><span class="muted tiny">When</span> <?= T::e(R::when($a->trigger)) ?></div>
         <div class="auto-then"><?= T::icon('arrow') ?>
           <span><?php foreach ($a->actions as $i => $action): ?><?= $i > 0 ? ', then ' : '' ?><?= T::e(R::describeAction($action, $templateNames)) ?><?php endforeach; ?></span></div>
@@ -37,7 +74,7 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     </section>
   <?php endforeach; ?>
   </div>
-<?php endif; ?>
+<?php endforeach; endif; ?>
 
 <section class="card flush">
   <div class="card-top pad"><h2>Recent runs</h2></div>

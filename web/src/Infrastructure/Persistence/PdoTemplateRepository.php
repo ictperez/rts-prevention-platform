@@ -91,6 +91,11 @@ final class PdoTemplateRepository implements TemplateRepository
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function delete(string $templateId): void
+    {
+        $this->db->pdo->prepare('DELETE FROM sms_templates WHERE template_id = ?')->execute([$templateId]);
+    }
+
     public function all(): array
     {
         return array_map($this->hydrate(...), $this->db->pdo->query(

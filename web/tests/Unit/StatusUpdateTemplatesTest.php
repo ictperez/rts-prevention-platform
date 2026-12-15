@@ -25,7 +25,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     #[Test]
     public function each_renders_brand_first_in_gsm7_within_two_segments(): void
     {
-        foreach (StatusUpdateTemplates::all(0) as $template) {
+        foreach (self::allOn() as $template) {
             if ($template->templateId === StatusUpdateTemplates::CONFIRMATION_REQUEST) {
                 continue; // asks a question on purpose; tested below
             }
@@ -46,7 +46,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     #[Test]
     public function the_confirmation_request_asks_a_question_that_a_yes_can_answer(): void
     {
-        $render = (new TemplateRenderer())->render(StatusUpdateTemplates::confirmationRequest(0), self::VALUES + [
+        $render = (new TemplateRenderer())->render(self::on(StatusUpdateTemplates::confirmationRequest(0)), self::VALUES + [
             'item_summary' => 'Rice cooker and 1 more',
             'full_address' => 'Blk 5 Lot 12 Phase 2, San Isidro, Quezon City, Metro Manila',
         ]);
@@ -64,7 +64,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function no_default_template_carries_a_link(): void
     {
         $all = array_merge(
-            StatusUpdateTemplates::all(0),
+            self::allOn(),
             [\Rts\Domain\Template\OrderConfirmationTemplate::default(0)],
         );
         foreach ($all as $template) {
@@ -76,7 +76,7 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function a_template_with_a_link_never_renders(): void
     {
         foreach (['bisitahin ang shop.example.ph', 'see https://example.org/x', 'www.example.org', 'go to example.COM/sale'] as $link) {
-            $template = StatusUpdateTemplates::delivered(0)->withBody('{{store_name}}: {{customer_name}} {{order_number}} ' . $link, 'test', 1);
+            $template = self::on(StatusUpdateTemplates::delivered(0))->withBody('{{store_name}}: {{customer_name}} {{order_number}} ' . $link, 'test', 1);
 
             $render = (new TemplateRenderer())->render($template, self::VALUES);
 
@@ -90,11 +90,11 @@ final class StatusUpdateTemplatesTest extends TestCase
     {
         $values = self::VALUES;
         $values['customer_name'] = 'see https://example.org';
-        self::assertFalse((new TemplateRenderer())->render(StatusUpdateTemplates::delivered(0), $values)->ok);
+        self::assertFalse((new TemplateRenderer())->render(self::on(StatusUpdateTemplates::delivered(0)), $values)->ok);
 
         foreach (['Ma. Cristina Reyes', 'Ma.Co Santos', 'J.R. dela Cruz'] as $name) {
             $values['customer_name'] = $name;
-            self::assertTrue((new TemplateRenderer())->render(StatusUpdateTemplates::delivered(0), $values)->ok, $name);
+            self::assertTrue((new TemplateRenderer())->render(self::on(StatusUpdateTemplates::delivered(0)), $values)->ok, $name);
         }
     }
 
@@ -116,8 +116,9 @@ final class StatusUpdateTemplatesTest extends TestCase
         $stored = $app->templates->find(StatusUpdateTemplates::CANCELLED);
 
         self::assertSame($new->body, $stored->body);
-        self::assertSame(2, $stored->version);
-        self::assertTrue((new TemplateRenderer())->render($stored, self::VALUES)->ok);
+        self::assertSame(3, $stored->version, 'reworded, then switched off: only two texts are on (owner, 2026-12-15)');
+        self::assertFalse($stored->enabled);
+        self::assertTrue((new TemplateRenderer())->render(self::on($stored), self::VALUES)->ok);
     }
 
     #[Test]
@@ -148,14 +149,14 @@ final class StatusUpdateTemplatesTest extends TestCase
             if (str_contains($oldBody, '{{website}}')) {
                 continue; // the wording with a link, which no longer renders at all
             }
-            $current = array_values(array_filter(StatusUpdateTemplates::all(0), static fn ($t): bool => $t->templateId === $id))[0];
+            $current = array_values(array_filter(self::allOn(), static fn ($t): bool => $t->templateId === $id))[0];
             $old = $renderer->render($current->withBody($oldBody, 'system', 0), $values);
             $new = $renderer->render($current, $values);
             self::assertTrue($new->ok, $id);
             self::assertLessThanOrEqual($old->segments?->segments, $new->segments?->segments, $id);
             $checked[$id] = true;
         }
-        self::assertCount(count(StatusUpdateTemplates::all(0)), $checked, 'every text has its earlier wording on record');
+        self::assertCount(count(self::allOn()), $checked, 'every text has its earlier wording on record');
     }
 
     #[Test]
@@ -168,7 +169,7 @@ final class StatusUpdateTemplatesTest extends TestCase
         foreach (StatusUpdateTemplates::SUPERSEDED as $oldBody => $id) {
             $latestOld[$id] = $oldBody;
         }
-        foreach (StatusUpdateTemplates::all(0) as $t) {
+        foreach (self::allOn() as $t) {
             $body = $t->templateId === StatusUpdateTemplates::DELIVERED
                 ? '{{store_name}}: {{customer_name}}, salamat sa order {{order_number}}!' // an edit by the shop
                 : $latestOld[$t->templateId];
@@ -177,7 +178,7 @@ final class StatusUpdateTemplatesTest extends TestCase
 
         (new \Rts\Application\TestOrders($app))->installDefaults(1000);
 
-        foreach (StatusUpdateTemplates::all(0) as $t) {
+        foreach (self::allOn() as $t) {
             $stored = $app->templates->find($t->templateId);
             if ($t->templateId === StatusUpdateTemplates::DELIVERED) {
                 self::assertStringContainsString('salamat sa order', $stored->body, 'an edited text is left alone');
@@ -198,5 +199,17 @@ final class StatusUpdateTemplatesTest extends TestCase
 
         self::assertFalse($render->ok);
         self::assertContains('tracking_number', $render->missingVariables);
+    }
+
+    /** Most texts ship off (owner, 2026-12-15); these tests check the wording, so switch them on. */
+    private static function on(\Rts\Domain\Template\SmsTemplate $t): \Rts\Domain\Template\SmsTemplate
+    {
+        return $t->enabled ? $t : $t->withEnabled(true, 'test', 0);
+    }
+
+    /** @return list<\Rts\Domain\Template\SmsTemplate> */
+    private static function allOn(): array
+    {
+        return array_map(self::on(...), StatusUpdateTemplates::all(0));
     }
 }

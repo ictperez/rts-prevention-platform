@@ -465,10 +465,22 @@ foreach ($counts as $n) {
   .result-list a > span { display: flex; flex-direction: column; }
   .result-list svg.i { color: var(--faint); flex: none; }
   .card-top.pad { padding: 16px 18px 4px; }
+  /* ---- templates and automations: new forms, on/off lists ---- */
+  details.new-card { padding: 14px 18px; }
+  details.new-card > summary { cursor: pointer; font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; list-style: none; }
+  details.new-card > summary::-webkit-details-marker { display: none; }
+  details.new-card > summary svg.i { color: var(--teal); }
+  .tpl-card { margin-bottom: 0; }
+  .tpl-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+  .tpl-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tpl-title strong { font-size: 16px; }
+  .tpl-card .toggle-wrap { margin: -8px -4px 0 0; }
+  .tpl-card.is-off .bubble { opacity: .7; }
   /* ---- automations ---- */
   .auto-list { display: grid; gap: 12px; margin-bottom: 16px; }
   .auto-card { margin-bottom: 0; display: flex; gap: 14px; align-items: flex-start; }
   .auto-main { flex: 1; min-width: 0; }
+  .auto-name { font-weight: 600; margin-bottom: 2px; }
   .auto-when { font-weight: 600; font-size: 15.5px; }
   .auto-then { display: flex; gap: 6px; align-items: flex-start; color: var(--ink-3); margin-top: 2px; }
   .auto-then svg.i { color: var(--teal); width: 16px; height: 16px; flex: none; margin-top: 3px; }

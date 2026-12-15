@@ -10,6 +10,7 @@ use Rts\Domain\Messaging\OutboundMessage;
 use Rts\Domain\Order\Order;
 use Rts\Domain\Repository\CustomerRepository;
 use Rts\Domain\Repository\TemplateRepository;
+use Rts\Domain\Template\SmsTemplate;
 use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
 
@@ -90,6 +91,31 @@ final class MessagingService
             return AwarenessResult::notSent(sprintf('no enabled %s template', $category->value));
         }
 
+        return $this->sendWith($template, $order, $messageId, $nowMillis);
+    }
+
+    /**
+     * One named template, as an automation made on the screen sends it
+     * (owner, 2026-12-15). Off means not sent. The message id is per template
+     * for a staff-written text and per category for a built-in one, so an
+     * automation that repeats a built-in text cannot send it twice.
+     */
+    public function sendTemplateById(Order $order, string $templateId, int $nowMillis): AwarenessResult
+    {
+        $template = $this->templates->find($templateId);
+        if ($template === null) {
+            return AwarenessResult::notSent(sprintf('the text %s no longer exists', $templateId));
+        }
+        if (!$template->enabled) {
+            return AwarenessResult::notSent(sprintf('the "%s" text is off', $template->name));
+        }
+        $key = $template->category === TemplateCategory::CUSTOM ? $template->templateId : $template->category->value;
+
+        return $this->sendWith($template, $order, sprintf('msg_%s_%s', $key, $order->orderId), $nowMillis);
+    }
+
+    private function sendWith(SmsTemplate $template, Order $order, string $messageId, int $nowMillis): AwarenessResult
+    {
         $customer = $this->customers->find($order->customerId);
         if ($customer === null) {
             return AwarenessResult::notSent('no customer record for this order');

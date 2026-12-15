@@ -86,6 +86,16 @@ interface MessageRepository
      */
     public function cancelQueuedForOrder(string $orderId, string $reason): int;
 
+    /**
+     * Cancels every message still waiting to go, for every order (owner,
+     * 2026-12-15: clear the texts queued with old wording). Same rules as
+     * `cancelQueuedFor`: a message a phone already took keeps its real status,
+     * and nothing is deleted - each stays listed as cancelled.
+     *
+     * @return int how many were cancelled
+     */
+    public function cancelAllQueued(string $reason): int;
+
     /** @return array<string,int> status => count */
     public function countsByStatus(): array;
 }

@@ -60,16 +60,26 @@ final class TestOrders
             $stored = $this->app->templates->find($template->templateId);
             if ($stored === null) {
                 $this->app->templates->save($template);
-            } elseif ((\Rts\Domain\Template\StatusUpdateTemplates::SUPERSEDED[$stored->body] ?? null) === $template->templateId) {
+                continue;
+            }
+            if ((\Rts\Domain\Template\StatusUpdateTemplates::SUPERSEDED[$stored->body] ?? null) === $template->templateId) {
                 // An unedited earlier default (the shipped text before "wait
                 // for J&T", the cancelled text that named a website). Reword
                 // it as a new version, with the current variables.
-                $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+                $stored = new \Rts\Domain\Template\SmsTemplate(
                     $stored->templateId, $stored->category, $template->name, $template->description,
                     $stored->language, $template->body, $template->variables, $stored->messageClass,
                     $stored->expectedReplyContext, $stored->enabled, $stored->maxLength,
                     $stored->version + 1, $stored->createdAtMillis, $nowMillis, 'system',
-                ));
+                );
+                $this->app->templates->save($stored);
+            }
+            if ($stored->updatedBy === 'system' && $stored->enabled && !$template->enabled) {
+                // A default the owner has since turned off (2026-12-15: only
+                // the first text and the shipped text stay on), never touched
+                // by staff: turn it off here too. One a person switched on or
+                // edited is left as they set it.
+                $this->app->templates->save($stored->withEnabled(false, 'system', $nowMillis));
             }
         }
         foreach (DefaultAutomations::statusUpdates($nowMillis) as $automation) {

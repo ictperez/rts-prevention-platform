@@ -208,7 +208,12 @@ final class Controllers
         $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
         $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
+        $router->post('/messages/cancel-queued', $act($this->postCancelQueued(...)));
+        $router->post('/templates/new', $act($this->postNewTemplate(...)));
+        $router->post('/templates/{templateId}/delete', $act($this->postDeleteTemplate(...)));
         $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
+        $router->post('/automations/new', $act($this->postNewAutomation(...)));
+        $router->post('/automations/{automationId}/delete', $act($this->postDeleteAutomation(...)));
         $router->post('/automations/{automationId}', $act($this->postAutomation(...)));
         $router->post('/safety', $act($this->postSafetySwitch(...)));
         $router->post('/safety/numbers', $act($this->postSafetyNumber(...)));
@@ -404,20 +409,113 @@ final class Controllers
             'inbound' => $this->app->messages->recentInbound(50),
             'counts' => $this->app->messages->countsByStatus(),
             'transport' => $this->app->sms->transportName(),
+            'canAdmin' => $this->actor()->role->canAdminister(),
         ]));
     }
 
-    private function templatesScreen(): array
+    private function postCancelQueued(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->cancelAllQueued($this->actor(), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/messages', $result);
+    }
+
+    /** @param array<string,mixed> $server */
+    private function templatesScreen(array $params = [], array $body = [], array $server = []): array
     {
         $previews = [];
         foreach ($this->app->templates->all() as $t) {
             $previews[$t->templateId] = StaffActions::previewTemplate($t);
         }
+        // Who sends each text: the automations naming it or its category.
+        $usedBy = [];
+        foreach ($this->app->automations->all() as $a) {
+            foreach ($a->actions as $action) {
+                $key = (string) $action->parameter('template_id', '') ?: 'cat:' . (string) $action->parameter('template_category', '');
+                $usedBy[$key][] = $a;
+            }
+        }
+        $q = $this->queryOf($server);
+        $draft = [
+            'open' => isset($q['new']),
+            'name' => is_string($q['name'] ?? null) ? mb_substr($q['name'], 0, 60) : '',
+            'language' => ($q['language'] ?? '') === 'en-PH' ? 'en-PH' : 'fil-PH',
+            'body' => is_string($q['body'] ?? null) ? mb_substr($q['body'], 0, 1000) : '{{store_name}}: Hello {{customer_name}}, ',
+            'enabled' => !isset($q['new']) || ($q['enabled'] ?? '') === '1',
+        ];
+        $draftPreview = null;
+        if (isset($q['preview'])) {
+            $draftPreview = StaffActions::previewTemplate(new \Rts\Domain\Template\SmsTemplate(
+                'tpl_c_preview', \Rts\Domain\Template\TemplateCategory::CUSTOM, $draft['name'], '', $draft['language'], $draft['body'],
+                array_map(static fn (string $v) => \Rts\Domain\Template\TemplateVariable::required($v), array_keys(StaffActions::CUSTOM_VARIABLES)),
+                \Rts\Domain\Template\MessageClass::TRANSACTIONAL, \Rts\Domain\Template\ExpectedReplyContext::NONE, true, 480, 1, 0, 0, '',
+            ));
+        }
 
         return Response::html(Template::page('templates', 'SMS templates', [
             'templates' => $this->app->templates->all(),
             'previews' => $previews,
+            'usedBy' => $usedBy,
+            'draft' => $draft,
+            'draftPreview' => $draftPreview,
+            'variables' => StaffActions::CUSTOM_VARIABLES,
+            'canEdit' => $this->actor()->role->canConfigure(),
         ]));
+    }
+
+    private function postNewTemplate(array $params, array $body): array
+    {
+        $name = mb_substr((string) ($body['name'] ?? ''), 0, 100);
+        $language = (string) ($body['language'] ?? '');
+        $text = mb_substr((string) ($body['body'] ?? ''), 0, 1000);
+        $enabled = ($body['enabled'] ?? '') === '1';
+        $keep = ['new' => '1', 'name' => $name, 'language' => $language, 'body' => $text, 'enabled' => $enabled ? '1' : '0'];
+        if (($body['do'] ?? '') === 'preview') {
+            return $this->redirect('/templates?' . http_build_query($keep + ['preview' => '1']));
+        }
+        $result = $this->app->staffActions->createTemplate($this->actor(), $name, $language, $text, $enabled, $this->now());
+        if (!$result->ok) {
+            return $this->redirect('/templates?' . http_build_query($keep), $result);
+        }
+
+        return $this->redirect('/templates', $result);
+    }
+
+    private function postDeleteTemplate(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->deleteTemplate($this->actor(), (string) ($params['templateId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->redirect('/templates', $result);
+    }
+
+    private function postNewAutomation(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->createAutomation(
+            $this->actor(),
+            mb_substr((string) ($body['name'] ?? ''), 0, 100),
+            (string) ($body['trigger'] ?? ''),
+            (string) ($body['template_id'] ?? ''),
+            ($body['enabled'] ?? '') === '1',
+            $this->now(),
+        );
+        if (!$result->ok) {
+            return $this->redirect('/automations?' . http_build_query(['new' => '1']), $result);
+        }
+
+        return $this->redirect('/automations/' . rawurlencode($result->id), $result);
+    }
+
+    private function postDeleteAutomation(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->deleteAutomation($this->actor(), (string) ($params['automationId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $result->ok ? $this->redirect('/automations', $result) : $this->redirect('/automations/' . rawurlencode((string) ($params['automationId'] ?? '')), $result);
     }
 
     /** @param array<string,mixed> $server */
@@ -436,7 +534,8 @@ final class Controllers
         ]));
     }
 
-    private function automations(): array
+    /** @param array<string,mixed> $server */
+    private function automations(array $params = [], array $body = [], array $server = []): array
     {
         // In the order an order lives through them, not alphabetically.
         $journey = array_flip(array_keys(AutomationRules::WHEN));
@@ -451,6 +550,9 @@ final class Controllers
             'templateNames' => $this->templateNames(),
             'storeNames' => $this->storeNames(),
             'canEdit' => $this->actor()->role->canConfigure(),
+            'templates' => $this->app->templates->all(),
+            'creatable' => StaffActions::CREATABLE_TRIGGERS,
+            'openNew' => isset($this->queryOf($server)['new']),
         ]));
     }
 
@@ -493,12 +595,13 @@ final class Controllers
         return $this->back($body, '/automations/' . rawurlencode($id), $result);
     }
 
-    /** @return array<string,string> template category => the name staff know it by */
+    /** @return array<string,string> template category, and template id, => the name staff know it by */
     private function templateNames(): array
     {
         $names = [];
         foreach ($this->app->templates->all() as $t) {
             $names[$t->category->value] ??= $t->name;
+            $names[$t->templateId] = $t->name;
         }
 
         return $names;
@@ -755,6 +858,10 @@ final class Controllers
     private function postTemplate(array $params, array $body): array
     {
         $id = (string) ($params['templateId'] ?? '');
+        if (!array_key_exists('body', $body) && array_key_exists('enabled', $body)) {
+            // The switch on the list: on or off, wording untouched.
+            return $this->redirect('/templates', $this->app->staffActions->setTemplateEnabled($this->actor(), $id, $body['enabled'] === '1', $this->now()));
+        }
         $text = mb_substr((string) ($body['body'] ?? ''), 0, 1000);
         if (($body['do'] ?? '') === 'preview') {
             return $this->redirect('/templates/' . rawurlencode($id) . '?' . http_build_query(['draft' => $text]));

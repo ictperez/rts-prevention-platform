@@ -47,7 +47,11 @@ final class StaffActionsTest extends TestCase
         $app = $this->app(self::NOW);
         $app->templates->save(OrderConfirmationTemplate::default(self::NOW));
         foreach (StatusUpdateTemplates::all(self::NOW) as $template) {
-            $app->templates->save($template);
+            // The confirmation request ships off (owner, 2026-12-15); these
+            // tests are about the button, so it is switched on here.
+            $app->templates->save($template->templateId === StatusUpdateTemplates::CONFIRMATION_REQUEST
+                ? $template->withEnabled(true, 'lead@example.test', self::NOW)
+                : $template);
         }
         $app->automations->save(DefaultAutomations::awarenessOnOrderCreated(self::NOW));
         $app->customers->save(new Customer('cus_1', 'Maria Santos', self::PHONE));
@@ -354,6 +358,123 @@ final class StaffActionsTest extends TestCase
             ['sku' => 'a', 'name' => 'Spray', 'qty' => 2, 'unitPrice' => '1'],
             ['sku' => 'b', 'name' => 'Cream', 'qty' => 1, 'unitPrice' => '1'],
         ])->privateItemSummary());
+    }
+
+    #[Test]
+    public function a_text_and_an_automation_made_on_the_screens_send_when_an_order_comes_in(): void
+    {
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        $text = ['name' => 'Thank you note', 'language' => 'fil-PH', 'enabled' => '1', 'do' => 'save'];
+
+        self::assertFalse($this->post(self::NOW, $agent, '/templates/new', $text + ['body' => '{{store_name}}: Salamat po!'])['ok'], 'an agent cannot add texts');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => 'Salamat po, {{customer_name}}!'])['ok'], 'the store name must lead');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: {{promo_code}}'])['ok'], 'only listed variables');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: see shop.example.ph'])['ok'], 'no links');
+        $made = $this->post(self::NOW, $lead, '/templates/new', $text + ['body' => '{{store_name}}: Salamat po, {{customer_name}}, sa order {{order_number}}!']);
+        self::assertTrue($made['ok'], $made['message']);
+        $custom = array_values(array_filter($this->app(self::NOW)->templates->all(), static fn ($t): bool => $t->name === 'Thank you note'))[0];
+        self::assertSame(\Rts\Domain\Template\TemplateCategory::CUSTOM, $custom->category);
+        self::assertTrue($custom->enabled);
+
+        $auto = ['name' => 'Thank on new order', 'trigger' => 'ORDER_CREATED', 'template_id' => $custom->templateId, 'enabled' => '1'];
+        self::assertFalse($this->post(self::NOW, $agent, '/automations/new', $auto)['ok']);
+        self::assertFalse($this->post(self::NOW, $lead, '/automations/new', ['trigger' => 'IN_TRANSIT'] + $auto)['ok'], 'only statuses Pancake reaches');
+        self::assertFalse($this->post(self::NOW, $lead, '/automations/new', ['template_id' => StatusUpdateTemplates::CONFIRMATION_REQUEST] + $auto)['ok'], 'a question is sent only by a person');
+        $made = $this->post(self::NOW, $lead, '/automations/new', $auto);
+        self::assertTrue($made['ok'], $made['message']);
+        self::assertMatchesRegularExpression('~^/automations/auto_c_[0-9a-f]{8}\?~', $made['location'], 'opens the new automation to add rules');
+
+        $this->order();
+
+        $sent = $this->db->pdo->prepare('SELECT body FROM sms_outbox WHERE message_id = ?');
+        $sent->execute(['msg_' . $custom->templateId . '_ord_1']);
+        self::assertSame('VELOTIX: Salamat po, Maria Santos, sa order ord_1!', $sent->fetchColumn());
+        self::assertSame(2, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_1'")->fetchColumn(), 'the first text and the new one');
+
+        // Removing: a text in use stays; built-in ones stay.
+        $automationId = substr(explode('?', $made['location'])[0], strlen('/automations/'));
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . $custom->templateId . '/delete', ['confirm' => 'yes'])['ok'], 'used by an automation');
+        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok'], 'built-in');
+        self::assertFalse($this->post(self::NOW, $lead, '/automations/' . \Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED . '/delete', ['confirm' => 'yes'])['ok'], 'built-in');
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $automationId . '/delete', ['confirm' => 'yes'])['ok']);
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . $custom->templateId . '/delete', ['confirm' => 'yes'])['ok']);
+        self::assertNull($this->app(self::NOW)->templates->find($custom->templateId));
+
+        $actions = $this->db->pdo->query("SELECT action FROM staff_audit WHERE action IN ('ADD_TEMPLATE','ADD_AUTOMATION','DELETE_TEMPLATE','DELETE_AUTOMATION') ORDER BY audit_id")->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertSame(['ADD_TEMPLATE', 'ADD_AUTOMATION', 'DELETE_AUTOMATION', 'DELETE_TEMPLATE'], $actions);
+    }
+
+    #[Test]
+    public function an_automation_on_a_text_that_is_off_sends_nothing(): void
+    {
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $this->post(self::NOW, $lead, '/automations/new', ['name' => 'Packed again', 'trigger' => 'ORDER_CREATED', 'template_id' => StatusUpdateTemplates::PACKED, 'enabled' => '1']);
+        $this->order();
+
+        self::assertSame(1, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_1'")->fetchColumn(), 'the packed text is off, so only the first text');
+
+        // Switched on from the list: the next order gets it, under the built-in message id.
+        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED, ['enabled' => '1'])['ok']);
+        $this->order('ord_2');
+        self::assertSame(1, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE message_id = 'msg_ORDER_PACKED_ord_2'")->fetchColumn());
+    }
+
+    #[Test]
+    public function the_confirmation_button_says_so_when_its_text_is_off(): void
+    {
+        $this->order();
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::CONFIRMATION_REQUEST, ['enabled' => '0']);
+
+        $result = $this->post(self::NOW, $lead, '/orders/ord_1/request-confirmation');
+
+        self::assertFalse($result['ok']);
+        self::assertStringContainsString('is off', $result['message']);
+    }
+
+    #[Test]
+    public function an_admin_can_cancel_every_queued_text_and_each_stays_listed_as_cancelled(): void
+    {
+        $this->order();
+        $this->order('ord_2');
+        self::assertSame(2, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE status = 'QUEUED'")->fetchColumn(), 'sending is closed, so they wait');
+
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $admin = $this->signedIn(StaffRole::ADMIN, 'owner@example.test');
+        self::assertFalse($this->post(self::NOW, $lead, '/messages/cancel-queued', ['confirm' => 'yes'])['ok'], 'an admin\'s call');
+        self::assertFalse($this->post(self::NOW, $admin, '/messages/cancel-queued')['ok'], 'needs the tick');
+        $result = $this->post(self::NOW, $admin, '/messages/cancel-queued', ['confirm' => 'yes']);
+
+        self::assertTrue($result['ok'], $result['message']);
+        self::assertStringStartsWith('2 queued texts cancelled', $result['message']);
+        self::assertSame(['CANCELLED' => 2], array_map('intval', array_column($this->db->pdo->query('SELECT status, COUNT(*) n FROM sms_outbox GROUP BY status')->fetchAll(\PDO::FETCH_ASSOC), 'n', 'status')));
+        self::assertSame('2 texts cancelled', $this->db->pdo->query("SELECT detail FROM staff_audit WHERE action = 'CANCEL_QUEUED_TEXTS'")->fetchColumn());
+    }
+
+    #[Test]
+    public function install_leaves_only_the_first_text_and_the_shipped_text_on_unless_staff_chose_otherwise(): void
+    {
+        $app = $this->app(self::NOW);
+        // As the previous release left them: every text on, as installed.
+        foreach ([StatusUpdateTemplates::PACKED, StatusUpdateTemplates::CANCELLED, StatusUpdateTemplates::CONFIRMATION_REQUEST] as $id) {
+            $t = $app->templates->find($id);
+            $app->templates->save($t->withEnabled(true, 'system', self::NOW));
+        }
+        // ...except one a supervisor switched on themselves.
+        $t = $app->templates->find(StatusUpdateTemplates::DELIVERED);
+        $app->templates->save($t->withEnabled(true, 'lead@example.test', self::NOW));
+
+        (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 1);
+
+        $on = array_map(static fn ($t): string => $t->templateId, array_values(array_filter($app->templates->all(), static fn ($t): bool => $t->enabled)));
+        sort($on);
+        $expected = [OrderConfirmationTemplate::TEMPLATE_ID, StatusUpdateTemplates::COURIER_RECEIVED, StatusUpdateTemplates::DELIVERED];
+        sort($expected);
+        self::assertSame($expected, $on, 'the two texts, plus the one a person switched on');
+        $autoOn = array_map(static fn ($a): string => $a->automationId, array_values(array_filter($app->automations->all(), static fn ($a): bool => $a->enabled)));
+        sort($autoOn);
+        self::assertSame([\Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_COURIER_HANDOVER], $autoOn);
     }
 
     #[Test]

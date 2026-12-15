@@ -246,6 +246,12 @@ without sending. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.8.
 switch, off for every store; switched on, that store's texts say "1 item"
 instead of the product. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.10.
 
+**Two texts on (2026-12-15).** Only the first text and the shipped text are on
+after `install` (unless staff changed one); SMS templates and Automations list
+On and Off apart; supervisors create texts and automations on those screens;
+an admin can cancel every queued text (Texts sent, or `outbox:cancel-queued
+--confirm`). Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.11.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

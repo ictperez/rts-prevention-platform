@@ -49,6 +49,33 @@ final class PancakeSyncTest extends TestCase
         $this->sync = new PancakeSync($this->app, $this->shop, new PancakeStateStore($db));
     }
 
+    /**
+     * Switches a built-in text on as staff would, template and automation,
+     * for tests of a text that ships off (owner, 2026-12-15: only the first
+     * text and the shipped text are on).
+     */
+    private function switchOn(string $templateId, string $automationId): void
+    {
+        $t = $this->app->templates->find($templateId);
+        $this->app->templates->save($t->withEnabled(true, 'lead@example.test', self::START));
+        $a = $this->app->automations->find($automationId);
+        $this->app->automations->save(new \Rts\Domain\Automation\Automation(
+            $a->automationId, $a->name, $a->description, true, $a->trigger, $a->conditions, $a->actions,
+            $a->delay, $a->priority, $a->maxRetries, $a->retryBackoff, $a->rateLimit,
+            $a->idempotencyKeyTemplate, $a->version + 1, $a->createdAtMillis, self::START, 'staff:lead@example.test',
+        ));
+    }
+
+    private function packedOn(): void
+    {
+        $this->switchOn(\Rts\Domain\Template\StatusUpdateTemplates::PACKED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_PACKED);
+    }
+
+    private function cancelledOn(): void
+    {
+        $this->switchOn(\Rts\Domain\Template\StatusUpdateTemplates::CANCELLED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_CANCELLED);
+    }
+
     private function readsOpen(array $extra = []): array
     {
         return ['PANCAKE_ALLOW_READS' => 'true'] + $extra;
@@ -342,7 +369,7 @@ final class PancakeSyncTest extends TestCase
     }
 
     #[Test]
-    public function a_new_order_gets_the_owners_three_texts_and_then_j_and_t_takes_over(): void
+    public function a_new_order_through_every_status_gets_two_texts_and_then_j_and_t_takes_over(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
         $this->sync->start(self::START);
@@ -356,19 +383,18 @@ final class PancakeSyncTest extends TestCase
         $this->moveTo(3001, '09000000901', $inserted, 2, self::NOW + 300_000, ['partner' => ['extend_code' => 'JT900001']]);
         $this->moveTo(3001, '09000000901', $inserted, 3, self::NOW + 360_000);       // Received
 
-        // New -> received, Pending Shipment -> packed, Shipped -> shipped.
-        // Confirmed, printing and Received send nothing (owner, 2026-12-14).
+        // New -> received, Shipped -> shipped. Only these two are on (owner,
+        // 2026-12-15); Confirmed, printing, packed and Received send nothing.
         self::assertSame([
             'COURIER_RECEIVED' => 'SENT',
             'ORDER_CONFIRMATION' => 'SENT',
-            'ORDER_PACKED' => 'SENT',
         ], $this->outboxByCategory('ord_pk_3001'));
 
         $bodies = array_column($this->app->messages->outboxForOrder('ord_pk_3001'), 'body', 'message_id');
         self::assertStringContainsString('JT900001', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
         self::assertStringContainsString('Ang J&T na po ang magte-text ng susunod na update', $bodies['msg_COURIER_RECEIVED_ord_pk_3001']);
         self::assertStringContainsString('order 3001', $bodies['msg_ORDER_CONFIRMATION_ord_pk_3001'], 'the customer sees the Pancake number');
-        self::assertCount(3, $this->transport->sentMessages(), 'three texts, no repeats');
+        self::assertCount(2, $this->transport->sentMessages(), 'two texts, no repeats');
         self::assertSame(LifecycleState::DELIVERED, $this->app->orders->find('ord_pk_3001')->lifecycleState, 'the status still follows Pancake');
     }
 
@@ -394,6 +420,7 @@ final class PancakeSyncTest extends TestCase
     public function status_texts_to_a_customer_are_held_by_the_recipient_scope(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->packedOn();
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         $this->moveTo(3002, '09000000101', $inserted, 0, self::NOW);
@@ -436,6 +463,8 @@ final class PancakeSyncTest extends TestCase
     public function a_cancelled_order_gets_one_closing_text_and_nothing_after_it(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->packedOn();
+        $this->cancelledOn();
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         $this->moveTo(3101, '09000000901', $inserted, 0, self::NOW);
@@ -467,6 +496,7 @@ final class PancakeSyncTest extends TestCase
     public function cancelling_stops_the_texts_still_waiting_to_go(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->cancelledOn();
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         // A customer number: held QUEUED by the recipient scope.
@@ -484,6 +514,7 @@ final class PancakeSyncTest extends TestCase
     public function an_order_first_seen_cancelled_is_never_texted(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->cancelledOn();
         $this->sync->start(self::START);
         $this->moveTo(3103, '09000000901', self::utc(self::NOW - 600_000), 6, self::NOW);
 
@@ -494,6 +525,7 @@ final class PancakeSyncTest extends TestCase
     public function a_customer_who_said_they_did_not_order_gets_no_invitation_back(): void
     {
         $this->boot($this->readsOpen(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_ALLOWLIST' => self::STAFF]));
+        $this->cancelledOn();
         $this->sync->start(self::START);
         $inserted = self::utc(self::NOW - 600_000);
         $this->moveTo(3105, '09000000901', $inserted, 0, self::NOW);

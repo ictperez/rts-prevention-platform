@@ -51,7 +51,9 @@ final class DefaultAutomations
             // Delivered are kept but off; an administrator can turn them on.
             self::statusUpdate(self::STATUS_ON_CONFIRMED, 'Status text: order confirmed', AutomationTrigger::ORDER_CONFIRMED, TemplateCategory::ORDER_PROCESSING, $nowMillis, [], false),
             self::statusUpdate(self::STATUS_ON_PROCESSING, 'Status text: order being prepared', AutomationTrigger::ORDER_PROCESSING, TemplateCategory::ORDER_PROCESSING, $nowMillis, [], false),
-            self::statusUpdate(self::STATUS_ON_PACKED, 'Status text: order packed', AutomationTrigger::ORDER_PACKED, TemplateCategory::ORDER_PACKED, $nowMillis),
+            // Owner, 2026-12-15: "if we only have 2 then retain that" - only the
+            // first text and the shipped text are on. Packed and cancelled ship off.
+            self::statusUpdate(self::STATUS_ON_PACKED, 'Status text: order packed', AutomationTrigger::ORDER_PACKED, TemplateCategory::ORDER_PACKED, $nowMillis, [], false),
             self::statusUpdate(self::STATUS_ON_COURIER_HANDOVER, 'Status text: shipped', AutomationTrigger::COURIER_HANDOVER, TemplateCategory::COURIER_RECEIVED, $nowMillis),
             self::statusUpdate(self::STATUS_ON_DELIVERED, 'Status text: delivered', AutomationTrigger::DELIVERED, TemplateCategory::DELIVERED, $nowMillis, [], false),
             // The closing text. Not to a customer who said they never placed
@@ -59,7 +61,7 @@ final class DefaultAutomations
             // someone whose number was used without their knowledge.
             self::statusUpdate(self::STATUS_ON_CANCELLED, 'Status text: order cancelled', AutomationTrigger::ORDER_CANCELLED, TemplateCategory::ORDER_CANCELLED, $nowMillis, [
                 new Condition('order.customer_denied_order', ConditionOperator::EQ, false),
-            ]),
+            ], false),
         ];
     }
 

@@ -164,6 +164,11 @@ final class PdoMessageRepository implements MessageRepository
         return $this->cancelQueuedWhere('o.order_id = ?', $orderId, MessageStatus::CANCELLED, $reason);
     }
 
+    public function cancelAllQueued(string $reason): int
+    {
+        return $this->cancelQueuedWhere('o.status = ?', 'QUEUED', MessageStatus::CANCELLED, $reason);
+    }
+
     /**
      * Cancels QUEUED outbox rows that no device has taken yet.
      *
