@@ -40,8 +40,13 @@ $link = static function (array $over) use ($filter, $search): string {
         <td class="lead"><a class="row" href="/customers/<?= T::e(rawurlencode($c['id'])) ?>"><?= T::e($c['name']) ?></a>
           <div class="muted tiny"><?= T::e($c['phone']) ?></div></td>
         <td data-label="Orders">
-          <strong><?= (int) $c['orders'] ?></strong><?php if ($c['open'] > 0): ?> <span class="chip info"><?= (int) $c['open'] ?> on the way</span><?php endif; ?>
-          <?php if ($c['toCollect'] > 0): ?><div class="muted tiny"><?= T::e(T::money($c['toCollect'], $c['currency'])) ?> to collect</div><?php endif; ?>
+          <?php
+            $notYet = $c['open'] === 0 ? '' : ($c['open'] === $c['orders'] ? 'Not delivered yet' : $c['open'] . ' not delivered yet');
+            $owed = $c['toCollect'] > 0 ? T::money($c['toCollect'], $c['currency']) . ' to collect' : '';
+            $sub = implode(' · ', array_filter([$notYet, $owed]));
+          ?>
+          <strong><?= (int) $c['orders'] ?> order<?= $c['orders'] === 1 ? '' : 's' ?></strong>
+          <?php if ($sub !== ''): ?><div class="muted tiny"><?= T::e($sub) ?></div><?php endif; ?>
         </td>
         <td data-label="History">
           <?php if ($c['delivered'] + $c['returned'] + $c['cancelled'] === 0): ?>

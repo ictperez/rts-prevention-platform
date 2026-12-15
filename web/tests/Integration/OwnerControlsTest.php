@@ -327,6 +327,13 @@ final class OwnerControlsTest extends TestCase
         self::assertSame([], $this->app()->customerDirectory->list('returned', '', 1)['rows']);
 
         $agent = $this->signedIn(StaffRole::VIEWER, 'look@example.test');
+        // The list says it in words: no bare number, no "on the way" for an
+        // order that may not have shipped yet.
+        $list = $this->get($agent, '/customers')['body'];
+        self::assertStringContainsString('2 orders', $list);
+        self::assertStringContainsString('1 not delivered yet · ₱1,250 to collect', $list);
+        self::assertStringNotContainsString('on the way', $list);
+
         $page = $this->get($agent, '/customers/cus_1');
         self::assertSame(200, $page['status']);
         self::assertStringContainsString('Paid in total', $page['body']);

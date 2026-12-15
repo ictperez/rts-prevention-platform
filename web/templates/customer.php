@@ -15,7 +15,7 @@ $finished = $stats['delivered'] + $stats['returned'];
 
 <div class="tiles five">
   <div class="tile"><span class="n"><?= (int) $stats['orders'] ?></span><span class="k">Orders</span></div>
-  <div class="tile"><span class="n"><?= (int) $stats['open'] ?></span><span class="k">On the way</span></div>
+  <div class="tile"><span class="n"><?= (int) $stats['open'] ?></span><span class="k">Not delivered yet</span></div>
   <div class="tile"><span class="n"><?= (int) $stats['delivered'] ?></span><span class="k">Received</span></div>
   <div class="tile"><span class="n<?= $stats['returned'] > 0 ? ' bad' : '' ?>"><?= (int) $stats['returned'] ?></span><span class="k">Returned<?= $finished > 0 ? ' · ' . (int) round(100 * $stats['returned'] / $finished) . '%' : '' ?></span></div>
   <div class="tile"><span class="n"><?= T::e(T::money($stats['collected'], $stats['currency'])) ?></span><span class="k">Paid in total</span></div>

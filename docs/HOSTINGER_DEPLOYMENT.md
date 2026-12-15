@@ -763,9 +763,11 @@ What changed:
   stored; nothing is suggested in an empty box, and phone numbers never are. An exact order
   number or waybill opens the order. (This uses one small script file of the site's own,
   `assets/suggest.js`; the screens still work without it, without suggestions.)
-- **Customers**: tabs (ordering now, at risk now, returned before, ordered 2+ times, asked not
+- **Customers**: tabs (not delivered yet, at risk now, returned before, ordered 2+ times, asked not
   to be texted), and a page per customer with orders, how many were received or returned,
-  amounts paid and still to collect, conversations and the last texts.
+  amounts paid and still to collect, conversations and the last texts. Each row says how many orders the customer has
+  in words ("2 orders", "1 not delivered yet · ₱649 to collect"); an order counts as not
+  delivered from the moment it comes in, shipped or not.
 - **SMS Templates** no longer show version numbers (each save is still kept). The store name
   in a text is now written `{{store_name}}`; `install` renames `{{brand_name}}` in the saved
   templates, keeping the rest of the wording.

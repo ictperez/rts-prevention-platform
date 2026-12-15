@@ -20,7 +20,7 @@ final class CustomerDirectory
     /** @var array<string,string> filter => label */
     public const FILTERS = [
         '' => 'All',
-        'open' => 'Ordering now',
+        'open' => 'Not delivered yet',
         'risk' => 'At risk now',
         'returned' => 'Returned before',
         'repeat' => 'Ordered 2+ times',
