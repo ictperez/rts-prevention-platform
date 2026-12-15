@@ -17,6 +17,12 @@ enum TemplateCategory: string
 {
     case ORDER_CONFIRMATION = 'ORDER_CONFIRMATION';
     case ORDER_REVIEW = 'ORDER_REVIEW';
+    /**
+     * Asks the customer to confirm only the delivery address (owner,
+     * 2026-12-15), for orders whose address looks hard to find. Sent by staff
+     * from the order page; never by an automation.
+     */
+    case ADDRESS_CHECK = 'ADDRESS_CHECK';
     case ORDER_REVIEW_REMINDER = 'ORDER_REVIEW_REMINDER';
     case ORDER_PROCESSING = 'ORDER_PROCESSING';
     case ORDER_PACKED = 'ORDER_PACKED';
@@ -40,6 +46,7 @@ enum TemplateCategory: string
         return match ($this) {
             self::ORDER_CONFIRMATION => 'Awareness without requiring a click; catches "I did not order this" early',
             self::ORDER_REVIEW => 'Asks for the specific thing the platform needs - an exception path, not the default',
+            self::ADDRESS_CHECK => 'Confirms an address a rider may not find, while it can still be fixed before the parcel ships',
             self::ORDER_REVIEW_REMINDER => 'Recovers orders where the platform asked a question and got no answer',
             self::ORDER_PROCESSING => 'Sets expectations; the last easy cancellation point',
             self::ORDER_PACKED => 'Commitment reinforcement',
@@ -73,7 +80,21 @@ enum TemplateCategory: string
             self::DELIVERY_FAILED => LifecycleState::DELIVERY_FAILED,
             self::DELIVERED => LifecycleState::DELIVERED,
             self::ORDER_CANCELLED => LifecycleState::ORDER_CANCELLED,
-            self::ORDER_REVIEW_REMINDER, self::RTS_WARNING, self::CUSTOM => null,
+            self::ORDER_REVIEW_REMINDER, self::RTS_WARNING, self::CUSTOM, self::ADDRESS_CHECK => null,
+        };
+    }
+
+    /**
+     * The button that sends a text of this category, for the texts a person
+     * sends with a button of their own (and its own limits), or null for a
+     * text an automation or "Send a saved text" sends.
+     */
+    public function sentByButton(): ?string
+    {
+        return match ($this) {
+            self::ORDER_REVIEW => 'Ask customer to confirm',
+            self::ADDRESS_CHECK => 'Ask customer to confirm the address',
+            default => null,
         };
     }
 }

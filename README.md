@@ -299,6 +299,12 @@ Messages, supervisors can teach the reply reader new words, and a customer's
 cancel request becomes an urgent "Cancel order … in Pancake POS" to-do. Owner
 steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.19.
 
+**Address check (2026-12-15).** A separate "Address check (sent by staff)"
+text asks the customer to confirm only the delivery address. Orders whose
+address looks unclear or is missing a part get a "Confirm the address" to-do
+and a button on the order page that shows the text first; a YES clears an
+unclear address. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.20.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

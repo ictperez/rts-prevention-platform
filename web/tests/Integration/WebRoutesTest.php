@@ -245,7 +245,7 @@ final class WebRoutesTest extends TestCase
         $body = $this->get('/orders/ord_gap')['body'];
 
         self::assertStringContainsString('Based only on this order', $body);
-        self::assertStringContainsString('Get the missing part of the address', $body, 'the next step says what to do');
+        self::assertStringContainsString('Send the address check to get the missing part', $body, 'the next step says what to do');
         self::assertStringContainsString('barangay', $body);
         self::assertStringContainsString('province', $body);
     }

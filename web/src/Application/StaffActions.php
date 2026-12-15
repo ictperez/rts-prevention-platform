@@ -54,6 +54,47 @@ final class StaffActions
      */
     public function requestConfirmation(StaffUser $actor, string $orderId, int $now): ActionResult
     {
+        return $this->askCustomer($actor, $orderId, TemplateCategory::ORDER_REVIEW, $now);
+    }
+
+    /**
+     * Texts the customer the address check (owner, 2026-12-15): the delivery
+     * address alone, for an order whose address a rider may not find. Same
+     * limits as the confirmation request, counted on their own.
+     */
+    public function requestAddressCheck(StaffUser $actor, string $orderId, int $now): ActionResult
+    {
+        return $this->askCustomer($actor, $orderId, TemplateCategory::ADDRESS_CHECK, $now);
+    }
+
+    /** The message id prefix of the texts each button sends. */
+    public const BUTTON_PREFIXES = [
+        'ORDER_REVIEW' => 'msg_CONFIRM_',
+        'ADDRESS_CHECK' => 'msg_ADDRCHECK_',
+    ];
+
+    /**
+     * The texts sent with one button for an order, newest first.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function sentByButton(string $orderId, TemplateCategory $category): array
+    {
+        $prefix = self::BUTTON_PREFIXES[$category->value] ?? null;
+        if ($prefix === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $this->app->messages->outboxForOrder($orderId),
+            static fn (array $m): bool => str_starts_with((string) $m['message_id'], $prefix),
+        ));
+    }
+
+    private function askCustomer(StaffUser $actor, string $orderId, TemplateCategory $category, int $now): ActionResult
+    {
+        $address = $category === TemplateCategory::ADDRESS_CHECK;
+        $what = $address ? 'address check' : 'confirmation request';
         if (!$actor->role->canAct()) {
             return ActionResult::refused('Your role can look but not act.');
         }
@@ -72,49 +113,54 @@ final class StaffActions
             return ActionResult::refused('This customer asked not to be texted. Call them instead.');
         }
 
-        $previous = array_values(array_filter(
-            $this->app->messages->outboxForOrder($orderId),
-            static fn (array $m): bool => str_starts_with((string) $m['message_id'], 'msg_CONFIRM_'),
-        ));
+        $previous = $this->sentByButton($orderId, $category);
         if (count($previous) >= self::MAX_CONFIRMATION_REQUESTS) {
-            return ActionResult::refused(sprintf('This order has already been asked %d times. Call the customer instead.', count($previous)));
+            return ActionResult::refused(sprintf('This order has already been sent the %s %d times. Call the customer instead.', $what, count($previous)));
         }
         foreach ($previous as $m) {
             if ($now - (int) $m['created_at'] < self::CONFIRMATION_REQUEST_GAP_MILLIS) {
-                return ActionResult::refused('A confirmation request was sent less than 12 hours ago. Give the customer time to reply.');
+                return ActionResult::refused(sprintf('The %s was sent less than 12 hours ago. Give the customer time to reply.', $what));
             }
         }
 
-        if ($this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') === null
-            && $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') === null) {
-            return ActionResult::refused('The "Confirmation request (sent by staff)" text is off or was removed. A supervisor can switch it on, or bring it back, under SMS templates.');
+        $template = $this->app->templates->activeFor($category, 'fil-PH') ?? $this->app->templates->activeFor($category, 'en-PH');
+        if ($template === null) {
+            return ActionResult::refused($address
+                ? 'The "Address check (sent by staff)" text is off or was removed. A supervisor can switch it on, or bring it back, under SMS templates.'
+                : 'The "Confirmation request (sent by staff)" text is off or was removed. A supervisor can switch it on, or bring it back, under SMS templates.');
         }
-        $messageId = sprintf('msg_CONFIRM_%s_%d', $orderId, count($previous) + 1);
-        $result = $this->app->messaging->sendTemplatedAs($order, TemplateCategory::ORDER_REVIEW, $messageId, $now);
+        $messageId = sprintf('%s%s_%d', self::BUTTON_PREFIXES[$category->value], $orderId, count($previous) + 1);
+        $result = $this->app->messaging->sendTemplatedAs($order, $category, $messageId, $now);
         if (!$result->rendered) {
-            return ActionResult::refused('The confirmation text could not be prepared: ' . $result->reason);
+            return ActionResult::refused(sprintf('The %s could not be prepared: %s', $what, FirstTexts::plain($result->reason)));
         }
 
         $this->app->orders->appendEvent(new OrderEvent(
             'evt_' . bin2hex(random_bytes(8)),
             $orderId,
-            'CONFIRMATION_REQUESTED',
-            'confirmation request texted by staff',
+            $address ? 'ADDRESS_CHECK_REQUESTED' : 'CONFIRMATION_REQUESTED',
+            $what . ' texted by staff',
             'STAFF',
             $actor->email,
             $now,
         ));
-        $conversation = $this->app->conversations->findFor($order->customerId, $orderId);
-        if ($conversation !== null) {
-            $conversation->recordOutbound($now, ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION->value);
-            if ($conversation->state !== ConversationState::RESOLVED) {
-                $conversation->state = ConversationState::PENDING_CUSTOMER;
-            }
-            $this->app->conversations->save($conversation);
+        $conversation = $this->app->conversations->findFor($order->customerId, $orderId)
+            ?? new Conversation(
+                conversationId: 'conv_' . bin2hex(random_bytes(8)),
+                customerId: $order->customerId,
+                orderId: $orderId,
+                state: ConversationState::PENDING_CUSTOMER,
+                createdAtMillis: $now,
+                updatedAtMillis: $now,
+            );
+        $conversation->recordOutbound($now, ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION->value);
+        if ($conversation->state !== ConversationState::RESOLVED) {
+            $conversation->state = ConversationState::PENDING_CUSTOMER;
         }
-        $this->app->staffAudit->record($actor, 'REQUEST_CONFIRMATION', 'order', $orderId, $messageId, $now);
+        $this->app->conversations->save($conversation);
+        $this->app->staffAudit->record($actor, $address ? 'REQUEST_ADDRESS_CHECK' : 'REQUEST_CONFIRMATION', 'order', $orderId, $messageId, $now);
 
-        return ActionResult::ok($this->sendSummary($result->send?->outcome, 'Confirmation request'));
+        return ActionResult::ok($this->sendSummary($result->send?->outcome, $address ? 'Address check' : 'Confirmation request'));
     }
 
     /** A saved text sent by hand at most this often per order and text. */
@@ -146,8 +192,8 @@ final class StaffActions
         if ($template === null) {
             return ActionResult::refused('That text no longer exists.');
         }
-        if ($template->category === TemplateCategory::ORDER_REVIEW) {
-            return ActionResult::refused('Use "Ask to confirm" for the confirmation request: it has its own limits.');
+        if (($button = $template->category->sentByButton()) !== null) {
+            return ActionResult::refused(sprintf('Use "%s" on the order page for this text: it has its own limits.', $button));
         }
         $group = TextLanguage::groupOf($template->templateId);
         foreach ($this->app->messages->outboxForOrder($orderId) as $m) {
@@ -858,8 +904,8 @@ final class StaffActions
             '"' . implode('", "', array_map(static fn ($a): string => $a->name, $senders)) . '"',
         );
         $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', TextLanguage::groupOf($templateId), $template->name . $with, $now);
-        $note = $template->category === TemplateCategory::ORDER_REVIEW
-            ? ' The "Ask customer to confirm" button will say so until it is restored.'
+        $note = ($button = $template->category->sentByButton()) !== null
+            ? sprintf(' The "%s" button will say so until it is restored.', $button)
             : '';
 
         return ActionResult::ok(sprintf('"%s" moved to the recycle bin%s.%s', $template->name, $with, $note));

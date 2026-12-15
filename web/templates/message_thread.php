@@ -90,7 +90,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
             $id = (string) $row['message_id']; ?>
             <div class="bubble out <?= $held ? 'held' : '' ?>">
               <?= T::e($row['body']) ?>
-              <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text')) ?>
+              <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_ADDRCHECK_') ? 'Address check' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text'))) ?>
                 <?php if ($row['order_id'] !== null && $row['order_id'] !== ($order?->orderId)): ?>· another order<?php endif; ?>
                 · <?= T::e(T::time((int) $row['created_at'])) ?> · <strong class="st-<?= T::e($statusTone($status)) ?>"><?= T::e(T::words($status)) ?></strong>
                 <?php if (in_array($status, ['CANCELLED', 'EXPIRED'], true) && (string) $row['detail'] !== ''): ?><span> (<?= T::e(mb_strimwidth((string) $row['detail'], 0, 60, '…')) ?>)</span><?php endif; ?>

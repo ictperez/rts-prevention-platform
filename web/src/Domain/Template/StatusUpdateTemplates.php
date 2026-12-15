@@ -113,6 +113,7 @@ final class StatusUpdateTemplates
             self::delivered($nowMillis),
             self::cancelled($nowMillis),
             self::confirmationRequest($nowMillis),
+            self::addressCheck($nowMillis),
         ];
 
         return array_merge($tagalog, array_map(self::english(...), $tagalog));
@@ -137,6 +138,7 @@ final class StatusUpdateTemplates
         self::CONFIRMATION_REQUEST => '{{store_name}}: Hello {{customer_name}}, please confirm your order {{order_number}}: '
             . '{{item_summary}}, {{total_payable}} to pay on delivery, to be delivered to {{full_address}}. '
             . 'If everything is correct, reply YES. If something is wrong, reply with the correct details. Thank you.',
+        self::ADDRESS_CHECK => self::ADDRESS_CHECK_ENGLISH,
     ];
 
     public static function english(SmsTemplate $tagalog): SmsTemplate
@@ -185,6 +187,53 @@ final class StatusUpdateTemplates
             expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
             // On: it goes only when a person presses the button, so "off"
             // would only make the button fail (owner, 2026-12-15).
+            enabled: true,
+            maxLength: 480,
+            version: 1,
+            createdAtMillis: $nowMillis,
+            updatedAtMillis: $nowMillis,
+            updatedBy: 'system',
+        );
+    }
+
+    public const ADDRESS_CHECK = 'tpl_address_check_fil_ph';
+
+    public const ADDRESS_CHECK_ENGLISH = '{{store_name}}: Hello {{customer_name}}, please confirm the address of your order '
+        . '{{order_number}}: {{full_address}}. If it is correct, reply YES. If something is missing or wrong, '
+        . 'reply with the complete address and a landmark. Thank you.';
+
+    /**
+     * The address check (owner, 2026-12-15: "different to order
+     * confirmation", for the to-do's orders with a suspicious address).
+     *
+     * Asks about the address only: no items, no amount, so it stays short and
+     * the customer answers the one question that matters for these orders. A
+     * YES is read against ORDER_DETAILS_CONFIRMATION, the details it shows, so
+     * it clears ADDRESS_UNCLEAR observed before it as a confirmation does. It
+     * never clears INCOMPLETE_ADDRESS: a missing part is still missing until
+     * the address is fixed in Pancake (ReasonCode::clearsIfObservedBefore).
+     * Sent only when a person presses the button; never by an automation.
+     */
+    public static function addressCheck(int $nowMillis): SmsTemplate
+    {
+        return new SmsTemplate(
+            templateId: self::ADDRESS_CHECK,
+            category: TemplateCategory::ADDRESS_CHECK,
+            name: 'Address check (sent by staff)',
+            description: 'Sent when a staff member presses "Ask customer to confirm the address", for an address a rider may not find. A reply of OO or YES confirms it; a reply with an address is for staff to fix in Pancake POS.',
+            language: 'fil-PH',
+            body: '{{store_name}}: Hello {{customer_name}}, pakikumpirma po ang address ng inyong order '
+                . '{{order_number}}: {{full_address}}. Kung tama po, mag-reply ng OO o YES. Kung may kulang o mali, '
+                . 'i-reply po ang buong address at landmark. Salamat po.',
+            variables: [
+                TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
+                TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
+                TemplateVariable::required('order_number', 'The order number the customer knows'),
+                TemplateVariable::required('full_address', 'Street line, barangay, city and province'),
+            ],
+            messageClass: MessageClass::TRANSACTIONAL,
+            expectedReplyContext: ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION,
+            // On: it goes only when a person presses the button.
             enabled: true,
             maxLength: 480,
             version: 1,

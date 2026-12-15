@@ -206,6 +206,7 @@ final class Controllers
         // which checks the role and writes the audit row.
         $act = fn (callable $handler): callable => $staff($this->guarded($handler));
         $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
+        $router->post('/orders/{orderId}/address-check', $act($this->postAddressCheck(...)));
         $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
         $router->post('/orders/{orderId}/send-text', $act($this->postSendSavedText(...)));
         $router->post('/keywords', $act($this->postKeyword(...)));
@@ -297,6 +298,32 @@ final class Controllers
                 }
             }
         }
+        // Orders whose address raises the risk: the address check job.
+        $addressOrders = [];
+        foreach ($atRisk as $o) {
+            $kind = null;
+            foreach ($this->app->orders->latestRiskAssessment($o->orderId)?->reasons ?? [] as $r) {
+                if (($r['points'] ?? 0) <= 0) {
+                    continue;
+                }
+                if (($r['code'] ?? '') === \Rts\Domain\Risk\ReasonCode::INCOMPLETE_ADDRESS->value) {
+                    $kind = 'missing';
+                    break;
+                }
+                if (($r['code'] ?? '') === \Rts\Domain\Risk\ReasonCode::ADDRESS_UNCLEAR->value) {
+                    $kind = 'unclear';
+                }
+            }
+            if ($kind === null) {
+                continue;
+            }
+            $sent = $this->app->staffActions->sentByButton($o->orderId, TemplateCategory::ADDRESS_CHECK)[0]['created_at'] ?? null;
+            $addressOrders[$o->orderId] = [
+                'kind' => $kind,
+                'sentAt' => $sent === null ? null : (int) $sent,
+                'repliedAt' => $sent === null ? null : $this->app->conversations->findFor($o->customerId, $o->orderId)?->lastInboundAtMillis,
+            ];
+        }
         $orderIds = array_merge(
             array_map(static fn ($c): string => $c->orderId, $cases),
             array_map(static fn ($r): string => $r->orderId, $changes),
@@ -322,6 +349,7 @@ final class Controllers
                 $this->now(),
                 $role->canAct(),
                 $role->canConfigure(),
+                $addressOrders,
             ),
             'stateCounts' => $this->app->orders->countsByState(),
             'riskCounts' => $this->app->orders->countsByRiskLevel(),
@@ -375,6 +403,13 @@ final class Controllers
             'textLanguage' => $this->app->messaging->languageFor($order),
             'confirmTextOn' => $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'fil-PH') !== null
                 || $this->app->templates->activeFor(TemplateCategory::ORDER_REVIEW, 'en-PH') !== null,
+            'addressTextOn' => $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'fil-PH') !== null
+                || $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'en-PH') !== null,
+            'addressChecks' => $this->app->staffActions->sentByButton($order->orderId, TemplateCategory::ADDRESS_CHECK),
+            'addressPreview' => ($t = $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'fil-PH')
+                ?? $this->app->templates->activeFor(TemplateCategory::ADDRESS_CHECK, 'en-PH')) !== null
+                ? $this->app->messaging->previewForHand($order, $t->templateId)
+                : null,
             'canConfigure' => $this->actor()->role->canConfigure(),
             'firstText' => $this->app->firstTexts->explain($order, $this->app->clock->now()),
             'conversationLink' => self::threadLink($order->customerId, null),
@@ -496,7 +531,7 @@ final class Controllers
     {
         $texts = [];
         foreach ($this->app->templates->all() as $t) {
-            if ($t->category === TemplateCategory::ORDER_REVIEW) {
+            if ($t->category->sentByButton() !== null) {
                 continue;
             }
             $group = \Rts\Domain\Template\TextLanguage::groupOf($t->templateId);
@@ -1065,6 +1100,14 @@ final class Controllers
     {
         $id = (string) ($params['orderId'] ?? '');
         $result = $this->app->staffActions->requestConfirmation($this->actor(), $id, $this->now());
+
+        return $this->back($body, '/orders/' . rawurlencode($id), $result);
+    }
+
+    private function postAddressCheck(array $params, array $body): array
+    {
+        $id = (string) ($params['orderId'] ?? '');
+        $result = $this->app->staffActions->requestAddressCheck($this->actor(), $id, $this->now());
 
         return $this->back($body, '/orders/' . rawurlencode($id), $result);
     }

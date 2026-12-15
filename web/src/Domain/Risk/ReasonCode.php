@@ -88,8 +88,8 @@ enum ReasonCode: string
         return match ($this) {
             self::NOT_CONFIRMED => 'Ask the customer to confirm. A reply of OO or YES clears this.',
             self::INVALID_PHONE => 'Call the number. If it is wrong, reach the customer through the page they ordered from and fix the number in Pancake.',
-            self::INCOMPLETE_ADDRESS => 'Get the missing part of the address before the order is packed, then correct it in Pancake.',
-            self::ADDRESS_UNCLEAR => 'Ask the customer to confirm, or call for a landmark or house number. A confirmation clears this.',
+            self::INCOMPLETE_ADDRESS => 'Send the address check to get the missing part, or call, before the order is packed. Then correct it in Pancake.',
+            self::ADDRESS_UNCLEAR => 'Send the address check, or call for a landmark or house number. A reply of OO or YES clears this.',
             self::ADDRESS_CORRECTION_PENDING => 'Open Corrections and decide on the new address before the order ships.',
             self::CONTACT_CORRECTION_PENDING => 'Open Corrections and decide on the new contact number.',
             self::RECIPIENT_CORRECTION_PENDING => 'Open Corrections and decide on the new recipient.',

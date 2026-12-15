@@ -1213,3 +1213,28 @@ we will be alerted to cancel it in our POS"*.
 table, switches the confirmation request back on, and makes the first texts that can now be made:
 with the server in Live these go to customers, at the phone's usual pace). Then, to see what is
 still missing: `php bin/console texts:missing 3`.
+
+### 10.20 Address check text (owner, 2026-12-15)
+
+The owner asked for "sms template of address confirmation. This is different to order
+confirmation. For the to-do list with orders that has suspicious address."
+
+- **A new built-in text, "Address check (sent by staff)"** (category `ADDRESS_CHECK`, Tagalog and
+  English, on). It asks about the delivery address only: no items, no amount, so it stays at 2 SMS
+  parts with an ordinary address. A reply of OO or YES clears an unclear address (`ADDRESS_UNCLEAR`)
+  the same way a confirmation does; it never clears a missing part (`INCOMPLETE_ADDRESS`): fix that
+  address in Pancake POS and the next sync reads it. Editable, switchable and removable on SMS
+  templates like any text; never sent by an automation or as a saved text.
+- **Order page.** When the address check finds the address unclear or missing a part, "What to do
+  next" leads with **Ask customer to confirm the address**, and the Address check card shows the
+  exact text the customer will get, the button, and when it was last sent. Same limits as the
+  confirmation request, counted on their own: at most 3 per order, 12 hours apart. `AGENT` and up;
+  logged as `REQUEST_ADDRESS_CHECK`. Same send pipeline and gates as every text.
+- **Dashboard to-do.** A flagged order whose address raises its risk is one job that moves on by
+  itself: **Confirm the address of order …** (button **Ask**, straight to the Address check card),
+  then **Waiting for the address reply on order …** (later), then **Call about the address of
+  order …** after a day without a reply, or **Check the address reply for order …** when the
+  customer answered with something other than yes.
+
+**Owner steps.** Back up, install the zip, `php bin/console install` (adds the new text, on). Nothing
+is sent by the install: the address check goes only when a person presses the button.

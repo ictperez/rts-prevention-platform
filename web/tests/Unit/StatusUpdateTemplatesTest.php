@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Rts\Domain\Template\ExpectedReplyContext;
 use Rts\Domain\Template\StatusUpdateTemplates;
+use Rts\Domain\Template\TemplateCategory;
 use Rts\Domain\Template\TemplateRenderer;
 use Rts\Domain\Template\TextLanguage;
 
@@ -27,7 +28,10 @@ final class StatusUpdateTemplatesTest extends TestCase
     public function each_renders_brand_first_in_gsm7_within_two_segments(): void
     {
         foreach (self::allOn() as $template) {
-            if (TextLanguage::groupOf($template->templateId) === TextLanguage::groupOf(StatusUpdateTemplates::CONFIRMATION_REQUEST)) {
+            if (in_array(TextLanguage::groupOf($template->templateId), [
+                TextLanguage::groupOf(StatusUpdateTemplates::CONFIRMATION_REQUEST),
+                TextLanguage::groupOf(StatusUpdateTemplates::ADDRESS_CHECK),
+            ], true)) {
                 continue; // asks a question on purpose; tested below
             }
             $render = (new TemplateRenderer())->render($template, self::VALUES);
@@ -41,6 +45,26 @@ final class StatusUpdateTemplatesTest extends TestCase
             if (TextLanguage::groupOf($template->templateId) !== TextLanguage::groupOf(StatusUpdateTemplates::CANCELLED)) {
                 self::assertStringNotContainsStringIgnoringCase('cancel', $render->body, 'cancellation is not advertised');
             }
+        }
+    }
+
+    #[Test]
+    public function the_address_check_asks_about_the_address_alone_in_two_parts(): void
+    {
+        $values = self::VALUES + ['full_address' => 'Blk 5 Lot 12 Phase 2, San Isidro, Quezon City, Metro Manila'];
+        foreach ([StatusUpdateTemplates::addressCheck(0), StatusUpdateTemplates::english(StatusUpdateTemplates::addressCheck(0))] as $template) {
+            $render = (new TemplateRenderer())->render($template, $values);
+
+            self::assertTrue($render->ok, $render->failureReason);
+            self::assertStringStartsWith('VELOTIX: ', $render->body);
+            self::assertStringContainsString('Blk 5 Lot 12', $render->body, 'the address is what is being checked');
+            self::assertStringContainsString('YES', $render->body);
+            self::assertStringNotContainsString('PHP', $render->body, 'no amount: it asks about the address only');
+            self::assertSame('GSM-7', $render->segments?->encoding);
+            self::assertLessThanOrEqual(2, $render->segments?->segments, $template->templateId);
+            self::assertSame(ExpectedReplyContext::ORDER_DETAILS_CONFIRMATION, $render->expectedReplyContext, 'a YES back is a confirmation');
+            self::assertSame(TemplateCategory::ADDRESS_CHECK, $template->category);
+            self::assertTrue($template->enabled, 'on: it goes only when a person presses the button');
         }
     }
 
@@ -157,7 +181,8 @@ final class StatusUpdateTemplatesTest extends TestCase
             self::assertLessThanOrEqual($old->segments?->segments, $new->segments?->segments, $id);
             $checked[$id] = true;
         }
-        self::assertCount(count(self::tagalogOn()), $checked, 'every text has its earlier wording on record');
+        // The address check (2026-12-15) is new: it has no earlier wording.
+        self::assertCount(count(self::tagalogOn()) - 1, $checked, 'every older text has its earlier wording on record');
     }
 
     #[Test]
@@ -170,7 +195,7 @@ final class StatusUpdateTemplatesTest extends TestCase
         foreach (StatusUpdateTemplates::SUPERSEDED as $oldBody => $id) {
             $latestOld[$id] = $oldBody;
         }
-        foreach (self::tagalogOn() as $t) {
+        foreach (self::reworded() as $t) {
             $body = $t->templateId === StatusUpdateTemplates::DELIVERED
                 ? '{{store_name}}: {{customer_name}}, salamat sa order {{order_number}}!' // an edit by the shop
                 : $latestOld[$t->templateId];
@@ -179,7 +204,7 @@ final class StatusUpdateTemplatesTest extends TestCase
 
         (new \Rts\Application\TestOrders($app))->installDefaults(1000);
 
-        foreach (self::tagalogOn() as $t) {
+        foreach (self::reworded() as $t) {
             $stored = $app->templates->find($t->templateId);
             if ($t->templateId === StatusUpdateTemplates::DELIVERED) {
                 self::assertStringContainsString('salamat sa order', $stored->body, 'an edited text is left alone');
@@ -209,6 +234,12 @@ final class StatusUpdateTemplatesTest extends TestCase
     }
 
     /** @return list<\Rts\Domain\Template\SmsTemplate> */
+    /** The Tagalog texts that had an earlier wording: all but the address check. */
+    private static function reworded(): array
+    {
+        return array_values(array_filter(self::tagalogOn(), static fn ($t): bool => $t->templateId !== StatusUpdateTemplates::ADDRESS_CHECK));
+    }
+
     private static function tagalogOn(): array
     {
         return array_values(array_filter(self::allOn(), static fn ($t): bool => $t->language === TextLanguage::TAGALOG));

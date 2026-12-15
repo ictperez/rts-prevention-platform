@@ -13,8 +13,8 @@ foreach (L::ALL as $lang => $label) {
 $card = static function (array $g) use ($canEdit, $where): void {
     $first = $g['first'];
     $custom = $g['category'] === TemplateCategory::CUSTOM;
-    $by = $g['category'] === TemplateCategory::ORDER_REVIEW
-        ? 'the “Ask customer to confirm” button on an order'
+    $by = $g['category']->sentByButton() !== null
+        ? 'the “' . $g['category']->sentByButton() . '” button on an order'
         : implode(', ', array_map(static fn (string $n): string => '“' . $n . '”', $g['usedBy']));
     $both = count($g['wordings']) === 2; ?>
     <section class="card tpl-card <?= $g['enabled'] ? 'is-on' : 'is-off' ?>">

@@ -29,6 +29,9 @@ final class TodoList
     /** A customer waiting longer than this is urgent. */
     public const CHAT_URGENT_AFTER_MS = 2 * 3_600_000;
 
+    /** An address check unanswered this long becomes a call. */
+    public const ADDRESS_REPLY_WAIT_MS = 24 * 3_600_000;
+
     /**
      * @param list<Conversation> $waitingChats conversations that need a person
      * @param list<RtsIntervention> $openCases open or in progress
@@ -38,6 +41,10 @@ final class TodoList
      * @param array<string,string> $customerNames customer id => name
      * @param array<string,string> $mainReasons order id => its main reason, in words
      * @param list<array{key:string,orders:int}> $unlinkedPages
+     * @param array<string,array{kind:string,sentAt:?int,repliedAt:?int}> $addressOrders
+     *        flagged orders whose address raises the risk: 'missing' or
+     *        'unclear', when the address check was last texted, and when the
+     *        customer last texted back
      * @return list<array{urgency:string,icon:string,title:string,meta:string,href:string,button:string}>
      */
     public static function build(
@@ -52,6 +59,7 @@ final class TodoList
         int $nowMillis,
         bool $canAct,
         bool $canConfigure,
+        array $addressOrders = [],
     ): array {
         $tasks = [];
         $taken = [];
@@ -131,7 +139,7 @@ final class TodoList
                 $overdue ? 'clock' : 'flag',
                 self::caseTask($c->type),
                 $meta($number($c->orderId), $name($c->customerId), $overdue && $c->dueAtMillis !== null ? 'overdue ' . self::duration($nowMillis - $c->dueAtMillis) : ''),
-                $orderHref($c->orderId),
+                $orderHref($c->orderId) . ($c->type === InterventionType::COMPLETE_ADDRESS ? '#address-check' : ''),
                 $button('Open'),
             );
         }
@@ -154,9 +162,30 @@ final class TodoList
             );
         }
 
-        // Flagged orders nobody is working on yet.
+        // Flagged orders nobody is working on yet. An address a rider may not
+        // find is its own job (owner, 2026-12-15): text the address check,
+        // wait for the reply, call if none comes.
         foreach ($flagged as $o) {
             if (isset($taken[$o->orderId])) {
+                continue;
+            }
+            $a = $addressOrders[$o->orderId] ?? null;
+            if ($a !== null) {
+                $why = $a['kind'] === 'missing' ? 'part of the address is missing' : 'the address may be hard to find';
+                $href = $orderHref($o->orderId) . '#address-check';
+                if ($a['sentAt'] === null) {
+                    $add($o->riskLevel === RiskLevel::CRITICAL ? self::URGENT : self::TODAY, 'send',
+                        'Confirm the address of ' . lcfirst($number($o->orderId)), $meta($name($o->customerId), $why), $href, $button('Ask'));
+                } elseif ($a['repliedAt'] !== null && $a['repliedAt'] >= $a['sentAt']) {
+                    $add(self::TODAY, 'chat', 'Check the address reply for ' . lcfirst($number($o->orderId)),
+                        $meta($name($o->customerId), 'fix the address in Pancake POS if it changed'), $href, $button('Open'));
+                } elseif ($nowMillis - $a['sentAt'] >= self::ADDRESS_REPLY_WAIT_MS) {
+                    $add(self::TODAY, 'clock', 'Call about the address of ' . lcfirst($number($o->orderId)),
+                        $meta($name($o->customerId), 'no reply to the address text for ' . self::duration($nowMillis - $a['sentAt'])), $href, $button('Open'));
+                } else {
+                    $add(self::LATER, 'clock', 'Waiting for the address reply on ' . lcfirst($number($o->orderId)),
+                        $meta($name($o->customerId), 'address text sent ' . self::duration($nowMillis - $a['sentAt']) . ' ago'), $href, 'Open');
+                }
                 continue;
             }
             $add(

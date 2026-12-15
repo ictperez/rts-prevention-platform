@@ -7,6 +7,8 @@ $lastConfirmRequest = null;
 foreach ($outbox as $m) {
     if (str_starts_with((string) $m['message_id'], 'msg_CONFIRM_')) { $lastConfirmRequest = $m; break; }
 }
+$addressIssue = $addressFindings !== [];
+$lastAddressCheck = $addressChecks[0] ?? null;
 $openCases = array_values(array_filter($interventions, static fn ($i): bool => $i->isOpen()));
 $back = '/orders/' . $order->orderId;
 $reasons = $assessment?->reasons ?? [];
@@ -47,10 +49,16 @@ foreach ($reasons as $r) {
 
   <?php if ($canAct && $open): ?>
     <div class="row-gap" style="margin-top:6px">
+      <?php if ($addressIssue && !empty($addressTextOn)): ?>
+      <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/address-check">
+        <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
+        <button class="btn primary" type="submit"><?= T::icon('send') ?>Ask customer to confirm the address</button>
+      </form>
+      <?php endif; ?>
       <?php if (!empty($confirmTextOn)): ?>
       <form class="inline" method="post" action="/orders/<?= T::e($order->orderId) ?>/request-confirmation">
         <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
-        <button class="btn <?= $elevated ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
+        <button class="btn <?= $elevated && !$addressIssue ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm by text</button>
       </form>
       <?php endif; ?>
       <?php if ($conversation !== null): ?>
@@ -111,7 +119,7 @@ foreach ($reasons as $r) {
         <?php if ($assessment !== null): ?>Score <?= T::e(number_format($order->riskScore, 1)) ?>, model <code><?= T::e($assessment->modelVersion) ?></code> (weights not yet calibrated).<?php endif; ?></p>
     </div>
 
-    <div class="card">
+    <div class="card" id="address-check">
       <h2>Address check</h2>
       <?php if ($addressFindings === []): ?>
         <p class="small"><span class="chip ok"><?= T::icon('check') ?>Looks findable</span> Street line, barangay, city and province are all there.</p>
@@ -122,6 +130,28 @@ foreach ($reasons as $r) {
           <?php endforeach; ?>
         </ul>
         <p class="muted tiny" style="margin-top:8px">Checks only what the customer typed, never which area it is in.</p>
+      <?php endif; ?>
+      <?php if ($open && ($addressIssue || $addressChecks !== [])): ?>
+        <h3 class="small" style="margin:14px 0 6px">Text asking the customer to confirm the address</h3>
+        <?php if (empty($addressTextOn)): ?>
+          <p class="help" style="margin:0"><strong>The address check text is switched off.</strong>
+            <?php if (!empty($canConfigure)): ?><a href="/templates">Switch on “Address check (sent by staff)” in SMS templates</a>.<?php else: ?>A supervisor can switch it on in SMS templates.<?php endif; ?></p>
+        <?php else: ?>
+          <?php if ($addressPreview !== null && $addressPreview->ok): ?>
+            <div class="bubble out" style="max-width:100%"><?= T::e($addressPreview->body) ?><div class="meta">What the customer gets · <?= (int) ($addressPreview->segments?->segments ?? 0) ?> SMS part(s)</div></div>
+          <?php elseif ($addressPreview !== null): ?>
+            <p class="flash err small"><?= T::e(\Rts\Application\FirstTexts::plain($addressPreview->failureReason)) ?></p>
+          <?php endif; ?>
+          <?php if ($canAct): ?>
+          <form method="post" action="/orders/<?= T::e($order->orderId) ?>/address-check" style="margin-top:8px">
+            <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
+            <button class="btn <?= $addressIssue ? 'primary' : '' ?>" type="submit"><?= T::icon('send') ?>Ask customer to confirm the address</button>
+          </form>
+          <?php endif; ?>
+          <p class="help" style="margin:8px 0 0">A reply of <strong>OO</strong> or <strong>YES</strong> clears an unclear address. If they reply with a new address, fix it in Pancake POS; the next sync reads it.
+            At most 3 per order, 12 hours apart.
+            <?php if ($lastAddressCheck !== null): ?>Last sent <?= T::e(T::time((int) $lastAddressCheck['created_at'])) ?> (<?= T::e(strtolower((string) $lastAddressCheck['status'])) ?>), <?= count($addressChecks) ?> of 3.<?php endif; ?></p>
+        <?php endif; ?>
       <?php endif; ?>
     </div>
   </div>

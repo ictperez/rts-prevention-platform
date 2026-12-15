@@ -777,9 +777,10 @@ final class StaffActionsTest extends TestCase
         sort($on);
         $expected = [OrderConfirmationTemplate::TEMPLATE_ID, OrderConfirmationTemplate::TAGALOG_ID, StatusUpdateTemplates::COURIER_RECEIVED,
             'tpl_courier_received_en_ph', StatusUpdateTemplates::DELIVERED,
-            StatusUpdateTemplates::CONFIRMATION_REQUEST, 'tpl_order_review_en_ph'];
+            StatusUpdateTemplates::CONFIRMATION_REQUEST, 'tpl_order_review_en_ph',
+            StatusUpdateTemplates::ADDRESS_CHECK, 'tpl_address_check_en_ph'];
         sort($expected);
-        self::assertSame($expected, $on, 'the two texts, the staff-sent confirmation request, plus the one a person switched on');
+        self::assertSame($expected, $on, 'the two texts, the two staff-sent questions, plus the one a person switched on');
         $autoOn = array_map(static fn ($a): string => $a->automationId, array_values(array_filter($app->automations->all(), static fn ($a): bool => $a->enabled)));
         sort($autoOn);
         self::assertSame([\Rts\Domain\Automation\DefaultAutomations::AWARENESS_ON_ORDER_CREATED, \Rts\Domain\Automation\DefaultAutomations::STATUS_ON_COURIER_HANDOVER], $autoOn);
