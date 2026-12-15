@@ -1,5 +1,6 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 use Rts\Application\AutomationRules as R;
+use Rts\Domain\Inbound\KeywordMeaning;
 $outcomeWords = ['SUCCESS' => ['Done', 'ok'], 'PARTIAL' => ['Partly done', 'warm'], 'FAILED' => ['Failed', 'bad'], 'SKIPPED_DUPLICATE' => ['Already done', 'mute'], 'SKIPPED_CONDITIONS' => ['Skipped: a rule did not match', 'mute'], 'SKIPPED_RATE_LIMIT' => ['Held: too many at once', 'warm'], 'DRY_RUN' => ['Test only', 'info']];
 $names = [];
 foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
@@ -92,7 +93,7 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     <div class="auto-when"><span class="muted tiny">When</span> a customer answers an automatic text with only "Ok", "noted", "salamat po", "thank you" or the like (also "k", "oki", "nted", "tnx", "slmt", 👍)</div>
     <div class="auto-then"><?= T::icon('arrow') ?><span>File it as done: not in Needs reply or the to-do. It does not count as confirming the order.</span></div>
     <div class="auto-meta muted tiny"><span>A question ("kailan", "kln", "saan", "pano", "hm", "?") or anything else still goes to Needs reply. So does any new text after "Mark done".</span>
-      <span><a href="/keywords">Reply keywords</a>: teach it more words<?= $keywordCount > 0 ? ' (' . (int) $keywordCount . ' added)' : '' ?></span></div>
+      <span><a href="#keywords">Reply keywords</a> below teach it more words.</span></div>
   </div>
 </section>
 
@@ -104,6 +105,47 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     <div class="auto-then"><?= T::icon('arrow') ?><span>Urgent to-do on the dashboard: <strong>Cancel order … in Pancake POS</strong>, with the order raised to Critical risk.</span></div>
     <div class="auto-meta muted tiny"><span>The platform never cancels in Pancake itself. The to-do clears by itself once the sync reads the order as cancelled, or when someone presses Done on the order. Asked after it shipped: a to-do to call the customer.</span></div>
   </div>
+</section>
+
+<?php
+$byMeaning = [];
+foreach ($keywords as $k) { $byMeaning[$k['meaning']->value][] = $k; } ?>
+<h2 class="sub-title" id="keywords">Reply keywords · <?= count($keywords) ?></h2>
+<section class="card flush" style="margin-bottom:16px">
+  <?php if ($canEdit): ?>
+  <div style="padding:18px 18px 6px">
+  <form method="post" action="/keywords" class="send-text-pick">
+    <?= T::csrf() ?><input type="hidden" name="back" value="/automations">
+    <label><span class="field">When a customer replies</span>
+      <input type="text" name="phrase" maxlength="60" required placeholder="e.g. sge po, wla p ako, kelan dating"></label>
+    <label><span class="field">It means</span>
+      <select name="meaning">
+        <?php foreach (KeywordMeaning::cases() as $m): ?><option value="<?= T::e($m->value) ?>"><?= T::e($m->label()) ?></option><?php endforeach; ?>
+      </select></label>
+    <button class="btn primary" type="submit"><?= T::icon('plus') ?>Add keyword</button>
+  </form>
+  <p class="field-hint">Capitals, accents and stretched letters do not matter. “Yes, the order is correct” and “Stop texting me” count only when they are the whole reply. Built-in words cannot be changed.</p>
+  </div>
+  <?php endif; ?>
+  <?php if ($keywords === []): ?>
+    <div class="empty">No words added yet. The platform uses its built-in words.</div>
+  <?php else: ?>
+    <div class="table-wrap"><table class="rtable">
+      <tr class="head"><th>Word or phrase</th><th>Means</th><th>Added</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr>
+      <?php foreach (KeywordMeaning::cases() as $m): foreach ($byMeaning[$m->value] ?? [] as $k): ?>
+        <tr>
+          <td class="lead"><strong><?= T::e(mb_strtolower($k['phrase'])) ?></strong></td>
+          <td data-label="Means"><span class="chip <?= in_array($m, [KeywordMeaning::OPT_OUT, KeywordMeaning::DID_NOT_ORDER, KeywordMeaning::CANCEL], true) ? 'bad' : ($m === KeywordMeaning::NO_REPLY_NEEDED ? 'ok' : 'info') ?>"><?= T::e($m->label()) ?></span></td>
+          <td data-label="Added" class="muted small"><?= T::e(T::time($k['at'])) ?> · <?= T::e($k['by']) ?></td>
+          <?php if ($canEdit): ?><td>
+            <form method="post" action="/keywords/<?= T::e($k['id']) ?>/remove" class="inline">
+              <?= T::csrf() ?><input type="hidden" name="back" value="/automations">
+              <button class="btn small" type="submit"><?= T::icon('trash') ?>Remove</button>
+            </form></td><?php endif; ?>
+        </tr>
+      <?php endforeach; endforeach; ?>
+    </table></div>
+  <?php endif; ?>
 </section>
 
 <section class="card flush">

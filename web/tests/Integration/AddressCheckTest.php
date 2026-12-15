@@ -141,8 +141,8 @@ final class AddressCheckTest extends TestCase
 
         $ask = $task($build(['ord_1' => ['kind' => 'unclear', 'sentAt' => null, 'repliedAt' => null]], self::NOW));
         self::assertSame('Confirm the address of order 131607', $ask['title']);
-        self::assertSame('/orders/ord_1?do=ask&ask=address#actions', $ask['href'], 'straight to the text, previewed');
-        self::assertSame('Ask', $ask['button']);
+        self::assertSame('/orders/ord_1', $ask['href'], 'the order page, with no panel open');
+        self::assertSame('Open', $ask['button']);
         self::assertSame(TodoList::TODAY, $ask['urgency']);
 
         $wait = $task($build(['ord_1' => ['kind' => 'unclear', 'sentAt' => self::NOW, 'repliedAt' => null]], self::NOW + 3 * self::HOUR));

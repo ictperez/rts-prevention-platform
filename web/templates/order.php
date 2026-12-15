@@ -6,28 +6,18 @@ $sending = !empty($gates['SMS_ALLOW_SEND']);
 $openCases = array_values(array_filter($interventions, static fn ($i): bool => $i->isOpen()));
 $back = '/orders/' . $order->orderId;
 $reasons = $assessment?->reasons ?? [];
-// One short step per reason, most serious first, each with the action that does it.
+// One short step per reason, most serious first. A step the Ask to confirm
+// button already does is left out: the button says it (owner, 2026-12-15).
+$canAsk = static fn (string $kind): bool => $canAct && $open && $customer !== null && !$customer->suppressed && !empty($actions['askOn'][$kind]);
 $steps = [];
-$seen = [];
 foreach ($reasons as $r) {
     $code = ReasonCode::tryFrom((string) $r['code']);
     $step = $code?->nextStep() ?? '';
-    if ($step === '' || isset($seen[$step])) {
+    $action = (string) $code?->stepAction();
+    if ($step === '' || in_array($step, $steps, true) || (str_starts_with($action, 'ask:') && $canAsk(substr($action, 4)))) {
         continue;
     }
-    $seen[$step] = true;
-    $do = match ($code->stepAction()) {
-        'ask:order' => [$back . '?do=ask&ask=order#actions', 'Ask to confirm order'],
-        'ask:address' => [$back . '?do=ask&ask=address#actions', 'Ask to confirm address'],
-        'changes' => ['/changes', 'Open corrections'],
-        'messages' => $conversationLink !== null ? [$conversationLink, 'Open messages'] : null,
-        default => null,
-    };
-    $askKind = str_starts_with((string) $code->stepAction(), 'ask:') ? substr((string) $code->stepAction(), 4) : null;
-    if ($askKind !== null && ($customer === null || $customer->suppressed || !$open || empty($actions['askOn'][$askKind]))) {
-        $do = null; // no text to send: the step stands on its own
-    }
-    $steps[] = [$step, $do];
+    $steps[] = $step;
 }
 // Why it is flagged, as hover flags beside the details they are about.
 $riskTip = array_map(static fn (array $r): string => (string) $r['explain'] . (($r['detail'] ?? '') !== '' ? ': ' . $r['detail'] : ''), $reasons);
@@ -79,13 +69,11 @@ $flag = static function (array $tips, string $tone = ''): string {
   <h2>What to do</h2>
   <?php if (!$open): ?>
     <p class="muted">Nothing. This order is finished (<?= T::e(strtolower(T::status($order->lifecycleState))) ?>).</p>
-  <?php elseif ($steps === []): ?>
+  <?php elseif ($reasons === []): ?>
     <p class="muted">Nothing. The order is not flagged.</p>
-  <?php else: ?>
+  <?php elseif ($steps !== []): ?>
     <ul class="todo-steps">
-      <?php foreach ($steps as [$step, $do]): ?>
-        <li><span><?= T::e($step) ?><?php if ($canAct && $do !== null): ?> &nbsp;<a href="<?= T::e($do[0]) ?>"><?= T::e($do[1]) ?></a><?php endif; ?></span></li>
-      <?php endforeach; ?>
+      <?php foreach ($steps as $step): ?><li><span><?= T::e($step) ?></span></li><?php endforeach; ?>
     </ul>
   <?php endif; ?>
 

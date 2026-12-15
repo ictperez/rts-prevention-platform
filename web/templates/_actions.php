@@ -56,7 +56,7 @@ $sendNote = $sending ? 'Sends through the phone, in test mode or Live.' : 'Sendi
   <?php if ($showMark): ?><input class="act-radio" type="radio" name="acts" id="act-mark" <?= $panel === 'mark' ? 'checked' : '' ?>><?php endif; ?>
 
   <div class="act-buttons">
-    <?php if ($showAsk): ?><label class="btn primary" for="act-ask"><?= T::icon('send') ?>Ask to confirm</label><?php endif; ?>
+    <?php if ($showAsk): ?><label class="btn" for="act-ask"><?= T::icon('send') ?>Ask to confirm</label><?php endif; ?>
     <?php if ($showText): ?><label class="btn" for="act-text"><?= T::icon('chat') ?>Send a saved text</label><?php endif; ?>
     <?php if ($showMark): ?><label class="btn" for="act-mark"><?= T::icon('check') ?>Mark as confirmed</label><?php endif; ?>
     <?= $extra ?>

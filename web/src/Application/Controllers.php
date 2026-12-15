@@ -184,7 +184,7 @@ final class Controllers
         $router->get('/messages', $staff($this->messages(...)));
         $router->get('/templates', $staff($this->templatesScreen(...)));
         $router->get('/automations', $staff($this->automations(...)));
-        $router->get('/keywords', $staff($this->keywords(...)));
+        $router->get('/keywords', $staff(fn (): array => $this->redirect('/automations#keywords')));
         $router->get('/automations/{automationId}', $staff($this->automationEdit(...)));
         $router->get('/interventions', $staff($this->interventions(...)));
         // Conversations and Texts sent are one screen since 2026-12-15; old links still work.
@@ -940,7 +940,7 @@ final class Controllers
 
         return Response::html(Template::page('automations', 'Automations', [
             'automations' => $automations,
-            'keywordCount' => count($this->app->replyKeywords->all()),
+            'keywords' => $this->app->replyKeywords->all(),
             'runs' => $this->app->automations->recentRuns(30),
             'counts' => $this->app->automations->outcomeCountsSince($this->now() - 30 * 86_400_000),
             'templateNames' => $this->templateNames(),
@@ -1187,23 +1187,16 @@ final class Controllers
     {
         $result = $this->app->staffActions->addKeyword($this->actor(), (string) ($body['phrase'] ?? ''), (string) ($body['meaning'] ?? ''), $this->now());
 
-        return $this->back($body, '/keywords', $result);
+        return $this->back($body, '/automations', $result);
     }
 
     private function postRemoveKeyword(array $params, array $body): array
     {
         $result = $this->app->staffActions->removeKeyword($this->actor(), (string) ($params['keywordId'] ?? ''), $this->now());
 
-        return $this->back($body, '/keywords', $result);
+        return $this->back($body, '/automations', $result);
     }
 
-    private function keywords(): array
-    {
-        return Response::html(Template::page('keywords', 'Reply keywords', [
-            'keywords' => $this->app->replyKeywords->all(),
-            'canConfigure' => $this->actor()->role->canConfigure(),
-        ]));
-    }
 
     private function postSendSavedText(array $params, array $body): array
     {

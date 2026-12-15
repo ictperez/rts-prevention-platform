@@ -15,7 +15,6 @@ $setup = [
     ['/templates', 'SMS templates', 'file', 'The wording customers receive'],
     ['/stores', 'Stores', 'store', 'Which Facebook page belongs to which store'],
     ['/automations', 'Automations', 'zap', 'When texts go out on their own'],
-    ['/keywords', 'Reply keywords', 'chat', 'Words the platform understands in customer replies'],
     ['/safety', 'Safety switches', 'shield', 'What the platform is allowed to do right now'],
 ];
 if ($role !== null && $role->canConfigure()) {
@@ -386,7 +385,7 @@ foreach ($counts as $n) {
   .act-buttons label.btn { cursor: pointer; }
   .act-panel { display: none; position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
   #act-ask:checked ~ .p-ask, #act-text:checked ~ .p-text, #act-mark:checked ~ .p-mark { display: block; }
-  #act-ask:checked ~ .act-buttons label[for="act-ask"], #act-text:checked ~ .act-buttons label[for="act-text"], #act-mark:checked ~ .act-buttons label[for="act-mark"] { box-shadow: 0 0 0 2px var(--teal); }
+  #act-ask:checked ~ .act-buttons label[for="act-ask"], #act-text:checked ~ .act-buttons label[for="act-text"], #act-mark:checked ~ .act-buttons label[for="act-mark"] { background: var(--ink); border-color: var(--ink); color: #fff; }
   #act-ask:focus-visible ~ .act-buttons label[for="act-ask"], #act-text:focus-visible ~ .act-buttons label[for="act-text"], #act-mark:focus-visible ~ .act-buttons label[for="act-mark"] { outline: 2px solid var(--teal); outline-offset: 2px; }
   .act-close { position: absolute; top: 10px; right: 14px; font-size: 13px; color: var(--faint); cursor: pointer; }
   .act-close:hover { color: var(--text); }
@@ -402,7 +401,7 @@ foreach ($counts as $n) {
   .todo-steps { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
   .todo-steps li { display: flex; gap: 10px; align-items: baseline; font-size: 15px; }
   .todo-steps li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); flex: 0 0 8px; transform: translateY(-1px); }
-  .todo-steps a { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .todo-steps a { font-weight: 600; }
   .send-text-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .send-text-pick label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; }
   .send-text-pick select { width: 100%; }

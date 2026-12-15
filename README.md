@@ -307,8 +307,12 @@ unclear address. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.20.
 
 **One action bar (2026-12-15).** Orders and Messages share Ask to confirm
 (order or address, previewed), Send a saved text and Mark as confirmed. The
-order page shows short steps with their actions, and flags the reasons beside
-the order details instead of a separate card. §10.21.
+order page flags the reasons beside the order details instead of a separate
+card. §10.21.
+
+**Fewer repeats (2026-12-15).** What to do no longer repeats what the buttons
+do, no panel is open when a page loads, and reply keywords are added at the
+bottom of Automations instead of a screen of their own. §10.22.
 
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume

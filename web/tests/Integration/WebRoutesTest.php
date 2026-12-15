@@ -223,6 +223,31 @@ final class WebRoutesTest extends TestCase
     }
 
     #[Test]
+    public function the_order_page_opens_with_no_action_selected(): void
+    {
+        $body = $this->get('/orders/ord_1')['body'];
+
+        self::assertMatchesRegularExpression('/id="act-none" checked/', $body);
+        self::assertDoesNotMatchRegularExpression('/id="act-(ask|text|mark)" checked/', $body, 'no panel open by default (owner, 2026-12-15)');
+        self::assertStringNotContainsString('class="btn primary" for="act-', $body, 'no button looks picked before it is pressed');
+    }
+
+    #[Test]
+    public function reply_keywords_are_added_on_the_automations_screen(): void
+    {
+        $body = $this->get('/automations')['body'];
+
+        self::assertStringContainsString('id="keywords"', $body);
+        self::assertStringContainsString('action="/keywords"', $body);
+        self::assertStringContainsString('name="phrase"', $body);
+        self::assertStringNotContainsString('href="/keywords"', $body, 'no separate screen in the menu');
+
+        $old = $this->get('/keywords');
+        self::assertSame(303, $old['status']);
+        self::assertSame('/automations#keywords', $old['headers']['Location']);
+    }
+
+    #[Test]
     public function the_order_page_names_what_is_actually_missing(): void
     {
         // "The address is missing details" tells an operator to go looking.

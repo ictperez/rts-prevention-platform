@@ -1194,7 +1194,7 @@ we will be alerted to cancel it in our POS"*.
   still be sent here; the confirmation request is not listed (it has its own button and limits).
   The same text to the same order is refused within 10 minutes (double presses). The order page
   links here when the first text did not go. Logged as `SEND_SAVED_TEXT`.
-- **Reply keywords** (Setup › Reply keywords; `SUPERVISOR` and up adds and removes, logged as
+- **Reply keywords** (Setup › Automations › Reply keywords, since §10.22; `SUPERVISOR` and up adds and removes, logged as
   `ADD_KEYWORD` / `REMOVE_KEYWORD`). A word or phrase and what it means, from a fixed list: no
   answer needed, a question, yes the order is correct, wants to cancel, will not be there, says
   when to deliver, asks where the order is, wants a call, the address is wrong, did not order, stop
@@ -1251,9 +1251,21 @@ panel below (no script):
 - **Mark as confirmed** (was "The customer already confirmed by phone or chat" and "Customer
   confirmed"): pick how they confirmed and press **Mark as confirmed**.
 
-The order page is shorter: **What to do** lists one short step per reason, each with the action
-that does it ("Ask to confirm address" opens the address text, previewed). "Why it is flagged" and
-the Address check card are gone: the reasons are a warning icon beside the risk in **Order
-details** (hover or tap to read them), and an unclear or missing part of the address is flagged on
-its own row. The dashboard's **Ask** opens the address text, previewed. Nothing to run on the
-server beyond installing the zip.
+The order page is shorter: "Why it is flagged" and the Address check card are gone: the reasons
+are a warning icon beside the risk in **Order details** (hover or tap to read them), and an unclear
+or missing part of the address is flagged on its own row. Nothing to run on the server beyond
+installing the zip.
+
+### 10.22 Fewer repeats, keywords on Automations (owner, 2026-12-15)
+
+- **What to do** no longer repeats the buttons: a step that **Ask to confirm** does (confirm the
+  order, confirm the address) is not listed; any other step (cancel in Pancake POS, fix the address
+  in Pancake POS) is one plain line.
+- **Nothing is selected when a page opens.** The three buttons look alike until one is pressed;
+  the pressed one turns dark and opens its panel. The dashboard to-do opens the order page with no
+  panel open (its button says **Open**).
+- **Reply keywords** moved to the bottom of **Automations** (add a word and what it means, the list,
+  Remove). The separate Reply keywords screen is gone from the menu; an old `/keywords` link goes to
+  that part of Automations.
+
+Nothing to run on the server beyond installing the zip.
