@@ -270,6 +270,12 @@ waiting to go take the current wording by themselves at `install` and every
 Pancake sync; the "cancel queued" and "send again" buttons are gone. Owner
 steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.14.
 
+**Held texts go out (2026-12-15).** A text held while sending was off, in
+test mode, or with no phone connected is handed to the phone by itself once
+the gates allow it, if under a day old; older ones on Messages › Outbox ›
+"Send waiting texts now". The Outbox says why each text waits. Owner steps:
+`docs/HOSTINGER_DEPLOYMENT.md` §10.16.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

@@ -201,6 +201,10 @@ foreach ($counts as $n) {
   .legend-n { font-weight: 600; font-variant-numeric: tabular-nums; }
   .legend-pct { width: 42px; text-align: right; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
+  .why-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
+  .why-list strong { display: inline-block; min-width: 2.5em; }
+  .outbox-why p { margin: 6px 0; }
+  .outbox-why .st-bad { color: var(--bad); font-weight: 600; }
   .small { font-size: 13.5px; }
   .tiny { font-size: 12.5px; }
   .row-gap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

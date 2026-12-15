@@ -224,6 +224,53 @@ final class StaffActions
         return ActionResult::ok($resolved ? 'Marked as done.' : 'Reopened.');
     }
 
+    /**
+     * "Send waiting texts now" on Messages > Outbox (owner, 2026-12-15): hands
+     * every held text the gates allow to the phone straight away, instead of
+     * at the next sync, and deals with those held over a day (QueuedTexts).
+     * Same pipeline: test mode, opt-outs and every gate still decide.
+     */
+    public function sendWaitingTexts(StaffUser $actor, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can send the waiting texts.');
+        }
+        $r = $this->app->queuedTexts->refresh($now, sendOlder: true);
+        $given = $r['handed'] + $r['reissued'];
+        $held = $r['held'];
+        $parts = [];
+        $parts[] = $given === 1 ? '1 text given to the phone.' : $given . ' texts given to the phone.';
+        if ($r['reworded'] > 0) {
+            $parts[] = $r['reworded'] . ' put in the current wording.';
+        }
+        if ($r['expired'] > 0) {
+            $parts[] = $r['expired'] . ' reply or question over a day old marked expired, not sent.';
+        }
+        if ($r['stopped'] > 0) {
+            $parts[] = $r['stopped'] . ' stopped (text off, order moved on, or opted out).';
+        }
+        $still = [
+            QueuedTexts::TEST_MODE => '%d held by test mode (customers, not test phones)',
+            QueuedTexts::SENDING_OFF => '%d held because sending is off',
+            QueuedTexts::NO_PHONE => '%d held because no phone is connected',
+        ];
+        foreach ($still as $key => $words) {
+            if (($held[$key] ?? 0) > 0) {
+                $parts[] = sprintf($words, $held[$key]) . '.';
+            }
+        }
+        $this->app->staffAudit->record(
+            $actor,
+            'SEND_WAITING_TEXTS',
+            'outbox',
+            '',
+            sprintf('given %d, reworded %d, expired %d, stopped %d', $given, $r['reworded'], $r['expired'], $r['stopped']),
+            $now,
+        );
+
+        return ActionResult::ok(implode(' ', $parts));
+    }
+
     /** The customer asked a person to stop texting them. Permanent for staff (§9.4). */
     public function optOut(StaffUser $actor, string $customerId, int $now): ActionResult
     {

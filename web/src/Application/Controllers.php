@@ -205,6 +205,7 @@ final class Controllers
         $act = fn (callable $handler): callable => $staff($this->guarded($handler));
         $router->post('/orders/{orderId}/request-confirmation', $act($this->postRequestConfirmation(...)));
         $router->post('/orders/{orderId}/record-confirmation', $act($this->postRecordConfirmation(...)));
+        $router->post('/messages/send-waiting', $act($this->postSendWaiting(...)));
         $router->post('/conversations/{conversationId}/reply', $act($this->postReply(...)));
         $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
@@ -438,6 +439,9 @@ final class Controllers
                 'list' => $list,
                 'counts' => $this->app->messages->countsByStatus(),
                 'quarantined' => $this->app->inboundMessages->quarantined(20),
+                'why' => $tab === 'queued' ? $this->app->queuedTexts->reasons($this->now()) : [],
+                'phone' => $tab === 'queued' ? $this->phoneSeen() : null,
+                'canSend' => $this->actor()->role->canConfigure(),
             ]));
         }
 
@@ -458,7 +462,42 @@ final class Controllers
             'interventions' => $order !== null ? $this->app->interventions->forOrder($order->orderId) : [],
             'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
             'gates' => $this->app->gates->toArray(),
+            'why' => $this->waitingReasons($thread['items']),
         ]));
+    }
+
+    /**
+     * Why each of a customer's waiting texts has not gone yet, by message id.
+     *
+     * @param list<array<string,mixed>> $items
+     * @return array<string,string>
+     */
+    private function waitingReasons(array $items): array
+    {
+        $why = [];
+        foreach ($items as $item) {
+            if (!$item['in'] && ($item['row']['status'] ?? '') === 'QUEUED') {
+                $why[(string) $item['row']['message_id']] = $this->app->queuedTexts->reasonFor($item['row'], $this->now());
+            }
+        }
+
+        return $why;
+    }
+
+    /** When the sending phone last checked in, or null when none is set up. */
+    private function phoneSeen(): ?array
+    {
+        $latest = null;
+        foreach ($this->app->gateway->devices(20) as $d) {
+            if ($d->deviceStatus === \Rts\Domain\Gateway\DeviceStatus::ACTIVE && $d->lastHeartbeatAtMillis !== null) {
+                $latest = max($latest ?? 0, $d->lastHeartbeatAtMillis);
+            }
+        }
+        if ($latest === null) {
+            return $this->app->currentTransport() === 'GATEWAY' ? ['at' => null, 'online' => false] : null;
+        }
+
+        return ['at' => $latest, 'online' => $this->now() - $latest < 10 * 60 * 1000];
     }
 
     /** @param array<string,mixed> $server */
@@ -918,6 +957,11 @@ final class Controllers
         $c = $this->app->conversations->find($id);
 
         return $this->back($body, $c !== null ? self::threadLink($c->customerId, $c->conversationId) : '/messages', $result);
+    }
+
+    private function postSendWaiting(array $params, array $body): array
+    {
+        return $this->back($body, '/messages?show=queued', $this->app->staffActions->sendWaitingTexts($this->actor(), $this->now()));
     }
 
     private function postConversationState(array $params, array $body): array

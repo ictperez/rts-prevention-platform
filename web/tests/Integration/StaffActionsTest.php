@@ -128,6 +128,12 @@ final class StaffActionsTest extends TestCase
         $this->app($at, $gates)->inbound->process(new InboundMessage('dmsg_' . bin2hex(random_bytes(6)), self::PHONE, $body, $at), $at);
     }
 
+    /** The rewording counts of a refresh, without the handover ones. */
+    private static function core(array $r): array
+    {
+        return array_intersect_key($r, ['reworded' => 0, 'stopped' => 0, 'requeued' => 0]);
+    }
+
     private function risk(string $orderId = 'ord_1'): RiskLevel
     {
         return $this->app(self::NOW)->orders->find($orderId)->riskLevel;
@@ -494,11 +500,11 @@ final class StaffActionsTest extends TestCase
         $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::DELIVERED, $o2->riskLevel, $o2->codAmount, $o2->currency,
             $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
 
-        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 1], $app->queuedTexts->refresh(self::NOW));
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 1], self::core($app->queuedTexts->refresh(self::NOW)));
         $row = $this->db->pdo->query("SELECT status, body FROM sms_outbox WHERE message_id = 'msg_ORDER_CONFIRMATION_ord_1_resent'")->fetch();
         self::assertSame('QUEUED', $row['status'], 'sending is closed in this test, so it waits');
         self::assertStringContainsString('natanggap na po namin', $row['body'], 'today\'s wording, in the customer\'s language');
-        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], $this->app(self::NOW)->queuedTexts->refresh(self::NOW), 'once only');
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], self::core($this->app(self::NOW)->queuedTexts->refresh(self::NOW)), 'once only');
         self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE order_id = 'ord_2' AND status <> 'CANCELLED'")->fetchColumn());
     }
 
@@ -511,7 +517,7 @@ final class StaffActionsTest extends TestCase
         $this->order('ord_2');                            // will move on
         $this->order('ord_3');
         $app = $this->app(self::NOW);
-        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], $app->queuedTexts->refresh(self::NOW), 'nothing changed: left alone');
+        self::assertSame(['reworded' => 0, 'stopped' => 0, 'requeued' => 0], self::core($app->queuedTexts->refresh(self::NOW)), 'nothing changed: left alone');
 
         // Luzon switched to English: the waiting text follows.
         self::assertTrue($this->post(self::NOW, $lead, '/templates/areas', ['area' => 'Luzon', 'language' => 'en-PH'])['ok']);
@@ -519,7 +525,7 @@ final class StaffActionsTest extends TestCase
         $app->orders->save(new Order($o2->orderId, $o2->customerId, LifecycleState::ORDER_PACKED, $o2->riskLevel, $o2->codAmount, $o2->currency,
             $o2->addressLine, $o2->barangay, $o2->cityMunicipality, $o2->province, $o2->createdAtMillis, $o2->items));
         $r = $this->app(self::NOW)->queuedTexts->refresh(self::NOW);
-        self::assertSame(['reworded' => 2, 'stopped' => 1, 'requeued' => 0], $r);
+        self::assertSame(['reworded' => 2, 'stopped' => 1, 'requeued' => 0], self::core($r));
         $status = fn (string $id): string => (string) $this->db->pdo->query("SELECT status || ' ' || detail FROM sms_outbox WHERE message_id = '{$id}'")->fetchColumn();
         self::assertStringStartsWith('CANCELLED replaced by the current wording', $status('msg_ORDER_CONFIRMATION_ord_1'));
         self::assertStringStartsWith('CANCELLED the order has moved on', $status('msg_ORDER_CONFIRMATION_ord_2'));
@@ -541,6 +547,59 @@ final class StaffActionsTest extends TestCase
         $page = $this->app(self::NOW)->router()->dispatch('GET', '/messages', [], $admin);
         self::assertStringNotContainsString('cancel-queued', $page['body']);
         self::assertStringNotContainsString('resend-cancelled', $page['body']);
+    }
+
+    #[Test]
+    public function held_texts_go_to_the_phone_once_the_gates_allow_and_older_ones_on_the_button(): void
+    {
+        $agent = $this->signedIn(StaffRole::AGENT);
+        $lead = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $day = 24 * self::HOUR;
+        $this->order();                                                  // held: sending is off
+        $this->app(self::NOW)->customers->save(new Customer('cus_2', 'Ana Cruz', '+639000000202'));
+        $this->order('ord_2', createdAt: self::NOW - 2 * $day, customerId: 'cus_2');   // held two days
+        $this->app(self::NOW)->messages->recordOutbound(
+            new \Rts\Domain\Messaging\OutboundMessage('msg_STAFF_old', '+639000000202', 'Salamat po.', self::NOW - 2 * $day, self::NOW - $day),
+            'ord_2', 'cus_2', \Rts\Domain\Messaging\MessageStatus::QUEUED,
+        );
+        $status = fn (string $id): string => (string) $this->db->pdo->query("SELECT status || ' ' || detail FROM sms_outbox WHERE message_id = '{$id}'")->fetchColumn();
+
+        // Sending off: nothing moves, and each text says why.
+        $closed = $this->app(self::NOW)->queuedTexts->refresh(self::NOW);
+        self::assertSame(0, $closed['handed']);
+        self::assertSame(3, $closed['held'][\Rts\Application\QueuedTexts::SENDING_OFF]);
+        $thread = $this->app(self::NOW)->router()->dispatch('GET', '/messages', [], $agent + ['QUERY_STRING' => 'c=cus_1']);
+        self::assertStringContainsString('held: sending is off', $thread['body']);
+
+        // Test mode with no test phone: customers' texts stay held.
+        $test = Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true']);
+        self::assertSame(3, $this->app(self::NOW, $test)->queuedTexts->refresh(self::NOW)['held'][\Rts\Application\QueuedTexts::TEST_MODE]);
+
+        // Live: the fresh one goes by itself; the two-day-old ones wait for staff.
+        $live = Gates::fromEnvironment(['SMS_ALLOW_SEND' => 'true', 'SMS_RECIPIENT_SCOPE' => 'ALL_CUSTOMERS']);
+        $r = $this->app(self::NOW, $live)->queuedTexts->refresh(self::NOW);
+        self::assertSame(1, $r['handed']);
+        self::assertSame(2, $r['held'][\Rts\Application\QueuedTexts::OLD]);
+        self::assertStringStartsWith('SENT', $status('msg_ORDER_CONFIRMATION_ord_1'));
+        self::assertStringStartsWith('QUEUED', $status('msg_ORDER_CONFIRMATION_ord_2'));
+
+        $page = $this->app(self::NOW, $live)->router()->dispatch('GET', '/messages', [], $lead + ['QUERY_STRING' => 'show=queued']);
+        self::assertStringContainsString('Why these are waiting', $page['body']);
+        self::assertStringContainsString('/messages/send-waiting', $page['body']);
+        $agentPage = $this->app(self::NOW, $live)->router()->dispatch('GET', '/messages', [], $agent + ['QUERY_STRING' => 'show=queued']);
+        self::assertStringNotContainsString('/messages/send-waiting', $agentPage['body']);
+        self::assertFalse($this->post(self::NOW, $agent, '/messages/send-waiting', [], $live)['ok']);
+
+        // The button: the automatic text in today's wording, the old reply expired.
+        $pressed = $this->post(self::NOW, $lead, '/messages/send-waiting', [], $live);
+        self::assertTrue($pressed['ok']);
+        self::assertStringContainsString('1 text given to the phone.', $pressed['message']);
+        self::assertStringContainsString('1 reply or question over a day old marked expired', $pressed['message']);
+        self::assertStringStartsWith('CANCELLED held over a day', $status('msg_ORDER_CONFIRMATION_ord_2'));
+        self::assertStringStartsWith('SENT', $status('msg_ORDER_CONFIRMATION_ord_2_resent'));
+        self::assertStringStartsWith('EXPIRED not given to a phone within a day', $status('msg_STAFF_old'));
+        self::assertSame(0, (int) $this->db->pdo->query("SELECT COUNT(*) FROM sms_outbox WHERE status = 'QUEUED'")->fetchColumn());
+        self::assertSame(1, (int) $this->db->pdo->query("SELECT COUNT(*) FROM staff_audit WHERE action = 'SEND_WAITING_TEXTS'")->fetchColumn());
     }
 
     #[Test]

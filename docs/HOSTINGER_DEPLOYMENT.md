@@ -1043,3 +1043,37 @@ sent should be Outbox"*. The tabs are now All, Needs reply, Waiting on customer,
 (customers with a text still waiting to go; each row says "N in Outbox") and **Delivered**
 (customers whose latest text from us reached their phone, as the network confirmed).
 
+
+### 10.16 Texts stuck in the Outbox go out (2026-12-15)
+
+The owner: *"why some of the messages are still in outbox and queued? can we send it manually so
+that it will be delivered and not wait?"*
+
+**Why they waited.** A text is given to the phone at the moment it is made. If sending was off
+then, if it was test mode and the text was for a customer, or if no phone was connected, it
+stayed on the server as Queued, and nothing ever offered it again, even after going Live. That
+is fixed:
+
+- **By itself:** `install` and every `pancake:sync` (the cron) hand each held text to the phone,
+  under the same id and through the same send pipeline, once the Safety switches allow it and a
+  phone is connected, if the text is **under a day old** (the time a text stays worth sending).
+  The console line says how many were given to the phone and how many are still held.
+- **The button:** Messages › **Outbox** › **Send waiting texts now** (`SUPERVISOR` and up; logged
+  in the activity log as `SEND_WAITING_TEXTS`). It does the same at once, without waiting for the
+  cron, and deals with texts **over a day old**: an automatic text that still fits the order
+  (the first text while the order is New, the shipped text while it is shipped with a tracking
+  number) is queued again in the current wording; a staff reply or confirmation request is
+  marked **Expired** and not sent, because a day-old answer is not what it was written for.
+- The Outbox tab now says **why** each text waits: with the phone (goes when it next checks in),
+  sending off, test mode (only the test phones get texts), no phone connected, or over a day old;
+  and when the phone last checked in, in red if not in the last 10 minutes. In a customer's chat
+  each waiting text says the same.
+
+**What it cannot do.** The server never sends a text itself: the phone takes texts from its list
+when it checks in (every minute or two while the gateway app runs). A text "with the phone" that
+does not go means the phone is off, offline, or the app is stopped: open the gateway app.
+
+**Owner steps.** Back up, install the zip, `php bin/console install` (its line now also says
+"given to the phone" and "still held"). **The server is in Live, so this install hands the held
+texts under a day old to the phone for every customer.** To see the rest, open Messages ›
+Outbox; press **Send waiting texts now** only if you want the older ones sent in today's wording.

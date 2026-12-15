@@ -161,6 +161,12 @@ final class MessagingService
         return $this->sendWith($template, $order, sprintf('msg_%s_%s', $key, $order->orderId), $nowMillis);
     }
 
+    /** How long a text may wait before it is no longer worth sending. */
+    public function validityMillis(): int
+    {
+        return $this->validitySeconds * 1000;
+    }
+
     private function sendWith(SmsTemplate $template, Order $order, string $messageId, int $nowMillis): AwarenessResult
     {
         $customer = $this->customers->find($order->customerId);

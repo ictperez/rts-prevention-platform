@@ -33,7 +33,19 @@ use Rts\Domain\Template\TemplateCategory;
  * Nothing here decides who receives a text: the new one goes through the same
  * send pipeline, so test mode or Live, opt-outs and every gate still apply.
  * A text a phone has already taken is never touched. Staff replies,
- * confirmation requests and texts written on the screen are left as they are.
+ * confirmation requests and texts written on the screen keep their words.
+ *
+ * **Held texts are handed to the phone** (owner, 2026-12-15: "why some of the
+ * messages are still in outbox and queued? can we send it manually"). A text
+ * made while sending was off, in test mode to a customer, or while no phone
+ * was connected stays on the server; before this nothing ever offered it
+ * again. Now, once the gates let it through and a phone is connected, it is
+ * handed over under the same id, through the same pipeline, if it is less
+ * than a day old (the time a text stays worth sending). An older one waits
+ * for staff to press "Send waiting texts now": an automatic text that still
+ * fits is then queued again in the current wording, a reply or confirmation
+ * request is marked expired, because a day-old answer is not what staff wrote
+ * it for.
  */
 final class QueuedTexts
 {
@@ -43,22 +55,48 @@ final class QueuedTexts
     public const REWORDED = 'replaced by the current wording';
     public const TEXT_OFF = 'the text is off now';
     public const MOVED_ON = 'the order has moved on';
+    public const HELD_TOO_LONG = 'held over a day, queued again in the current wording';
+    public const STALE = 'not given to a phone within a day';
+
+    /** Why a text is still in the Outbox, as staff read it. */
+    public const WITH_PHONE = 'with_phone';
+    public const SENDING_OFF = 'sending_off';
+    public const TEST_MODE = 'test_mode';
+    public const NO_PHONE = 'no_phone';
+    public const OLD = 'old';
+    public const READY = 'ready';
 
     public function __construct(private readonly App $app)
     {
     }
 
-    /** @return array{reworded: int, stopped: int, requeued: int} */
-    public function refresh(int $nowMillis): array
+    /**
+     * @param bool $sendOlder staff pressed "Send waiting texts now": texts held
+     *                        over a day are queued again or marked expired
+     * @return array{reworded: int, stopped: int, requeued: int, handed: int, reissued: int, expired: int, held: array<string,int>}
+     */
+    public function refresh(int $nowMillis, bool $sendOlder = false): array
     {
         $requeued = $this->requeueCleared($nowMillis);
         $reworded = 0;
         $stopped = 0;
+        $handed = 0;
+        $reissued = 0;
+        $expired = 0;
+        $held = [];
 
         foreach ($this->app->messages->waitingToGo() as $row) {
             $category = self::categoryOf((string) $row['message_id']);
             $order = $category !== null && $row['order_id'] !== null ? $this->app->orders->find((string) $row['order_id']) : null;
             if ($order === null) {
+                // A reply, a confirmation request or a text written on the
+                // screen: its words stay, it is only handed over.
+                $outcome = $this->handOver($row, $nowMillis, $sendOlder, null, null);
+                $handed += (int) ($outcome === 'handed');
+                $expired += (int) ($outcome === 'expired');
+                if (!in_array($outcome, ['handed', 'expired', 'stopped'], true)) {
+                    $held[$outcome] = ($held[$outcome] ?? 0) + 1;
+                }
                 continue;
             }
             if (!self::stillFits($order, $category)) {
@@ -71,6 +109,13 @@ final class QueuedTexts
                 continue;
             }
             if ($wouldSay === (string) $row['body']) {
+                $outcome = $this->handOver($row, $nowMillis, $sendOlder, $order, $category);
+                $handed += (int) ($outcome === 'handed');
+                $reissued += (int) ($outcome === 'reissued');
+                $stopped += (int) ($outcome === 'stopped');
+                if (!in_array($outcome, ['handed', 'reissued', 'stopped'], true)) {
+                    $held[$outcome] = ($held[$outcome] ?? 0) + 1;
+                }
                 continue;
             }
             // Cancel first: if a phone took the old one meanwhile, it stays
@@ -86,7 +131,140 @@ final class QueuedTexts
             }
         }
 
-        return ['reworded' => $reworded, 'stopped' => $stopped, 'requeued' => $requeued];
+        return [
+            'reworded' => $reworded, 'stopped' => $stopped, 'requeued' => $requeued,
+            'handed' => $handed, 'reissued' => $reissued, 'expired' => $expired, 'held' => $held,
+        ];
+    }
+
+    /**
+     * Why a text in the Outbox has not gone yet, one of the constants above.
+     * Reads only; sends nothing.
+     *
+     * @param array<string,mixed> $row an sms_outbox row with status QUEUED
+     */
+    public function reasonFor(array $row, int $nowMillis): string
+    {
+        if ($this->app->gatewayQueue->findByOutboxId((string) $row['message_id']) !== null) {
+            // On the phone's list. In test mode a customer's text there is
+            // held by the phone's list too.
+            return $this->app->gates->smsAllowSend
+                && ($this->app->gates->smsToAllCustomers || $this->app->gates->allowsRecipient((string) $row['to_e164']))
+                ? self::WITH_PHONE
+                : ($this->app->gates->smsAllowSend ? self::TEST_MODE : self::SENDING_OFF);
+        }
+        if (!$this->app->gates->smsAllowSend) {
+            return self::SENDING_OFF;
+        }
+        if ($this->app->gates->blocksSending((string) $row['to_e164']) !== null) {
+            return self::TEST_MODE;
+        }
+        if (!$this->phoneConnected()) {
+            return self::NO_PHONE;
+        }
+        if ($nowMillis >= (int) $row['created_at'] + $this->app->messaging->validityMillis()) {
+            return self::OLD;
+        }
+
+        return self::READY;
+    }
+
+    /** A reason from reasonFor() in the words staff read. */
+    public static function describe(string $why): string
+    {
+        return match ($why) {
+            self::WITH_PHONE => 'with the phone, goes when it next checks in',
+            self::SENDING_OFF => 'held: sending is off',
+            self::TEST_MODE => 'held: test mode sends only to the test phones',
+            self::NO_PHONE => 'held: no phone is connected',
+            self::OLD => 'held over a day: use Send waiting texts now',
+            default => 'goes to the phone within a few minutes',
+        };
+    }
+
+    /**
+     * How many texts in the Outbox are waiting for each reason.
+     *
+     * @return array<string,int>
+     */
+    public function reasons(int $nowMillis): array
+    {
+        $counts = [];
+        foreach ($this->app->messages->waitingToGo() as $row) {
+            $why = $this->reasonFor($row, $nowMillis);
+            $counts[$why] = ($counts[$why] ?? 0) + 1;
+        }
+
+        return $counts;
+    }
+
+    /** Whether an ACTIVE phone exists to take texts, or this installation sends without one. */
+    public function phoneConnected(): bool
+    {
+        if ($this->app->currentTransport() !== 'GATEWAY') {
+            return true;
+        }
+        foreach ($this->app->gateway->devices(50) as $device) {
+            if ($device->deviceStatus === \Rts\Domain\Gateway\DeviceStatus::ACTIVE) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Offers a held text to the phone again, through the same pipeline.
+     *
+     * @param array<string,mixed> $row
+     * @return string 'handed', 'reissued', 'expired', or the reason it still waits
+     */
+    private function handOver(array $row, int $nowMillis, bool $sendOlder, ?Order $order, ?TemplateCategory $category): string
+    {
+        $why = $this->reasonFor($row, $nowMillis);
+        if ($why === self::OLD && $sendOlder) {
+            $id = (string) $row['message_id'];
+            if ($order !== null && $category !== null) {
+                // Cancel first: if a phone took it meanwhile, no second text.
+                if (!$this->app->messages->cancelQueued($id, self::HELD_TOO_LONG)) {
+                    return self::WITH_PHONE;
+                }
+                $newId = $this->freshId($category, $order->orderId);
+                $result = $this->app->messaging->sendTemplatedAs($order, $category, $newId, $nowMillis);
+                if (self::made($result)) {
+                    $this->app->messages->appendLog($newId, 'REPLACES', $id);
+                }
+
+                return 'reissued';
+            }
+            // A day-old reply or question is not what staff wrote it for.
+            $this->app->messages->updateStatus($id, \Rts\Domain\Messaging\MessageStatus::EXPIRED, self::STALE);
+
+            return 'expired';
+        }
+        if ($why !== self::READY) {
+            return $why;
+        }
+
+        $createdAt = (int) $row['created_at'];
+        $result = $this->app->sms->dispatch(
+            new \Rts\Domain\Messaging\OutboundMessage(
+                messageId: (string) $row['message_id'],
+                toE164: (string) $row['to_e164'],
+                body: (string) $row['body'],
+                createdAtMillis: $createdAt,
+                expiresAtMillis: $createdAt + $this->app->messaging->validityMillis(),
+            ),
+            $row['order_id'] !== null ? (string) $row['order_id'] : null,
+            $row['customer_id'] !== null ? (string) $row['customer_id'] : null,
+        );
+
+        return match ($result->outcome) {
+            SendOutcome::ACCEPTED, SendOutcome::QUEUED_FOR_DEVICE, SendOutcome::DUPLICATE_IGNORED => 'handed',
+            SendOutcome::TRANSPORT_UNAVAILABLE => self::NO_PHONE,
+            // Opted out, expired or refused: the pipeline settled it.
+            default => 'stopped',
+        };
     }
 
     /** The texts the old button cancelled, queued again where they still fit. */

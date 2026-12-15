@@ -19,6 +19,37 @@ $rows = $list['rows']; ?>
   <?php endforeach; ?>
 </nav>
 
+<?php if ($tab === 'queued'):
+  $Q = \Rts\Application\QueuedTexts::class;
+  $waitingTotal = array_sum($why);
+  $sendable = ($why[$Q::READY] ?? 0) + ($why[$Q::OLD] ?? 0); ?>
+<div class="card outbox-why">
+  <h2>Why these are waiting</h2>
+  <?php if ($waitingTotal === 0): ?>
+    <p class="muted">Nothing is waiting to go.</p>
+  <?php else: ?>
+    <ul class="why-list">
+      <?php foreach ([$Q::WITH_PHONE, $Q::READY, $Q::OLD, $Q::NO_PHONE, $Q::TEST_MODE, $Q::SENDING_OFF] as $key): if (($why[$key] ?? 0) === 0) { continue; } ?>
+        <li><strong><?= (int) $why[$key] ?></strong> <?= T::e($Q::describe($key)) ?></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+  <?php if ($phone !== null): ?>
+    <p class="<?= $phone['online'] ? 'muted' : 'st-bad' ?>"><?= $phone['at'] === null
+      ? 'No sending phone is connected. Open the gateway app on the phone and check it is switched on.'
+      : ($phone['online'] ? 'Last check-in from the phone: ' . T::e(T::time((int) $phone['at'])) . '.'
+        : 'Last check-in from the phone: ' . T::e(T::time((int) $phone['at'])) . '. Open the gateway app on the phone: texts only go while it is running and online.') ?></p>
+  <?php endif; ?>
+  <?php if ($canSend && $sendable > 0): ?>
+    <form method="post" action="/messages/send-waiting" class="inline">
+      <?= T::csrf() ?><input type="hidden" name="back" value="/messages?show=queued">
+      <button class="btn primary" type="submit"><?= T::icon('send') ?>Send waiting texts now</button>
+    </form>
+    <p class="muted small">Gives them to the phone now instead of at the next sync. Automatic texts over a day old go in today's wording, and only if they still fit the order; replies over a day old are marked expired.</p>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <div class="card">
   <form method="get" action="/messages" class="find-row" role="search">
     <?php if ($tab !== 'all'): ?><input type="hidden" name="show" value="<?= T::e($tab) ?>"><?php endif; ?>
