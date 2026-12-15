@@ -114,10 +114,10 @@ final class PdoStoreRepository implements StoreRepository
     public function save(Store $store): void
     {
         $this->db->pdo->prepare(
-            'INSERT INTO stores (store_id, name, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
+            'INSERT INTO stores (store_id, name, created_at, updated_at, updated_by, hide_items) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(store_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at,
-                 updated_by = excluded.updated_by',
-        )->execute([$store->storeId, $store->name, $store->createdAtMillis, $store->updatedAtMillis, $store->updatedBy]);
+                 updated_by = excluded.updated_by, hide_items = excluded.hide_items',
+        )->execute([$store->storeId, $store->name, $store->createdAtMillis, $store->updatedAtMillis, $store->updatedBy, $store->hideItems ? 1 : 0]);
     }
 
     public function find(string $storeId): ?Store
@@ -162,6 +162,18 @@ final class PdoStoreRepository implements StoreRepository
         $name = $stmt->fetchColumn();
 
         return is_string($name) && $name !== '' ? $name : null;
+    }
+
+    public function hidesItemsForOrder(string $orderId): bool
+    {
+        $id = $this->storeIdForOrder($orderId);
+        if ($id === null) {
+            return false;
+        }
+        $stmt = $this->db->pdo->prepare('SELECT hide_items FROM stores WHERE store_id = ?');
+        $stmt->execute([$id]);
+
+        return (int) $stmt->fetchColumn() === 1;
     }
 
     public function storeIdForOrder(string $orderId): ?string
@@ -224,6 +236,7 @@ final class PdoStoreRepository implements StoreRepository
             (int) $row['created_at'],
             (int) $row['updated_at'],
             (string) $row['updated_by'],
+            (int) ($row['hide_items'] ?? 0) === 1,
         );
     }
 }

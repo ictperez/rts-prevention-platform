@@ -42,6 +42,15 @@ $describe = static fn (string $key): string => T::source($key); ?>
         </form>
       <?php endif; ?>
     </div>
+    <div class="private-row">
+      <div>
+        <strong class="small">Hide product names in texts</strong>
+        <p class="muted tiny"><?= $s->hideItems
+          ? 'Texts say "1 item" or "2 items" instead of the product. Staff screens still show it.'
+          : 'Texts name the product. Switch on for products a customer may not want named on their phone.' ?></p>
+      </div>
+      <?= T::toggle($s->hideItems, '/stores/' . rawurlencode($s->storeId) . '/private', ['hide' => $s->hideItems ? '0' : '1'], 'Hide product names in ' . $s->name . ' texts', $canEdit) ?>
+    </div>
     <?php if ($s->sourceKeys === []): ?>
       <p class="muted small" style="margin-top:8px">No page linked yet. Link one from the list below.</p>
     <?php else: ?>

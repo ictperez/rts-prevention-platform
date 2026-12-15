@@ -88,6 +88,9 @@ final class Database
                 'template_version' => 'INTEGER NULL',
                 'expected_reply_context' => 'TEXT NULL',
             ],
+            'stores' => [
+                'hide_items' => 'INTEGER NOT NULL DEFAULT 0',
+            ],
         ];
 
         foreach ($expected as $table => $columns) {
@@ -724,12 +727,14 @@ final class Database
 
             'CREATE INDEX IF NOT EXISTS idx_order_source_keys_key ON order_source_keys (source_key)',
 
+            // hide_items: the store's texts say "1 item" instead of the product.
             'CREATE TABLE IF NOT EXISTS stores (
                 store_id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
-                updated_by TEXT NOT NULL
+                updated_by TEXT NOT NULL,
+                hide_items INTEGER NOT NULL DEFAULT 0
             )',
 
             'CREATE TABLE IF NOT EXISTS store_source_keys (

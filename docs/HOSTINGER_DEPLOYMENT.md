@@ -809,3 +809,22 @@ cancelled text stays at 1). A test checks this for every text.
 Each begins with the store name and a colon. Install as in §10.2. `install` changes a saved
 text only if its wording is still exactly one of the earlier defaults; a text someone edited on
 **SMS Templates** is left as it is. Whether a text is on or off does not change.
+
+### 10.10 Hiding product names, per store (2026-12-15)
+
+The owner: *"create a feature if we want a privacy order text message just like for hemorrhoid
+spray. but keep the product name on that product for now. switch on each store."*
+
+Each store on the **Stores** screen has a switch, **Hide product names in texts**. **Off for
+every store**, including after this install: texts name the product as before, because naming
+it is what lets a customer recognise the order (CLAUDE.md §6.3). Switched on, that store's
+texts say how many pieces were ordered instead of naming the product: "we have received your
+order 1234 (1 item)", and "pakikumpirma po ang inyong order 1234: 2 items, ...". Only the two
+texts that list the items change; the store name still leads every text.
+
+- Who can switch it: `SUPERVISOR` and `ADMIN`. Every change is in the activity log.
+- Staff screens still show the product. Only the customer's text leaves it out.
+- It applies to texts made after the switch. A text already waiting to go keeps its wording.
+- An order whose page is not linked to a store names the product.
+
+Install as in §10.2; `install` adds the switch to the database, off.

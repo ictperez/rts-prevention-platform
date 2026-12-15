@@ -12,6 +12,11 @@ namespace Rts\Domain\Store;
  * source values Pancake gave it ("page_id:123", "order_sources:-7"), and a
  * person ties those values to a store name on the Stores screen. The name
  * then leads the store's texts in place of the default brand.
+ *
+ * `hideItems` is the store's privacy switch (owner, 2026-12-15): for a store
+ * that sells products a customer may not want named on a lock screen, its
+ * texts say "1 item" instead of the product. Off by default: naming the
+ * product is what lets a customer recognise the order (§6.3).
  */
 final readonly class Store
 {
@@ -23,6 +28,7 @@ final readonly class Store
         public int $createdAtMillis,
         public int $updatedAtMillis,
         public string $updatedBy,
+        public bool $hideItems = false,
     ) {
     }
 

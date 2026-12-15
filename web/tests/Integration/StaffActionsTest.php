@@ -295,6 +295,68 @@ final class StaffActionsTest extends TestCase
     }
 
     #[Test]
+    public function a_store_set_to_hide_product_names_has_texts_that_say_how_many_items_instead(): void
+    {
+        $this->app(self::NOW)->stores->setOrderSource('ord_1', 'page:Private Care PH');
+        $this->app(self::NOW)->stores->setOrderSource('ord_2', 'page:Home Haven PH');
+        $supervisor = $this->signedIn(StaffRole::SUPERVISOR, 'lead@example.test');
+        $this->post(self::NOW, $supervisor, '/stores', ['name' => 'Private Care']);
+        $this->post(self::NOW, $supervisor, '/stores', ['name' => 'Home Haven']);
+        $ids = [];
+        foreach ($this->app(self::NOW)->stores->all() as $s) {
+            $ids[$s->name] = $s->storeId;
+            self::assertFalse($s->hideItems, 'a new store names the product: it is off by default');
+        }
+        $this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page:Private Care PH', 'store_id' => $ids['Private Care']]);
+        $this->post(self::NOW, $supervisor, '/stores/link', ['key' => 'page:Home Haven PH', 'store_id' => $ids['Home Haven']]);
+
+        $viewer = $this->signedIn(StaffRole::AGENT, 'agent@example.test');
+        self::assertFalse($this->post(self::NOW, $viewer, '/stores/' . $ids['Private Care'] . '/private', ['hide' => '1'])['ok'], 'an agent cannot change it');
+        $result = $this->post(self::NOW, $supervisor, '/stores/' . $ids['Private Care'] . '/private', ['hide' => '1']);
+        self::assertTrue($result['ok'], $result['message']);
+        // A rename keeps the switch.
+        $this->post(self::NOW, $supervisor, '/stores', ['store_id' => $ids['Private Care'], 'name' => 'Private Care Co']);
+        self::assertTrue($this->app(self::NOW)->stores->find($ids['Private Care'])->hideItems);
+
+        $this->order('ord_1');
+        $this->order('ord_2');
+
+        $body = fn (string $id): string => (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE order_id = '$id' ORDER BY created_at LIMIT 1")->fetchColumn();
+        self::assertStringStartsWith('Private Care Co: ', $body('ord_1'));
+        self::assertStringContainsString('(1 item)', $body('ord_1'));
+        self::assertStringNotContainsString('Earbuds', $body('ord_1'));
+        self::assertStringContainsString('(Earbuds)', $body('ord_2'), 'other stores still name the product');
+
+        // The confirmation request follows the same switch.
+        $agent = $this->signedIn(StaffRole::AGENT, 'agent2@example.test');
+        self::assertTrue($this->post(self::NOW + self::HOUR, $agent, '/orders/ord_1/request-confirmation')['ok']);
+        $ask = (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE message_id LIKE 'msg_CONFIRM_ord_1_%'")->fetchColumn();
+        self::assertStringContainsString(': 1 item, ', $ask);
+        self::assertStringNotContainsString('Earbuds', $ask);
+
+        // Staff still see the product; the change is in the activity log.
+        $screen = $this->app(self::NOW)->router()->dispatch('GET', '/orders/ord_1', [], $supervisor);
+        self::assertStringContainsString('Earbuds', $screen['body']);
+        $logged = (string) $this->db->pdo->query("SELECT detail FROM staff_audit WHERE action = 'STORE_PRIVATE_TEXTS'")->fetchColumn();
+        self::assertSame('Private Care: product names hidden in texts', $logged);
+
+        // Off again: the product is named.
+        self::assertTrue($this->post(self::NOW, $supervisor, '/stores/' . $ids['Private Care'] . '/private', ['hide' => '0'])['ok']);
+        self::assertFalse($this->app(self::NOW)->stores->hidesItemsForOrder('ord_1'));
+    }
+
+    #[Test]
+    public function the_private_summary_counts_pieces_and_never_names_the_product(): void
+    {
+        $order = fn (array $items): Order => new Order('o', 'c', LifecycleState::ORDER_CREATED, RiskLevel::NONE, '1.00', 'PHP', 'x', 'b', 'c', 'p', 0, $items);
+        self::assertSame('1 item', $order([['sku' => 'a', 'name' => 'Spray', 'qty' => 1, 'unitPrice' => '1']])->privateItemSummary());
+        self::assertSame('3 items', $order([
+            ['sku' => 'a', 'name' => 'Spray', 'qty' => 2, 'unitPrice' => '1'],
+            ['sku' => 'b', 'name' => 'Cream', 'qty' => 1, 'unitPrice' => '1'],
+        ])->privateItemSummary());
+    }
+
+    #[Test]
     public function orders_can_be_filtered_by_store_and_status_and_sorted_like_pancake(): void
     {
         $this->app(self::NOW)->stores->setOrderSource('ord_b', 'page:Home Haven PH');

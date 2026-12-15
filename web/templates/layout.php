@@ -393,6 +393,9 @@ foreach ($counts as $n) {
   .pancake-row > div { flex: 1; min-width: 0; }
   .pancake-row h2 { margin: 0 0 4px; font-size: 17px; }
   .pancake-row p { margin: 0 0 6px; }
+  .private-row { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--soft); }
+  .private-row > div { flex: 1; min-width: 0; }
+  .private-row p { margin: 2px 0 0; }
   /* ---- on/off switch: a one-button form, no script ---- */
   .toggle-form { margin: 0; flex: none; }
   .toggle-wrap { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px; margin: 0; cursor: pointer;

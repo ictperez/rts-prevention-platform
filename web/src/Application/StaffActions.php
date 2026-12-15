@@ -363,11 +363,52 @@ final class StaffActions
             $existing?->createdAtMillis ?? $now,
             $now,
             $actor->email,
+            $existing?->hideItems ?? false,
         );
         $this->app->stores->save($store);
         $this->app->staffAudit->record($actor, $existing === null ? 'ADD_STORE' : 'RENAME_STORE', 'store', $store->storeId, $valid, $now);
 
         return ActionResult::ok($existing === null ? 'Store added. Now link its order sources below.' : 'Store renamed.');
+    }
+
+    /**
+     * The store's privacy switch: its texts say "1 item" instead of naming the
+     * product. Applies to texts rendered from now on; one already queued keeps
+     * its wording.
+     */
+    public function setStoreHidesItems(StaffUser $actor, string $storeId, bool $hide, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can manage stores.');
+        }
+        $store = $this->app->stores->find($storeId);
+        if ($store === null) {
+            return ActionResult::refused('No such store.');
+        }
+        if ($store->hideItems === $hide) {
+            return ActionResult::ok($hide ? 'Product names are already hidden.' : 'Product names are already shown.');
+        }
+        $this->app->stores->save(new Store(
+            $store->storeId,
+            $store->name,
+            $store->sourceKeys,
+            $store->createdAtMillis,
+            $now,
+            $actor->email,
+            $hide,
+        ));
+        $this->app->staffAudit->record(
+            $actor,
+            'STORE_PRIVATE_TEXTS',
+            'store',
+            $store->storeId,
+            $store->name . ($hide ? ': product names hidden in texts' : ': product names shown in texts'),
+            $now,
+        );
+
+        return ActionResult::ok($hide
+            ? sprintf('%s texts now say "1 item" instead of the product name.', $store->name)
+            : sprintf('%s texts name the product again.', $store->name));
     }
 
     public function deleteStore(StaffUser $actor, string $storeId, int $now): ActionResult

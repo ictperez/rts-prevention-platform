@@ -60,6 +60,24 @@ final class Order
             : $first['name'];
     }
 
+    /**
+     * What was ordered without naming it, for a store whose texts must not
+     * say the product (a private purchase read on a shared phone or a lock
+     * screen): "1 item", "3 items". Counts pieces, not lines.
+     */
+    public function privateItemSummary(): string
+    {
+        if ($this->items === []) {
+            return 'no items recorded';
+        }
+        $pieces = 0;
+        foreach ($this->items as $item) {
+            $pieces += max(1, (int) ($item['qty'] ?? 1));
+        }
+
+        return $pieces === 1 ? '1 item' : $pieces . ' items';
+    }
+
     public function totalPayable(): string
     {
         return $this->currency . ' ' . $this->codAmount;

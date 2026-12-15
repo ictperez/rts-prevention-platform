@@ -217,6 +217,7 @@ final class Controllers
         $router->post('/stores/link', $act($this->postLinkSource(...)));
         $router->post('/stores/clear', $act($this->postClearSource(...)));
         $router->post('/stores/{storeId}/delete', $act($this->postDeleteStore(...)));
+        $router->post('/stores/{storeId}/private', $act($this->postStorePrivate(...)));
         $router->post('/staff', $act($this->postAddStaff(...)));
         $router->post('/staff/{staffId}', $act($this->postUpdateStaff(...)));
         $router->post('/staff/{staffId}/password', $act($this->postResetPassword(...)));
@@ -784,6 +785,18 @@ final class Controllers
             $this->actor(),
             mb_substr((string) ($body['key'] ?? ''), 0, 120),
             (string) ($body['store_id'] ?? ''),
+            $this->now(),
+        );
+
+        return $this->redirect('/stores', $result);
+    }
+
+    private function postStorePrivate(array $params, array $body): array
+    {
+        $result = $this->app->staffActions->setStoreHidesItems(
+            $this->actor(),
+            (string) ($params['storeId'] ?? ''),
+            ($body['hide'] ?? '') === '1',
             $this->now(),
         );
 

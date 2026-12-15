@@ -242,6 +242,10 @@ show no version numbers and the store name variable is `{{store_name}}`;
 automations have an on/off switch, show recent results, take extra rules and can be tried on an order
 without sending. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.8.
 
+**Private texts (2026-12-15).** Each store has a "Hide product names in texts"
+switch, off for every store; switched on, that store's texts say "1 item"
+instead of the product. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.10.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

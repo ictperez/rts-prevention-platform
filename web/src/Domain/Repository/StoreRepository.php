@@ -43,6 +43,12 @@ interface StoreRepository
 
     public function storeNameForOrder(string $orderId): ?string;
 
+    /**
+     * Whether the order's store hides product names in texts. False for an
+     * order with no store: the default is to name the product.
+     */
+    public function hidesItemsForOrder(string $orderId): bool;
+
     /** The id of the store an order's page/account is linked to, if any. */
     public function storeIdForOrder(string $orderId): ?string;
 

@@ -71,7 +71,9 @@ final class AwarenessMessageService
             'brand_name' => $this->stores?->storeNameForOrder($order->orderId) ?? $this->brandName,
             'customer_name' => $customer->name,
             'order_number' => $order->pancakeOrderId ?? $order->orderId,
-            'item_summary' => $order->itemSummary(),
+            'item_summary' => $this->stores?->hidesItemsForOrder($order->orderId) === true
+                ? $order->privateItemSummary()
+                : $order->itemSummary(),
             'total_payable' => $order->totalPayable(),
             'delivery_address' => $order->shortAddress(),
             'support_contact' => $this->supportContact,
