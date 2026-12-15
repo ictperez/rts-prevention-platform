@@ -285,6 +285,11 @@ their shortcuts, sent to an automatic text, stay out of Needs reply and do not
 confirm the order; questions still need a reply. Staff can text any customer.
 Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.17.
 
+**Recycle bin (2026-12-15).** Switched-off texts can be removed (with the
+switched-off automations that send them). Removed texts and automations wait in
+a recycle bin to be restored as they were or deleted for good. The Outbox has a
+select-all box. Owner steps: `docs/HOSTINGER_DEPLOYMENT.md` §10.18.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

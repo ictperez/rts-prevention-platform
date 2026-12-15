@@ -84,8 +84,8 @@ $riskChoices = ['' => 'Any risk', 'NONE' => 'No risk only', 'LOW' => 'Low or no 
     <?php if ($canEdit): ?>
       <details class="more card"><summary>Remove this automation</summary><div>
         <form method="post" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>/delete"><?= T::csrf() ?>
-          <label class="check"><input type="checkbox" name="confirm" value="yes"> Remove “<?= T::e($a->name) ?>”.<?= str_starts_with($a->automationId, 'auto_c_') ? '' : ' It is built in: it can be brought back on the Automations page.' ?> Its past runs stay in the log.</label>
-          <div style="margin-top:8px"><button class="btn small danger" type="submit">Remove automation</button></div></form>
+          <label class="check"><input type="checkbox" name="confirm" value="yes"> Move “<?= T::e($a->name) ?>” to the recycle bin on the Automations page. Its past runs stay in the log.</label>
+          <div style="margin-top:8px"><button class="btn small danger" type="submit">Move to recycle bin</button></div></form>
       </div></details>
     <?php endif; ?>
   </div>

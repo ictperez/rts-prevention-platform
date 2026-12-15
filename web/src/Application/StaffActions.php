@@ -621,30 +621,38 @@ final class StaffActions
     /** @return list<string> names of the automations that send this text */
     public function automationsUsing(SmsTemplate $template): array
     {
+        return array_map(static fn ($a): string => $a->name, $this->automationsSending($template));
+    }
+
+    /** @return list<\Rts\Domain\Automation\Automation> the automations that send this text, on or off */
+    public function automationsSending(SmsTemplate $template): array
+    {
         $group = TextLanguage::groupOf($template->templateId);
-        $names = [];
+        $found = [];
         foreach ($this->app->automations->all() as $a) {
             foreach ($a->actions as $action) {
                 $byId = (string) $action->parameter('template_id', '');
                 $byCategory = (string) $action->parameter('template_category', '');
                 if (($byId !== '' && TextLanguage::groupOf($byId) === $group)
                     || ($byId === '' && $template->category !== TemplateCategory::CUSTOM && $byCategory === $template->category->value)) {
-                    $names[] = $a->name;
+                    $found[] = $a;
                     break;
                 }
             }
         }
 
-        return $names;
+        return $found;
     }
 
     /**
-     * Removes a text, both wordings (owner, 2026-12-15: "function where we
-     * can delete an sms template and automation"). Not while an automation
-     * sends it: remove or change that automation first, so nothing is left
-     * pointing at a text that is gone. A built-in text is remembered as
-     * removed, so `install` does not bring it back; "Bring back" restores it.
-     * Texts already sent keep their record.
+     * Moves a text, both wordings, to the recycle bin (owner, 2026-12-15:
+     * "function where we can delete an sms template and automation"; "the
+     * turned off sms templates can't be deleted... create a recycle bin").
+     * Not while a switched-on automation sends it. Switched-off automations
+     * that send it go to the bin with it, as one entry, so nothing is left
+     * pointing at a text that is gone, and restoring brings both back. A
+     * built-in text is remembered as removed, so `install` does not add it
+     * back while it is in the bin. Texts already sent keep their record.
      */
     public function deleteTemplate(StaffUser $actor, string $templateId, int $now): ActionResult
     {
@@ -655,28 +663,53 @@ final class StaffActions
         if ($template === null) {
             return ActionResult::refused('No such text.');
         }
-        $users = $this->automationsUsing($template);
-        if ($users !== []) {
+        $senders = $this->automationsSending($template);
+        $on = array_values(array_filter($senders, static fn ($a): bool => $a->enabled));
+        if ($on !== []) {
             return ActionResult::refused(sprintf(
-                'The automation%s %s send%s this text. Remove %s first.',
-                count($users) === 1 ? '' : 's',
-                '"' . implode('", "', $users) . '"',
-                count($users) === 1 ? 's' : '',
-                count($users) === 1 ? 'that automation' : 'those automations',
+                'The automation%s %s %s on and send%s this text. Switch %s off or remove %s first.',
+                count($on) === 1 ? '' : 's',
+                '"' . implode('", "', array_map(static fn ($a): string => $a->name, $on)) . '"',
+                count($on) === 1 ? 'is' : 'are',
+                count($on) === 1 ? 's' : '',
+                count($on) === 1 ? 'it' : 'them',
+                count($on) === 1 ? 'it' : 'them',
             ));
         }
-        foreach ($this->wordingsOf($templateId) as $t) {
+        $wordings = $this->wordingsOf($templateId);
+        $rows = ['sms_templates' => [], 'automations' => []];
+        foreach ($wordings as $t) {
+            $rows['sms_templates'][] = $this->app->recycleBin->rowOf('sms_templates', $t->templateId);
+        }
+        foreach ($senders as $a) {
+            $rows['automations'][] = $this->app->recycleBin->rowOf('automations', $a->automationId);
+        }
+        $rows = array_map(static fn (array $list): array => array_values(array_filter($list)), $rows);
+        $this->app->recycleBin->put(\Rts\Infrastructure\Persistence\RecycleBin::TEXT, $template->name, array_filter($rows), $actor->email, $now);
+
+        foreach ($wordings as $t) {
             $this->app->templates->delete($t->templateId);
             if ($t->category !== TemplateCategory::CUSTOM) {
                 $this->app->removedDefaults->add($t->templateId, \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, $actor->email, $now);
             }
         }
-        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', TextLanguage::groupOf($templateId), $template->name, $now);
+        foreach ($senders as $a) {
+            $this->app->automations->delete($a->automationId);
+            if (!str_starts_with($a->automationId, 'auto_c_')) {
+                $this->app->removedDefaults->add($a->automationId, \Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION, $actor->email, $now);
+            }
+        }
+        $with = $senders === [] ? '' : sprintf(
+            ', with the switched-off automation%s %s that sent it',
+            count($senders) === 1 ? '' : 's',
+            '"' . implode('", "', array_map(static fn ($a): string => $a->name, $senders)) . '"',
+        );
+        $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', TextLanguage::groupOf($templateId), $template->name . $with, $now);
         $note = $template->category === TemplateCategory::ORDER_REVIEW
-            ? ' The "Ask customer to confirm" button will say so until it is brought back.'
+            ? ' The "Ask customer to confirm" button will say so until it is restored.'
             : '';
 
-        return ActionResult::ok(sprintf('"%s" removed.%s', $template->name, $note));
+        return ActionResult::ok(sprintf('"%s" moved to the recycle bin%s.%s', $template->name, $with, $note));
     }
 
     /** Removes one wording of a text that has both; everyone then gets the other. */
@@ -692,19 +725,27 @@ final class StaffActions
         if (count($this->wordingsOf($templateId)) < 2) {
             return ActionResult::refused('This is the text\'s only wording. Remove the whole text instead.');
         }
+        $this->app->recycleBin->put(
+            \Rts\Infrastructure\Persistence\RecycleBin::TEXT,
+            sprintf('%s (%s wording)', $template->name, TextLanguage::label($template->language)),
+            ['sms_templates' => [$this->app->recycleBin->rowOf('sms_templates', $templateId)]],
+            $actor->email,
+            $now,
+        );
         $this->app->templates->delete($templateId);
         if ($template->category !== TemplateCategory::CUSTOM) {
             $this->app->removedDefaults->add($templateId, \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, $actor->email, $now);
         }
         $this->app->staffAudit->record($actor, 'DELETE_TEMPLATE', 'template', $templateId, $template->name . ', ' . TextLanguage::label($template->language) . ' wording', $now);
 
-        return ActionResult::ok(sprintf('%s wording of "%s" removed. Every customer now gets the %s one.',
+        return ActionResult::ok(sprintf('%s wording of "%s" moved to the recycle bin. Every customer now gets the %s one.',
             TextLanguage::label($template->language), $template->name, TextLanguage::label(TextLanguage::other($template->language))));
     }
 
     /**
-     * Brings back every removed built-in text, or automation, as first
-     * shipped. Texts come back with their default on/off state.
+     * Brings back, as first shipped, the built-in texts or automations that
+     * were deleted for good (or removed before the recycle bin existed).
+     * Ones still in the bin are left there: restore those from the bin.
      */
     public function restoreRemoved(StaffUser $actor, string $kind, int $now): ActionResult
     {
@@ -714,16 +755,87 @@ final class StaffActions
         if (!in_array($kind, [\Rts\Infrastructure\Persistence\RemovedDefaults::TEXT, \Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION], true)) {
             return ActionResult::refused('Nothing to bring back.');
         }
-        $ids = $this->app->removedDefaults->ids($kind);
+        $ids = $this->deletedForGood($kind);
         if ($ids === []) {
-            return ActionResult::ok('Nothing was removed.');
+            return ActionResult::ok('Nothing was deleted for good.');
         }
-        $this->app->removedDefaults->clear($kind);
+        foreach ($ids as $id) {
+            $this->app->removedDefaults->forget($id);
+        }
         (new TestOrders($this->app))->installDefaults($now);
         $what = $kind === \Rts\Infrastructure\Persistence\RemovedDefaults::TEXT ? 'text wording' : 'automation';
         $this->app->staffAudit->record($actor, 'RESTORE_DEFAULTS', strtolower($kind), implode(',', $ids), sprintf('%d %s(s)', count($ids), $what), $now);
 
-        return ActionResult::ok(sprintf('%d built-in %s(s) brought back.', count($ids), $what));
+        return ActionResult::ok(sprintf('%d built-in %s(s) brought back as first shipped.', count($ids), $what));
+    }
+
+    /** Built-in ids removed and no longer in the recycle bin. @return list<string> */
+    public function deletedForGood(string $kind): array
+    {
+        $held = $this->app->recycleBin->heldIds();
+
+        return array_values(array_diff($this->app->removedDefaults->ids($kind), $held));
+    }
+
+    /**
+     * Puts a recycle-bin entry back as it was when removed. An automation
+     * whose text is also in the bin brings that text back with it.
+     */
+    public function restoreFromBin(StaffUser $actor, string $binId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can restore.');
+        }
+        $entry = $this->app->recycleBin->find($binId);
+        if ($entry === null) {
+            return ActionResult::refused('It is no longer in the recycle bin.');
+        }
+        $restored = $this->app->recycleBin->restore($binId);
+        if (is_string($restored)) {
+            return ActionResult::refused($restored);
+        }
+        $names = [$entry['name']];
+        // An automation needs its text: bring back a text it sends from the bin too.
+        foreach ($entry['rows']['automations'] ?? [] as $row) {
+            $a = $this->app->automations->find((string) $row['automation_id']);
+            foreach ($a?->actions ?? [] as $action) {
+                $id = (string) $action->parameter('template_id', '');
+                if ($id === '' || $this->app->templates->find($id) !== null) {
+                    continue;
+                }
+                $holder = $this->app->recycleBin->findHolding($id);
+                if ($holder !== null && is_array($more = $this->app->recycleBin->restore($holder['binId']))) {
+                    $restored = array_merge($restored, $more);
+                    $names[] = $holder['name'];
+                }
+            }
+        }
+        foreach ($restored as $id) {
+            $this->app->removedDefaults->forget($id);
+        }
+        $this->app->staffAudit->record($actor, 'RESTORE_FROM_BIN', strtolower($entry['kind']), implode(',', $restored), implode(', ', $names), $now);
+
+        return ActionResult::ok(sprintf('"%s" restored%s.', $entry['name'],
+            count($names) > 1 ? ', with its text "' . implode('", "', array_slice($names, 1)) . '"' : ''));
+    }
+
+    /**
+     * Empties one recycle-bin entry for good. A built-in text or automation
+     * stays removed (`install` does not add it back) until "bring back as
+     * first shipped".
+     */
+    public function deleteForever(StaffUser $actor, string $binId, int $now): ActionResult
+    {
+        if (!$actor->role->canConfigure()) {
+            return ActionResult::refused('Only a supervisor or admin can delete for good.');
+        }
+        $entry = $this->app->recycleBin->find($binId);
+        if ($entry === null || !$this->app->recycleBin->forget($binId)) {
+            return ActionResult::refused('It is no longer in the recycle bin.');
+        }
+        $this->app->staffAudit->record($actor, 'DELETE_FOREVER', strtolower($entry['kind']), implode(',', $entry['ids']), $entry['name'], $now);
+
+        return ActionResult::ok(sprintf('"%s" deleted for good.', $entry['name']));
     }
 
     /**
@@ -1090,6 +1202,8 @@ final class StaffActions
         if ($a === null) {
             return ActionResult::refused('No such automation.');
         }
+        $this->app->recycleBin->put(\Rts\Infrastructure\Persistence\RecycleBin::AUTOMATION, $a->name,
+            ['automations' => [$this->app->recycleBin->rowOf('automations', $automationId)]], $actor->email, $now);
         $this->app->automations->delete($automationId);
         if (!str_starts_with($a->automationId, 'auto_c_')) {
             // A built-in one: remembered, so `install` does not add it back.
@@ -1097,7 +1211,7 @@ final class StaffActions
         }
         $this->app->staffAudit->record($actor, 'DELETE_AUTOMATION', 'automation', $automationId, $a->name, $now);
 
-        return ActionResult::ok(sprintf('"%s" removed. Its past runs stay in the log.', $a->name));
+        return ActionResult::ok(sprintf('"%s" moved to the recycle bin. Its past runs stay in the log.', $a->name));
     }
 
     // --- safety switches --------------------------------------------------

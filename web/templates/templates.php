@@ -56,9 +56,10 @@ $card = static function (array $g) use ($canEdit, $where): void {
       <?php if ($canEdit): ?>
         <details class="more"><summary>Remove this text</summary><div>
           <form method="post" action="/templates/<?= T::e(rawurlencode($first->templateId)) ?>/delete"><?= T::csrf() ?>
-            <label class="check"><input type="checkbox" name="confirm" value="yes"> Remove “<?= T::e($g['name']) ?>”, both wordings.<?= $custom ? '' : ' It is built in: it can be brought back at the bottom of this page.' ?> Texts already sent are kept.</label>
-            <?php if ($g['usedBy'] !== []): ?><p class="muted tiny">An automation sends it: remove that automation first.</p><?php endif; ?>
-            <div style="margin-top:8px"><button class="btn small danger" type="submit">Remove text</button></div></form>
+            <label class="check"><input type="checkbox" name="confirm" value="yes"> Move “<?= T::e($g['name']) ?>”, both wordings, to the recycle bin at the bottom of this page. Texts already sent are kept.</label>
+            <?php if ($g['usedByOn'] !== []): ?><p class="muted tiny">Switched on and sent by <?= T::e('“' . implode('”, “', $g['usedByOn']) . '”') ?>: switch that automation off first.</p>
+            <?php elseif ($g['usedBy'] !== []): ?><p class="muted tiny">The switched-off automation <?= T::e('“' . implode('”, “', $g['usedBy']) . '”') ?> that sends it goes to the recycle bin with it.</p><?php endif; ?>
+            <div style="margin-top:8px"><button class="btn small danger" type="submit">Move to recycle bin</button></div></form>
         </div></details>
       <?php endif; ?>
     </section>
@@ -143,9 +144,4 @@ $card = static function (array $g) use ($canEdit, $where): void {
   <div class="auto-list"><?php foreach ($off as $g) { $card($g); } ?></div>
 <?php endif; ?>
 
-<?php if ($canEdit && $removed > 0): ?>
-  <form class="card row-gap" method="post" action="/templates/restore"><?= T::csrf() ?>
-    <span style="flex:1"><?= (int) $removed ?> built-in wording(s) removed.</span>
-    <button class="btn small" type="submit">Bring them back</button>
-  </form>
-<?php endif; ?>
+<?= T::render('recycle_bin', ['entries' => $bin, 'back' => '/templates', 'canEdit' => $canEdit, 'forGood' => (int) $removed, 'restoreAction' => '/templates/restore', 'noun' => 'text']) ?>

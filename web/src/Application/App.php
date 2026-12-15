@@ -121,6 +121,7 @@ final class App
     public readonly SmartSearch $search;
     public readonly \Rts\Infrastructure\Persistence\CustomerDirectory $customerDirectory;
     public readonly \Rts\Infrastructure\Persistence\RemovedDefaults $removedDefaults;
+    public readonly \Rts\Infrastructure\Persistence\RecycleBin $recycleBin;
     public readonly \Rts\Infrastructure\Persistence\AreaLanguages $areaLanguages;
 
     /**
@@ -159,6 +160,7 @@ final class App
         $this->lifecycle = new LifecycleEngine();
         $this->templates = new PdoTemplateRepository($db);
         $this->removedDefaults = new \Rts\Infrastructure\Persistence\RemovedDefaults($db);
+        $this->recycleBin = new \Rts\Infrastructure\Persistence\RecycleBin($db);
         $this->areaLanguages = new \Rts\Infrastructure\Persistence\AreaLanguages($db);
         // Built before the messaging services: a store's name leads its texts.
         $this->stores = new PdoStoreRepository($db);

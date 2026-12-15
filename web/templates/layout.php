@@ -204,6 +204,13 @@ foreach ($counts as $n) {
   .legend-n { font-weight: 600; font-variant-numeric: tabular-nums; }
   .legend-pct { width: 42px; text-align: right; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
+  .batch-bar label.phone-only { display: none; }
+  @media (max-width: 759px) { .batch-bar label.phone-only { display: inline-flex; } }
+  .bin-card { margin-top: 16px; }
+  .bin-actions { text-align: right; white-space: nowrap; }
+  .bin-actions form { display: inline-block; vertical-align: top; }
+  .bin-actions details { display: inline-block; margin-left: 8px; text-align: left; white-space: normal; max-width: 320px; }
+  .bin-foot { border-top: 1px solid var(--line); }
   .batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   .batch-bar .grow { flex: 1; }
   .batch-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }

@@ -1131,3 +1131,26 @@ same no-links rule, same opted-out block.
 
 **Owner steps.** Back up, install the zip, `php bin/console install`, then optionally
 `php bin/console pancake:sync -v` to see the re-check fix 131692 and 131660 at once.
+
+### 10.18 Recycle bin; removing switched-off texts; Outbox select-all (2026-12-15)
+
+The owner: *"the turned off sms templates can't be deleted... also create a recycle bin for
+automations and sms templates"*; *"replace Tick all on this page... a checkbox on the left side of
+the CUSTOMER label"*.
+
+- **Removing a text** is refused only while a **switched-on** automation sends it ("Switch it off
+  or remove it first"). A text sent only by switched-off automations can be removed: those
+  automations go to the recycle bin with it, as one entry, and come back with it.
+- **Recycle bin**, at the bottom of SMS templates and of Automations (`SUPERVISOR` and up). A
+  removed text, wording or automation waits there as it was, edits and on/off included. **Restore**
+  puts it back exactly so (an automation whose text is also in the bin brings the text back with
+  it); **Delete for good** (tick to confirm) empties it. Both are in the activity log
+  (`RESTORE_FROM_BIN`, `DELETE_FOREVER`). `install` does not re-add a built-in text or automation
+  while it is in the bin or after it was deleted for good; **Bring back as first shipped**, under
+  the bin, restores those as shipped. Built-ins removed before this release show there too.
+- **Outbox select-all:** a check box in the table head, left of Customer, ticks every text on the
+  page (on a phone, "Select all" above the list). "All N in the Outbox" stays for more than one
+  page. It uses the one staff script file already allowed (`public/assets/suggest.js`); without
+  scripts a "Select all" link does the same.
+
+**Owner steps.** Back up, install the zip, `php bin/console install` (adds the `recycle_bin` table).

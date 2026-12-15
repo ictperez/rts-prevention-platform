@@ -72,8 +72,8 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
         <?php if ($canEdit): ?>
           <details class="more"><summary>Remove</summary><div>
             <form method="post" action="/automations/<?= T::e(rawurlencode($a->automationId)) ?>/delete"><?= T::csrf() ?>
-              <label class="check"><input type="checkbox" name="confirm" value="yes"> Remove “<?= T::e($a->name) ?>”.<?= str_starts_with($a->automationId, 'auto_c_') ? '' : ' It is built in: it can be brought back at the bottom of this page.' ?> Its past runs stay in the log.</label>
-              <div style="margin-top:8px"><button class="btn small danger" type="submit">Remove automation</button></div></form>
+              <label class="check"><input type="checkbox" name="confirm" value="yes"> Move “<?= T::e($a->name) ?>” to the recycle bin at the bottom of this page. Its past runs stay in the log.</label>
+              <div style="margin-top:8px"><button class="btn small danger" type="submit">Move to recycle bin</button></div></form>
           </div></details>
         <?php endif; ?>
       </div>
@@ -83,12 +83,6 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
   </div>
 <?php endforeach; endif; ?>
 
-<?php if ($canEdit && ($removed ?? 0) > 0): ?>
-  <form class="card row-gap" method="post" action="/automations/restore"><?= T::csrf() ?>
-    <span style="flex:1"><?= (int) $removed ?> built-in automation(s) removed.</span>
-    <button class="btn small" type="submit">Bring them back</button>
-  </form>
-<?php endif; ?>
 
 <h2 class="sub-title">Replies · always on</h2>
 <section class="card auto-card is-on" style="margin-bottom:16px">
@@ -120,3 +114,5 @@ foreach ($automations as $a) { $names[$a->automationId] = $a->name; }
     </table></div>
   <?php endif; ?>
 </section>
+
+<?= T::render('recycle_bin', ['entries' => $bin, 'back' => '/automations', 'canEdit' => $canEdit, 'forGood' => (int) ($removed ?? 0), 'restoreAction' => '/automations/restore', 'noun' => 'automation']) ?>

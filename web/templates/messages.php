@@ -43,7 +43,8 @@ $rows = $list['rows']; ?>
   <form method="post" action="/messages/outbox">
     <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($link([])) ?>"><input type="hidden" name="q" value="<?= T::e($search) ?>">
     <div class="batch-bar">
-      <a class="btn small" href="<?= T::e($link(['sel' => $outbox['selectAll'] ? null : 'all'])) ?>"><?= $outbox['selectAll'] ? 'Clear ticks' : 'Tick all on this page' ?></a>
+      <label class="check small phone-only"><input type="checkbox" data-tick-all <?= $outbox['selectAll'] ? 'checked' : '' ?>> Select all</label>
+      <noscript><a class="btn small" href="<?= T::e($link(['sel' => $outbox['selectAll'] ? null : 'all'])) ?>"><?= $outbox['selectAll'] ? 'Clear ticks' : 'Select all' ?></a></noscript>
       <?php if ($outbox['total'] > count($outbox['rows'])): ?>
         <label class="check small"><input type="checkbox" name="every" value="1"> All <?= (int) $outbox['total'] ?> in the Outbox</label>
       <?php endif; ?>
@@ -57,7 +58,7 @@ $rows = $list['rows']; ?>
       <p class="batch-note muted small">“On the phone” texts send by themselves: the phone sends up to <?= (int) $outbox['pace']['parts'] ?> SMS parts every <?= (int) $outbox['pace']['minutes'] ?> minutes (about <?= intdiv((int) $outbox['pace']['parts'], 2) ?> texts) to keep the SIM safe.</p>
     <?php endif; ?>
     <div class="table-wrap"><table class="rtable msg-table outbox-table">
-      <tr class="head"><th class="tick"><span class="sr-only">Tick</span></th><th>Customer</th><th>Order</th><th>Text</th><th>Status</th><th>Made</th></tr>
+      <tr class="head"><th class="tick"><input type="checkbox" class="tick-all" data-tick-all aria-label="Select all texts on this page" <?= $outbox['selectAll'] ? 'checked' : '' ?>></th><th>Customer</th><th>Order</th><th>Text</th><th>Status</th><th>Made</th></tr>
       <?php foreach ($outbox['rows'] as $r): $id = (string) $r['message_id']; ?>
         <tr>
           <td class="tick"><input type="checkbox" name="ids[]" value="<?= T::e($id) ?>" id="t-<?= T::e($id) ?>" <?= $outbox['selectAll'] ? 'checked' : '' ?> aria-label="Tick this text"></td>

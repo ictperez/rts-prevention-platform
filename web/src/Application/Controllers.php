@@ -221,6 +221,8 @@ final class Controllers
         $router->post('/templates/{templateId}', $act($this->postTemplate(...)));
         $router->post('/automations/new', $act($this->postNewAutomation(...)));
         $router->post('/automations/restore', $act($this->postRestoreAutomations(...)));
+        $router->post('/recycle-bin/{binId}/restore', $act($this->postBinRestore(...)));
+        $router->post('/recycle-bin/{binId}/delete', $act($this->postBinDelete(...)));
         $router->post('/automations/{automationId}/delete', $act($this->postDeleteAutomation(...)));
         $router->post('/automations/{automationId}', $act($this->postAutomation(...)));
         $router->post('/safety', $act($this->postSafetySwitch(...)));
@@ -550,7 +552,9 @@ final class Controllers
             $first = $g['wordings'][\Rts\Domain\Template\TextLanguage::TAGALOG] ?? reset($g['wordings']);
             $groups[$key]['first'] = $first;
             $groups[$key]['name'] = $first->name;
-            $groups[$key]['usedBy'] = $this->app->staffActions->automationsUsing($first);
+            $senders = $this->app->staffActions->automationsSending($first);
+            $groups[$key]['usedBy'] = array_map(static fn ($a): string => $a->name, $senders);
+            $groups[$key]['usedByOn'] = array_values(array_map(static fn ($a): string => $a->name, array_filter($senders, static fn ($a): bool => $a->enabled)));
         }
         $q = $this->queryOf($server);
         $text = static fn (string $k, string $default): string => is_string($q[$k] ?? null) ? mb_substr($q[$k], 0, 1000) : $default;
@@ -581,7 +585,8 @@ final class Controllers
             'draftPreview' => $draftPreview,
             'variables' => StaffActions::CUSTOM_VARIABLES,
             'canEdit' => $this->actor()->role->canConfigure(),
-            'removed' => count($this->app->removedDefaults->ids(\Rts\Infrastructure\Persistence\RemovedDefaults::TEXT)),
+            'removed' => count($this->app->staffActions->deletedForGood(\Rts\Infrastructure\Persistence\RemovedDefaults::TEXT)),
+            'bin' => $this->app->recycleBin->all(\Rts\Infrastructure\Persistence\RecycleBin::TEXT),
             'areas' => $this->app->areaLanguages->all(),
         ]));
     }
@@ -655,6 +660,20 @@ final class Controllers
     {
         return $this->redirect('/templates', $this->app->staffActions->setAreaLanguage(
             $this->actor(), (string) ($body['area'] ?? ''), (string) ($body['language'] ?? ''), $this->now()));
+    }
+
+    private function postBinRestore(array $params, array $body): array
+    {
+        return $this->back($body, '/templates', $this->app->staffActions->restoreFromBin($this->actor(), (string) ($params['binId'] ?? ''), $this->now()));
+    }
+
+    private function postBinDelete(array $params, array $body): array
+    {
+        $result = ($body['confirm'] ?? '') === 'yes'
+            ? $this->app->staffActions->deleteForever($this->actor(), (string) ($params['binId'] ?? ''), $this->now())
+            : ActionResult::refused('Tick the box to confirm.');
+
+        return $this->back($body, '/templates', $result);
     }
 
     private function postRestoreAutomations(array $params, array $body): array
@@ -749,7 +768,8 @@ final class Controllers
             'templates' => $this->sendableTexts(),
             'creatable' => StaffActions::CREATABLE_TRIGGERS,
             'openNew' => isset($this->queryOf($server)['new']),
-            'removed' => count($this->app->removedDefaults->ids(\Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION)),
+            'removed' => count($this->app->staffActions->deletedForGood(\Rts\Infrastructure\Persistence\RemovedDefaults::AUTOMATION)),
+            'bin' => $this->app->recycleBin->all(\Rts\Infrastructure\Persistence\RecycleBin::AUTOMATION),
         ]));
     }
 

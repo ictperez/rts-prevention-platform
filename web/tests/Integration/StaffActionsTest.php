@@ -421,6 +421,18 @@ final class StaffActionsTest extends TestCase
 
         $actions = $this->db->pdo->query("SELECT action FROM staff_audit WHERE action IN ('ADD_TEMPLATE','ADD_AUTOMATION','DELETE_TEMPLATE','DELETE_AUTOMATION') ORDER BY audit_id")->fetchAll(\PDO::FETCH_COLUMN);
         self::assertSame(['ADD_TEMPLATE', 'ADD_AUTOMATION', 'DELETE_AUTOMATION', 'DELETE_TEMPLATE'], $actions);
+
+        // Both are in the recycle bin; restoring the automation brings its text back too.
+        $bin = $this->app(self::NOW)->recycleBin;
+        self::assertCount(1, $bin->all('AUTOMATION'));
+        self::assertCount(1, $bin->all('TEXT'));
+        $back = $this->post(self::NOW, $lead, '/recycle-bin/' . $bin->all('AUTOMATION')[0]['binId'] . '/restore', ['back' => '/automations']);
+        self::assertTrue($back['ok'], $back['message']);
+        self::assertStringContainsString('with its text "Thank you note"', $back['message']);
+        self::assertStringStartsWith('/automations?', $back['location']);
+        self::assertCount(2, array_filter($this->app(self::NOW)->templates->all(), static fn ($t): bool => $t->name === 'Thank you note'), 'both wordings, as they were');
+        self::assertNotNull($this->app(self::NOW)->automations->find($automationId));
+        self::assertSame([], $this->app(self::NOW)->recycleBin->all());
     }
 
     #[Test]
@@ -432,22 +444,51 @@ final class StaffActionsTest extends TestCase
             $this->app(self::NOW)->automations->save($a);
         }
 
-        self::assertFalse($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok'], 'its automation still sends it');
-        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $packedAuto . '/delete', ['confirm' => 'yes'])['ok']);
-        self::assertTrue($this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes'])['ok']);
+        // Switched on, its automation keeps the text in place.
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $packedAuto, ['enabled' => '1', 'back' => '/automations'])['ok']);
+        $refused = $this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes']);
+        self::assertFalse($refused['ok'], 'a switched-on automation still sends it');
+        self::assertStringContainsString('Switch it off', $refused['message']);
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $packedAuto, ['enabled' => '0', 'back' => '/automations'])['ok']);
+
+        // Switched off (owner, 2026-12-15: "the turned off sms templates can't be
+        // deleted"): the text goes to the recycle bin, and the automation with it.
+        $moved = $this->post(self::NOW, $lead, '/templates/' . StatusUpdateTemplates::PACKED . '/delete', ['confirm' => 'yes']);
+        self::assertTrue($moved['ok'], $moved['message']);
+        self::assertStringContainsString('recycle bin, with the switched-off automation', $moved['message']);
 
         $app = $this->app(self::NOW);
         (new \Rts\Application\TestOrders($app))->installDefaults(self::NOW + 1);
         self::assertNull($app->templates->find(StatusUpdateTemplates::PACKED), 'install does not bring it back');
         self::assertNull($app->templates->find('tpl_order_packed_en_ph'), 'nor its English wording');
         self::assertNull($app->automations->find($packedAuto));
+        $bin = $app->recycleBin->all(\Rts\Infrastructure\Persistence\RecycleBin::TEXT);
+        self::assertCount(1, $bin);
+        self::assertSame(1, $bin[0]['automations']);
+        self::assertSame(0, count($app->staffActions->deletedForGood('TEXT')), 'in the bin, not deleted for good');
+        $page = $this->app(self::NOW)->router()->dispatch('GET', '/templates', [], $lead)['body'];
+        self::assertStringContainsString('Recycle bin · 1', $page);
+        self::assertStringContainsString('with 1 switched-off automation that sent it', $page);
 
-        self::assertTrue($this->post(self::NOW, $lead, '/templates/restore')['ok']);
-        self::assertTrue($this->post(self::NOW, $lead, '/automations/restore')['ok']);
+        // Restore puts back what was removed, edits and all, and install leaves it.
+        self::assertFalse($this->post(self::NOW, $this->signedIn(StaffRole::AGENT, 'agent@example.test'), '/recycle-bin/' . $bin[0]['binId'] . '/restore')['ok'], 'a supervisor decides');
+        self::assertTrue($this->post(self::NOW, $lead, '/recycle-bin/' . $bin[0]['binId'] . '/restore')['ok']);
         $app = $this->app(self::NOW);
         self::assertNotNull($app->templates->find(StatusUpdateTemplates::PACKED));
         self::assertNotNull($app->templates->find('tpl_order_packed_en_ph'));
-        self::assertNotNull($app->automations->find($packedAuto));
+        self::assertFalse($app->automations->find($packedAuto)->enabled, 'as it was: off');
+        self::assertSame([], $app->recycleBin->all());
+
+        // An automation alone; deleted for good, it can still come back as first shipped.
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/' . $packedAuto . '/delete', ['confirm' => 'yes'])['ok']);
+        $binId = $this->app(self::NOW)->recycleBin->all('AUTOMATION')[0]['binId'];
+        self::assertFalse($this->post(self::NOW, $lead, '/recycle-bin/' . $binId . '/delete')['ok'], 'tick the box first');
+        self::assertTrue($this->post(self::NOW, $lead, '/recycle-bin/' . $binId . '/delete', ['confirm' => 'yes'])['ok']);
+        (new \Rts\Application\TestOrders($this->app(self::NOW)))->installDefaults(self::NOW + 2);
+        self::assertNull($this->app(self::NOW)->automations->find($packedAuto), 'deleted for good stays deleted');
+        self::assertStringContainsString('Bring back as first shipped', $this->app(self::NOW)->router()->dispatch('GET', '/automations', [], $lead)['body']);
+        self::assertTrue($this->post(self::NOW, $lead, '/automations/restore')['ok']);
+        self::assertNotNull($this->app(self::NOW)->automations->find($packedAuto));
 
         // One wording can go on its own; everyone then gets the other.
         self::assertTrue($this->post(self::NOW, $lead, '/templates/tpl_courier_received_en_ph/delete-wording', ['confirm' => 'yes'])['ok']);
@@ -586,6 +627,8 @@ final class StaffActionsTest extends TestCase
         // The Outbox lists each waiting text with a tick box and the two batch buttons.
         $page = $this->app(self::NOW, $live)->router()->dispatch('GET', '/messages', [], $lead + ['QUERY_STRING' => 'show=queued']);
         self::assertStringNotContainsString('Why these are waiting', $page['body']);
+        self::assertStringContainsString('class="tick-all" data-tick-all', $page['body'], 'a select-all box left of Customer');
+        self::assertStringNotContainsString('Tick all on this page', $page['body']);
         self::assertStringContainsString('name="ids[]" value="msg_ORDER_CONFIRMATION_ord_2"', $page['body']);
         self::assertStringContainsString('value="send"', $page['body']);
         self::assertStringContainsString('Held over a day', $page['body']);

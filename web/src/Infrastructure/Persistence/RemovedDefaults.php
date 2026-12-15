@@ -46,6 +46,12 @@ final class RemovedDefaults
         return array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
+    /** Forgets one, so `install` may add it again (it was restored). */
+    public function forget(string $itemId): void
+    {
+        $this->db->pdo->prepare('DELETE FROM removed_defaults WHERE item_id = ?')->execute([$itemId]);
+    }
+
     public function clear(string $kind): void
     {
         $this->db->pdo->prepare('DELETE FROM removed_defaults WHERE kind = ?')->execute([$kind]);

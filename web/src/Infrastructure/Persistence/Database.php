@@ -730,6 +730,17 @@ final class Database
                 removed_by TEXT NOT NULL
             )',
 
+            // Removed texts and automations, as they were, until deleted for
+            // good (owner, 2026-12-15: "create a recycle bin").
+            'CREATE TABLE IF NOT EXISTS recycle_bin (
+                bin_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                rows_json TEXT NOT NULL,
+                removed_at INTEGER NOT NULL,
+                removed_by TEXT NOT NULL
+            )',
+
             'CREATE TABLE IF NOT EXISTS gate_settings (
                 name TEXT PRIMARY KEY,
                 value TEXT NOT NULL,
