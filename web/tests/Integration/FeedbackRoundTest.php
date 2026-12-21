@@ -283,6 +283,7 @@ final class FeedbackRoundTest extends TestCase
         $dashboard = $this->get($agent, '/', '', self::NOW + 3 * self::HOUR);
         self::assertStringContainsString('it has already shipped', $dashboard);
         self::assertStringNotContainsString('in Pancake POS</', $dashboard);
+        self::assertStringContainsString('It has already shipped', $this->get($agent, '/interventions', '', self::NOW + 3 * self::HOUR));
     }
 
     #[Test]

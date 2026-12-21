@@ -1587,7 +1587,15 @@ Lifecycle states, triggers, actions, intents, reason codes and template
 categories use the exact `SCREAMING_SNAKE_CASE` names in this document. If a
 name needs to change, change it here first.
 
-### 21.6 Keeping this document current
+### 21.6 Previews before each update (owner, 2026-12-21)
+
+Before an update's release zip and install commands go to the owner, send
+them a self-contained HTML preview of every changed screen, built from demo
+data (never customer data), with each request shown and explained. The zip
+and install commands follow the owner's OK. Pushing to the feature branch
+changes nothing on the live server and may come before.
+
+### 21.7 Keeping this document current
 
 When a decision recorded here changes — stack chosen, UNKNOWN resolved, weights
 calibrated, phase completed — update this file **and** the README's *Repository

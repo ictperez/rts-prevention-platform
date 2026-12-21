@@ -36,7 +36,8 @@ $tone = static fn (string $s): string => $s === 'OPEN' ? 'FAILED' : ($s === 'RES
         Opened at <?= T::e(strtolower($i->riskLevelAtCreation->value)) ?> risk because:
         <?= T::e(implode(', ', $i->reasonWords())) ?>
         <span class="state">(<?= T::e($i->type->value) ?>)</span>
-        <?php if ($i->mutatesOrderBook()): ?><div class="notice warn" style="margin:8px 0 0;padding:8px 12px">This needs a change in Pancake (hold or cancel). The platform does not change Pancake orders: do it there, then close this case.</div><?php endif; ?>
+        <?php if ($i->mutatesOrderBook() && ($o?->lifecycleState->isDispatched() ?? false)): ?><div class="notice warn" style="margin:8px 0 0;padding:8px 12px">It has already shipped: call the customer, then ask J&amp;T to stop the delivery and return it. Close this case when that is done.</div>
+        <?php elseif ($i->mutatesOrderBook()): ?><div class="notice warn" style="margin:8px 0 0;padding:8px 12px">This needs a change in Pancake (hold or cancel). The platform does not change Pancake orders: do it there, then close this case.</div><?php endif; ?>
       </div>
       <?php if ($canAct): ?>
         <form method="post" action="/interventions/<?= T::e($i->interventionId) ?>/close" class="row-gap" style="margin-top:12px">
