@@ -314,6 +314,15 @@ card. §10.21.
 do, no panel is open when a page loads, and reply keywords are added at the
 bottom of Automations instead of a screen of their own. §10.22.
 
+**Owner's feedback (2026-12-21).** The order page shows the whole
+conversation, both sides in time order; the to-do quotes the customer's last
+text; every row has a customer name (the screens used to load only the first
+500 customers); priority customers (a delivered order, or set by hand) have a
+badge and a filter; Messages searches the words of texts by date; the first
+text drops the item and asks about the address alone; shipped orders get a J&T
+step instead of "cancel before it ships"; cases close once their order ends.
+§10.23.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

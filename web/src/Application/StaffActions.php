@@ -1091,6 +1091,41 @@ final class StaffActions
     }
 
     /**
+     * Switches a customer's Priority marker (owner, 2026-12-21): 'on', 'off',
+     * or 'auto' to follow their delivered orders again. Logged.
+     */
+    public function setCustomerPriority(StaffUser $actor, string $customerId, string $choice, int $now): ActionResult
+    {
+        if (!$actor->role->canAct()) {
+            return ActionResult::refused('Your role can look but not act.');
+        }
+        if ($this->app->customers->find($customerId) === null) {
+            return ActionResult::refused('No such customer.');
+        }
+        $value = match ($choice) {
+            'on' => true,
+            'off' => false,
+            'auto' => null,
+            default => 'bad',
+        };
+        if ($value === 'bad') {
+            return ActionResult::refused('Choose on, off or automatic.');
+        }
+        if ($this->app->priority->status($customerId)['chosen'] === $value) {
+            return ActionResult::ok('Nothing to change.');
+        }
+        $this->app->priority->set($customerId, $value);
+        $this->app->staffAudit->record($actor, 'CUSTOMER_PRIORITY', 'customer', $customerId, $choice, $now);
+        $status = $this->app->priority->status($customerId);
+
+        return ActionResult::ok(match (true) {
+            $value === true => 'Marked as a priority customer.',
+            $value === false => 'No longer a priority customer.',
+            default => $status['on'] ? 'Priority is automatic again: on, for a past buyer.' : 'Priority is automatic again: off until they have a delivered order.',
+        });
+    }
+
+    /**
      * The text a template would produce for a sample order.
      *
      * @return array{ok:bool,message:string,body:string,segments:int}

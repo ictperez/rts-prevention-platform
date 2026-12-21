@@ -45,7 +45,11 @@ final class TodoList
      *        flagged orders whose address raises the risk: 'missing' or
      *        'unclear', when the address check was last texted, and when the
      *        customer last texted back
-     * @return list<array{urgency:string,icon:string,title:string,meta:string,href:string,button:string}>
+     * @param array<string,array{body:string,at:int}> $lastReplies conversation id =>
+     *        the customer's latest text, shown under "Reply to" (owner, 2026-12-21)
+     * @param array<string,bool> $priority customer id => a priority customer
+     * @param array<string,bool> $shipped order id => already with the courier
+     * @return list<array{urgency:string,icon:string,title:string,meta:string,href:string,button:string,quote?:string,quoteAt?:?int,priority?:bool}>
      */
     public static function build(
         array $waitingChats,
@@ -60,6 +64,9 @@ final class TodoList
         bool $canAct,
         bool $canConfigure,
         array $addressOrders = [],
+        array $lastReplies = [],
+        array $priority = [],
+        array $shipped = [],
     ): array {
         $tasks = [];
         $taken = [];
@@ -68,8 +75,16 @@ final class TodoList
         $orderHref = static fn (string $orderId): string => '/orders/' . rawurlencode($orderId);
         $button = static fn (string $action): string => $canAct ? $action : 'Open';
         $meta = static fn (string ...$parts): string => implode(' · ', array_filter($parts, static fn (string $p): bool => $p !== ''));
-        $add = static function (string $urgency, string $icon, string $title, string $meta, string $href, string $button) use (&$tasks): void {
-            $tasks[] = ['urgency' => $urgency, 'icon' => $icon, 'title' => $title, 'meta' => $meta, 'href' => $href, 'button' => $button];
+        $add = static function (string $urgency, string $icon, string $title, string $meta, string $href, string $button, string $quote = '', string $customerId = '', ?int $quoteAt = null) use (&$tasks, $priority): void {
+            $task = ['urgency' => $urgency, 'icon' => $icon, 'title' => $title, 'meta' => $meta, 'href' => $href, 'button' => $button];
+            if ($quote !== '') {
+                $task['quote'] = $quote;
+                $task['quoteAt'] = $quoteAt;
+            }
+            if ($customerId !== '' && ($priority[$customerId] ?? false)) {
+                $task['priority'] = true;
+            }
+            $tasks[] = $task;
         };
 
         // Orders the customer will not accept. A cancellation or "I did not
@@ -80,7 +95,7 @@ final class TodoList
         $stop = [];
         foreach ($pendingChanges as $r) {
             if ($r->field === ChangeField::CANCELLATION && !isset($stop[$r->orderId])) {
-                $stop[$r->orderId] = [$r->createdAtMillis, $r->customerId, 'cancel', 'asked to cancel by text'];
+                $stop[$r->orderId] = [$r->createdAtMillis, $r->customerId, ($shipped[$r->orderId] ?? false) ? 'shipped' : 'cancel', 'asked to cancel by text'];
             }
         }
         foreach ($openCases as $c) {
@@ -88,7 +103,16 @@ final class TodoList
                 continue;
             }
             $intent = $c->classificationIntent;
-            if ($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER) {
+            if (($shipped[$c->orderId] ?? false) && ($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER)) {
+                // Opened before it shipped, and it has shipped since: nothing
+                // to cancel or hold in Pancake now (owner, 2026-12-21).
+                $stop[$c->orderId] = [$c->createdAtMillis, $c->customerId, 'shipped', match ($intent) {
+                    'DID_NOT_ORDER' => 'says they did not order',
+                    'CANCELLATION_REQUEST' => 'asked to cancel by text',
+                    'ADDRESS_CORRECTION' => 'the address is being corrected',
+                    default => 'will not accept it',
+                }];
+            } elseif ($c->type === InterventionType::HOLD_DISPATCH || $c->type === InterventionType::CANCEL_ORDER) {
                 $stop[$c->orderId] = match (true) {
                     $intent === 'DID_NOT_ORDER' => [$c->createdAtMillis, $c->customerId, 'cancel', 'says they did not order'],
                     $intent === 'CANCELLATION_REQUEST' || $c->type === InterventionType::CANCEL_ORDER => [$c->createdAtMillis, $c->customerId, 'cancel', 'asked to cancel by text'],
@@ -105,9 +129,9 @@ final class TodoList
             $taken[$orderId] = true;
             $add(self::URGENT, 'alert', match ($job) {
                 'cancel' => 'Cancel ' . lcfirst($number($orderId)) . ' in Pancake POS',
-                'shipped' => 'Call about ' . lcfirst($number($orderId)) . ': it has already shipped',
+                'shipped' => 'Call about ' . lcfirst($number($orderId)) . ' and tell J&T: it has already shipped',
                 default => 'Stop ' . lcfirst($number($orderId)) . ' before it ships',
-            }, $meta($name($customerId), $why), $orderHref($orderId), 'Open');
+            }, $meta($name($customerId), $why), $orderHref($orderId), 'Open', customerId: $customerId);
         }
 
         // Customers waiting for a reply, longest wait first.
@@ -118,13 +142,17 @@ final class TodoList
                 $taken[$c->orderId] = true;
             }
             $waited = $nowMillis - $since($c);
+            $last = $lastReplies[$c->conversationId] ?? null;
             $add(
                 $waited >= self::CHAT_URGENT_AFTER_MS ? self::URGENT : self::TODAY,
                 'chat',
                 'Reply to ' . ($name($c->customerId) !== '' ? $name($c->customerId) : 'a customer'),
-                'waiting ' . self::duration($waited),
+                $meta('waiting ' . self::duration($waited), $c->orderId !== null ? $number($c->orderId) : ''),
                 \Rts\Application\Controllers::threadLink($c->customerId, $c->conversationId),
                 $button('Reply'),
+                $last !== null ? self::quote($last['body']) : '',
+                $c->customerId,
+                $last['at'] ?? null,
             );
         }
 
@@ -141,6 +169,7 @@ final class TodoList
                 $meta($number($c->orderId), $name($c->customerId), $overdue && $c->dueAtMillis !== null ? 'overdue ' . self::duration($nowMillis - $c->dueAtMillis) : ''),
                 $orderHref($c->orderId),
                 $button('Open'),
+                customerId: $c->customerId,
             );
         }
 
@@ -159,6 +188,7 @@ final class TodoList
                 $meta($number($r->orderId), $name($r->customerId), self::duration($nowMillis - $r->createdAtMillis) . ' ago'),
                 '/changes',
                 $button('Review'),
+                customerId: $r->customerId,
             );
         }
 
@@ -174,17 +204,17 @@ final class TodoList
                 $why = $a['kind'] === 'missing' ? 'part of the address is missing' : 'the address may be hard to find';
                 $href = $orderHref($o->orderId);
                 if ($a['sentAt'] === null) {
-                                        $add($o->riskLevel === RiskLevel::CRITICAL ? self::URGENT : self::TODAY, 'send',
-                        'Confirm the address of ' . lcfirst($number($o->orderId)), $meta($name($o->customerId), $why), $href, $button('Open'));
+                    $add($o->riskLevel === RiskLevel::CRITICAL ? self::URGENT : self::TODAY, 'send',
+                        'Confirm the address of ' . lcfirst($number($o->orderId)), $meta($name($o->customerId), $why), $href, $button('Open'), customerId: $o->customerId);
                 } elseif ($a['repliedAt'] !== null && $a['repliedAt'] >= $a['sentAt']) {
                     $add(self::TODAY, 'chat', 'Check the address reply for ' . lcfirst($number($o->orderId)),
-                        $meta($name($o->customerId), 'fix the address in Pancake POS if it changed'), $href, $button('Open'));
+                        $meta($name($o->customerId), 'fix the address in Pancake POS if it changed'), $href, $button('Open'), customerId: $o->customerId);
                 } elseif ($nowMillis - $a['sentAt'] >= self::ADDRESS_REPLY_WAIT_MS) {
                     $add(self::TODAY, 'clock', 'Call about the address of ' . lcfirst($number($o->orderId)),
-                        $meta($name($o->customerId), 'no reply to the address text for ' . self::duration($nowMillis - $a['sentAt'])), $href, $button('Open'));
+                        $meta($name($o->customerId), 'no reply to the address text for ' . self::duration($nowMillis - $a['sentAt'])), $href, $button('Open'), customerId: $o->customerId);
                 } else {
                     $add(self::LATER, 'clock', 'Waiting for the address reply on ' . lcfirst($number($o->orderId)),
-                        $meta($name($o->customerId), 'address text sent ' . self::duration($nowMillis - $a['sentAt']) . ' ago'), $href, 'Open');
+                        $meta($name($o->customerId), 'address text sent ' . self::duration($nowMillis - $a['sentAt']) . ' ago'), $href, 'Open', customerId: $o->customerId);
                 }
                 continue;
             }
@@ -195,6 +225,7 @@ final class TodoList
                 $meta($name($o->customerId), ucfirst(strtolower($o->riskLevel->value)) . ' risk', $mainReasons[$o->orderId] ?? ''),
                 $orderHref($o->orderId),
                 $button('Open'),
+                customerId: $o->customerId,
             );
         }
 
@@ -243,6 +274,14 @@ final class TodoList
     }
 
     /** How long, in a few words: "40 min", "3 h", "2 days". */
+    /** A customer's text in one or two lines: longer ones end in "...". */
+    public static function quote(string $body): string
+    {
+        $flat = trim((string) preg_replace('/\s+/u', ' ', $body));
+
+        return mb_strlen($flat) > 110 ? rtrim(mb_substr($flat, 0, 107)) . '...' : $flat;
+    }
+
     public static function duration(int $millis): string
     {
         $m = intdiv(max(0, $millis), 60_000);

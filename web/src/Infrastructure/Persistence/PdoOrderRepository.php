@@ -109,7 +109,7 @@ final class PdoOrderRepository implements OrderRepository
         $total = (int) $count->fetchColumn();
 
         $stmt = $this->db->pdo->prepare(
-            "SELECT o.*, $storeSql AS store_name, c.name AS customer_name, c.phone_e164 AS customer_phone
+            "SELECT o.*, $storeSql AS store_name, c.name AS customer_name, c.phone_e164 AS customer_phone, " . PrioritySql::where('c') . " AS customer_priority
              FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id
              $where ORDER BY $order LIMIT ? OFFSET ?",
         );
@@ -127,6 +127,7 @@ final class PdoOrderRepository implements OrderRepository
             $customers[$o->orderId] = [
                 'name' => (string) ($row['customer_name'] ?? ''),
                 'phone' => \Rts\Domain\Order\PhoneNumber::mask((string) ($row['customer_phone'] ?? '')),
+                'priority' => (int) ($row['customer_priority'] ?? 0) === 1,
             ];
         }
 
@@ -170,6 +171,9 @@ final class PdoOrderRepository implements OrderRepository
         if ($query->needsAction) {
             $clauses[] = "o.rts_risk_level IN ('MEDIUM','HIGH','CRITICAL')";
             $clauses[] = "o.lifecycle_state NOT IN ('DELIVERED','RTS','RTS_PREVENTED','ORDER_CANCELLED')";
+        }
+        if ($query->priority) {
+            $clauses[] = PrioritySql::where('c');
         }
         if ($query->store === 'none') {
             $clauses[] = 'o.order_id NOT IN (SELECT k.order_id FROM order_source_keys k JOIN store_source_keys sk ON sk.source_key = k.source_key)';

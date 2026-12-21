@@ -94,7 +94,21 @@ final class TodoListTest extends TestCase
         self::assertContains(['urgent', 'Cancel order a in Pancake POS', 'Ana · asked to cancel by text'], $rows);
         self::assertContains(['urgent', 'Cancel order b in Pancake POS', 'Ben · says they did not order'], $rows);
         self::assertContains(['urgent', 'Stop order x before it ships', 'the address is being corrected'], $rows);
-        self::assertContains(['urgent', 'Call about order y: it has already shipped', 'asked to cancel by text'], $rows);
+        self::assertContains(['urgent', 'Call about order y and tell J&T: it has already shipped', 'asked to cancel by text'], $rows);
+    }
+
+    #[Test]
+    public function a_cancel_job_on_an_order_that_has_since_shipped_says_to_tell_jt(): void
+    {
+        // Owner's feedback, 2026-12-21: a shipped order still said "Cancel in
+        // Pancake POS before it ships".
+        $case = static fn (string $orderId, InterventionType $type, string $intent): RtsIntervention => new RtsIntervention(
+            'int_' . $orderId, $orderId, 'cus_' . $orderId, $type, [], RiskLevel::CRITICAL, 90.0, LifecycleState::ORDER_CREATED,
+            self::NOW - self::HOUR, classificationIntent: $intent,
+        );
+        $todo = TodoList::build([], [$case('a', InterventionType::HOLD_DISPATCH, 'CANCELLATION_REQUEST')], [], [], [], [], [], [], self::NOW, true, true, shipped: ['a' => true]);
+
+        self::assertSame('Call about order a and tell J&T: it has already shipped', $todo[0]['title']);
     }
 
     #[Test]

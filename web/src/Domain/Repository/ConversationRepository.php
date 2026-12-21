@@ -45,4 +45,12 @@ interface ConversationRepository
 
     /** @return list<ConversationMessage> newest first, across all threads */
     public function recentInboundMessages(int $limit = 50): array;
+
+    /**
+     * The customer's latest text in each of these conversations.
+     *
+     * @param list<string> $conversationIds
+     * @return array<string,array{body:string,at:int}> keyed by conversation id
+     */
+    public function latestInbound(array $conversationIds): array;
 }

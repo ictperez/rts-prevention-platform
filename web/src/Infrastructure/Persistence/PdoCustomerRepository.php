@@ -66,6 +66,21 @@ final class PdoCustomerRepository implements CustomerRepository
         return array_map($this->hydrate(...), $stmt->fetchAll());
     }
 
+    public function findMany(array $customerIds): array
+    {
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($customerIds)), 400) as $chunk) {
+            $stmt = $this->db->pdo->prepare('SELECT * FROM customers WHERE customer_id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll() as $row) {
+                $customer = $this->hydrate($row);
+                $found[$customer->customerId] = $customer;
+            }
+        }
+
+        return $found;
+    }
+
     private function hydrate(array $row): Customer
     {
         return new Customer(

@@ -47,13 +47,17 @@ final class TestOrders
             if (!$removed->has(OrderConfirmationTemplate::TEMPLATE_ID)) {
                 $this->app->templates->save(OrderConfirmationTemplate::default($nowMillis));
             }
-        } elseif (in_array($awareness->body, [OrderConfirmationTemplate::BODY_V1, OrderConfirmationTemplate::BODY_V2], true)) {
+        } elseif (in_array($awareness->body, [OrderConfirmationTemplate::BODY_V1, OrderConfirmationTemplate::BODY_V2, OrderConfirmationTemplate::BODY_V3], true)) {
             // An earlier default, never edited (the "is confirmed" wording,
             // or the first "received" wording): reword it as a new version.
             // Any other body is an administrator's edit and is left alone.
-            $this->app->templates->save(
-                $awareness->withBody(OrderConfirmationTemplate::BODY, 'system', $nowMillis),
-            );
+            $current = OrderConfirmationTemplate::default($nowMillis);
+            $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+                $awareness->templateId, $awareness->category, $awareness->name, $awareness->description,
+                $awareness->language, OrderConfirmationTemplate::BODY, $current->variables, $awareness->messageClass,
+                $awareness->expectedReplyContext, $awareness->enabled, $awareness->maxLength,
+                $awareness->version + 1, $awareness->createdAtMillis, $nowMillis, 'system',
+            ));
         }
         if ($this->app->templates->find(OrderConfirmationTemplate::TAGALOG_ID) === null
             && !$removed->has(OrderConfirmationTemplate::TAGALOG_ID)) {
@@ -62,6 +66,7 @@ final class TestOrders
             $english = $this->app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID);
             $this->app->templates->save(OrderConfirmationTemplate::tagalog($nowMillis, $english?->enabled ?? true));
         }
+        $this->addressOnlyFirstText($nowMillis);
         if ($this->app->automations->find(DefaultAutomations::AWARENESS_ON_ORDER_CREATED) === null
             && !$removed->has(DefaultAutomations::AWARENESS_ON_ORDER_CREATED)) {
             $this->app->automations->save(DefaultAutomations::awarenessOnOrderCreated($nowMillis));
@@ -129,6 +134,49 @@ final class TestOrders
                 ));
             }
         }
+    }
+
+    public const ADDRESS_ONLY_DONE = 'install.first_text_address_only';
+
+    /**
+     * The owner's feedback of 2026-12-21: the first text drops the item
+     * summary and asks about the address alone, in every store and both
+     * wordings, edited ones included. Done once (recorded in
+     * `integration_state`), so a wording staff write afterwards is theirs.
+     * Each change is a new version by 'system'; waiting texts follow it
+     * through `QueuedTexts::refresh`.
+     */
+    private function addressOnlyFirstText(int $nowMillis): void
+    {
+        $state = new \Rts\Infrastructure\Persistence\PancakeStateStore($this->app->db);
+        if ($state->get(self::ADDRESS_ONLY_DONE) !== null) {
+            return;
+        }
+        foreach ([OrderConfirmationTemplate::TEMPLATE_ID, OrderConfirmationTemplate::TAGALOG_ID] as $id) {
+            $stored = $this->app->templates->find($id);
+            if ($stored === null) {
+                continue;
+            }
+            $body = $stored->body === OrderConfirmationTemplate::BODY_TAGALOG_V1
+                ? OrderConfirmationTemplate::BODY_TAGALOG
+                : OrderConfirmationTemplate::addressOnly($stored->body);
+            $variables = array_map(
+                static fn (\Rts\Domain\Template\TemplateVariable $v): \Rts\Domain\Template\TemplateVariable => $v->name === 'item_summary'
+                    ? \Rts\Domain\Template\TemplateVariable::optional($v->name, $v->description)
+                    : $v,
+                $stored->variables,
+            );
+            if ($body === null && $variables == $stored->variables) {
+                continue;
+            }
+            $this->app->templates->save(new \Rts\Domain\Template\SmsTemplate(
+                $stored->templateId, $stored->category, $stored->name, $stored->description,
+                $stored->language, $body ?? $stored->body, $variables, $stored->messageClass,
+                $stored->expectedReplyContext, $stored->enabled, $stored->maxLength,
+                $stored->version + 1, $stored->createdAtMillis, $nowMillis, 'system',
+            ));
+        }
+        $state->set(self::ADDRESS_ONLY_DONE, (string) $nowMillis, $nowMillis);
     }
 
     /**

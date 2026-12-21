@@ -29,13 +29,12 @@ $tone = static fn (string $s): string => $s === 'OPEN' ? 'FAILED' : ($s === 'RES
       </div>
       <p style="margin:8px 0 4px">
         <a class="row" href="/orders/<?= T::e($i->orderId) ?>">Order <?= T::e($o?->pancakeOrderId ?? $i->orderId) ?></a>
-        · <?= T::e($customers[$i->customerId] ?? '') ?>
+        · <?= T::e($customers[$i->customerId] ?? 'No customer on record') ?>
         <?php if ($o !== null): ?> · <?= T::risk($o->riskLevel) ?> now · <span class="chip <?= T::statusTone($o->lifecycleState) ?>"><?= T::e(T::status($o->lifecycleState)) ?></span><?php endif; ?>
       </p>
       <div class="muted small">
         Opened at <?= T::e(strtolower($i->riskLevelAtCreation->value)) ?> risk because:
-        <?= T::e($i->classificationIntent !== null ? T::words($i->classificationIntent) : '') ?><?= $i->classificationIntent !== null && $i->triggerReasons !== [] ? ', ' : '' ?>
-        <?= T::e(implode(', ', array_map(static fn ($r): string => T::words((string) $r), $i->triggerReasons))) ?>
+        <?= T::e(implode(', ', $i->reasonWords())) ?>
         <span class="state">(<?= T::e($i->type->value) ?>)</span>
         <?php if ($i->mutatesOrderBook()): ?><div class="notice warn" style="margin:8px 0 0;padding:8px 12px">This needs a change in Pancake (hold or cancel). The platform does not change Pancake orders: do it there, then close this case.</div><?php endif; ?>
       </div>

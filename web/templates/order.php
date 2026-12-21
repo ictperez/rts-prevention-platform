@@ -12,7 +12,7 @@ $canAsk = static fn (string $kind): bool => $canAct && $open && $customer !== nu
 $steps = [];
 foreach ($reasons as $r) {
     $code = ReasonCode::tryFrom((string) $r['code']);
-    $step = $code?->nextStep() ?? '';
+    $step = $code?->nextStep($order->lifecycleState->isDispatched()) ?? '';
     $action = (string) $code?->stepAction();
     if ($step === '' || in_array($step, $steps, true) || (str_starts_with($action, 'ask:') && $canAsk(substr($action, 4)))) {
         continue;
@@ -122,26 +122,37 @@ $flag = static function (array $tips, string $tone = ''): string {
 
   <div class="card">
   <details class="section" open>
-    <summary>Texts to the customer (<?= count($outbox) ?>)</summary>
+    <summary>Conversation (<?= count($talk) ?>)</summary>
     <?php if (isset($firstText)): ?>
       <p class="small" style="margin:4px 0 12px"><strong>First text:</strong>
         <span class="chip <?= $firstText['state'] === 'sent' ? 'ok' : ($firstText['state'] === 'waiting' ? 'warm' : 'bad') ?>"><?= T::e($firstText['label']) ?></span>
         <?php if ($firstText['detail'] !== ''): ?><span class="muted"><?= T::e($firstText['detail']) ?></span><?php endif; ?>
         <?php if ($firstText['state'] === 'none' && $canAct): ?> <a href="<?= T::e($back . '?' . http_build_query(['do' => 'text', 'tpl' => \Rts\Domain\Template\OrderConfirmationTemplate::TEMPLATE_ID, 'ord' => $order->orderId])) ?>#actions">Send it by hand</a><?php endif; ?></p>
     <?php endif; ?>
-    <?php if ($outbox === []): ?>
+    <?php if ($talk === []): ?>
       <p class="muted">No texts for this order yet.</p>
     <?php else: ?>
       <div class="thread">
-        <?php foreach (array_reverse($outbox) as $m): $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); ?>
-          <div class="bubble out <?= $held ? 'held' : '' ?>">
-            <?= T::e($m['body']) ?>
-            <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
-              · <?= (int) $m['segments'] ?> part(s)</div>
-          </div>
+        <?php foreach ($talk as $item): ?>
+          <?php if ($item['in']): $m = $item['message']; ?>
+            <div class="bubble in">
+              <div class="who"><?= T::icon('users') ?>Customer</div>
+              <?= T::e($m->body) ?>
+              <div class="meta"><?= T::e(T::time($m->createdAtMillis)) ?>
+                <?php if ($m->classification !== null): ?> · <?= T::e($m->classification->primaryIntent->describe()) ?><?php endif; ?></div>
+            </div>
+          <?php else: $m = $item['row']; $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); $id = (string) $m['message_id']; ?>
+            <div class="bubble out <?= $held ? 'held' : '' ?>">
+              <div class="who"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_ADDRCHECK_') ? 'Address check' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text'))) ?></div>
+              <?= T::e($m['body']) ?>
+              <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
+                · <?= (int) $m['segments'] ?> part(s)</div>
+            </div>
+          <?php endif; ?>
         <?php endforeach; ?>
       </div>
-      <p class="muted tiny" style="margin:10px 0 0">A dashed bubble is a text that has not left, or will not leave, the phone gateway.</p>
+      <p class="muted tiny" style="margin:10px 0 0">Customer texts are on the left, ours on the right. A dashed bubble has not left, or will not leave, the phone.
+        <?php if ($conversationLink !== null): ?><a href="<?= T::e($conversationLink) ?>">Open messages</a><?php endif; ?></p>
     <?php endif; ?>
   </details>
 </div>
@@ -156,9 +167,16 @@ $flag = static function (array $tips, string $tone = ''): string {
       <div class="row-gap"><strong><?= T::e($i->type->describe()) ?></strong>
         <span class="pill o-<?= $i->isOpen() ? 'FAILED' : 'SUCCESS' ?>"><?= T::e(T::words($i->status->value)) ?></span></div>
       <div class="muted small">Opened <?= T::e(T::time($i->createdAtMillis)) ?> at <?= T::e(strtolower($i->riskLevelAtCreation->value)) ?> risk ·
-        <?= T::e($i->classificationIntent !== null ? T::words($i->classificationIntent) : implode(', ', array_map(static fn ($r): string => T::words((string) $r), $i->triggerReasons))) ?>
+        <?= T::e(implode(', ', $i->reasonWords())) ?>
         <?php if ($i->outcome !== ''): ?> · outcome: <?= T::e($i->outcome) ?><?php endif; ?></div>
-      <?php $cancelJob = $i->isOpen() && in_array($i->classificationIntent, ['CANCELLATION_REQUEST', 'DID_NOT_ORDER'], true) && $i->type->mutatesOrderBook(); ?>
+      <?php $wantsOut = $i->isOpen() && in_array($i->classificationIntent, ['CANCELLATION_REQUEST', 'DID_NOT_ORDER'], true);
+        $shipped = $order->lifecycleState->isDispatched();
+        $cancelJob = $wantsOut && !$shipped && $i->type->mutatesOrderBook(); ?>
+      <?php if ($wantsOut && $shipped): ?>
+        <p class="small" style="margin:8px 0 0"><span class="chip bad"><?= T::icon('alert') ?>Already shipped</span>
+          The customer <?= $i->classificationIntent === 'DID_NOT_ORDER' ? 'says they did not order this' : 'asked to cancel' ?>, but the parcel is with J&amp;T.
+          Call the customer, then ask J&amp;T to stop the delivery and return it.</p>
+      <?php endif; ?>
       <?php if ($cancelJob): ?>
         <p class="small" style="margin:8px 0 0"><span class="chip bad"><?= T::icon('alert') ?>Cancel in Pancake POS</span>
           The customer <?= $i->classificationIntent === 'DID_NOT_ORDER' ? 'says they did not order this' : 'asked to cancel' ?>. Cancel the order in Pancake POS before it ships; the platform does not change Pancake.

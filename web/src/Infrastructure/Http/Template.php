@@ -182,6 +182,30 @@ final class Template
             . self::e($label . ': ' . strtolower($state) . '. Switch ' . ($on ? 'off' : 'on')) . '">' . $words . $knob . '</button></form>';
     }
 
+    /**
+     * A text cut to about `$width` characters around the first place the
+     * words appear, escaped, with every match marked (owner, 2026-12-21).
+     */
+    public static function highlight(string $text, string $words, int $width = 90): string
+    {
+        $flat = trim((string) preg_replace('/\s+/u', ' ', $text));
+        $words = trim($words);
+        if ($words === '') {
+            return self::e(mb_strimwidth($flat, 0, $width, '…'));
+        }
+        $at = mb_stripos($flat, $words);
+        $start = $at === false ? 0 : max(0, $at - intdiv($width - mb_strlen($words), 2));
+        $cut = mb_substr($flat, $start, $width);
+        $snippet = ($start > 0 ? '…' : '') . $cut . ($start + $width < mb_strlen($flat) ? '…' : '');
+        $parts = preg_split('/(' . preg_quote($words, '/') . ')/iu', $snippet, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$snippet];
+        $out = '';
+        foreach ($parts as $i => $part) {
+            $out .= $i % 2 === 1 ? '<mark>' . self::e($part) . '</mark>' : self::e($part);
+        }
+
+        return $out;
+    }
+
     public static function money(float $amount, string $currency = 'PHP'): string
     {
         $decimals = abs($amount - round($amount)) < 0.005 ? 0 : 2;
@@ -217,6 +241,7 @@ final class Template
     public static function icon(string $name): string
     {
         $paths = [
+            'star' => '<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
             'trash' => '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
             'home' => '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
             'box' => '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',

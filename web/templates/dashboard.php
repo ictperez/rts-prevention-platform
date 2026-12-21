@@ -60,7 +60,8 @@ $textTotal = array_sum(array_map('intval', $messageCounts)); ?>
           <li class="task">
             <span class="task-icon u-<?= T::e($t['urgency']) ?>"><?= T::icon($t['icon']) ?></span>
             <a class="task-main" href="<?= T::e($t['href']) ?>">
-              <span class="task-title"><?= T::e($t['title']) ?></span>
+              <span class="task-title"><?= T::e($t['title']) ?><?php if (!empty($t['priority'])): ?> <span class="prio" title="Priority customer"><?= T::icon('star') ?>Priority</span><?php endif; ?></span>
+              <?php if (isset($t['quote'])): ?><span class="task-quote">“<?= T::e($t['quote']) ?>”<?php if (!empty($t['quoteAt'])): ?> <span class="muted">· <?= T::e(T::time((int) $t['quoteAt'])) ?></span><?php endif; ?></span><?php endif; ?>
               <span class="task-meta"><?php if ($t['urgency'] === 'urgent'): ?><span class="urgent-word">Urgent</span> · <?php endif; ?><?= T::e($t['meta']) ?></span>
             </a>
             <a class="btn small task-btn" href="<?= T::e($t['href']) ?>" tabindex="-1" aria-hidden="true"><?= T::e($t['button']) ?></a>

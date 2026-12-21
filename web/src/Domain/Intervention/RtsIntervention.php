@@ -53,6 +53,31 @@ final class RtsIntervention
     ) {
     }
 
+    /**
+     * Why it was opened, in words, each reason once: the intent of the
+     * customer's text and the reason codes often name the same thing
+     * ("Did not order, Did not order", owner, 2026-12-21).
+     *
+     * @return list<string>
+     */
+    public function reasonWords(): array
+    {
+        $codes = $this->classificationIntent !== null ? [$this->classificationIntent] : [];
+        foreach ($this->triggerReasons as $reason) {
+            $reason = (string) $reason;
+            if ($this->classificationIntent !== null && str_starts_with($reason, $this->classificationIntent)) {
+                continue;
+            }
+            $codes[] = $reason;
+        }
+        $words = [];
+        foreach ($codes as $code) {
+            $words[] = ucfirst(strtolower(str_replace('_', ' ', $code)));
+        }
+
+        return array_values(array_unique($words));
+    }
+
     public function isOpen(): bool
     {
         return $this->status->isOpen();
@@ -95,6 +120,33 @@ final class RtsIntervention
     {
         $this->transitionTo(InterventionStatus::EXPIRED, $nowMillis, 'system', 'not worked before the window closed');
         $this->resolvedAtMillis = $nowMillis;
+    }
+
+    /**
+     * The order ended (delivered, returned or cancelled) while this case was
+     * open: there is nothing left to do on it (owner's feedback, 2026-12-21:
+     * a delivered order kept an overdue case). Cancelled is resolved, as the
+     * sync always did; delivered or returned is closed as expired, because
+     * nobody worked it, and the ending is recorded beside it, never as the
+     * case's own result (§2.2).
+     */
+    public function closeBecauseOrderEnded(LifecycleState $ending, int $nowMillis): void
+    {
+        $this->orderTerminalState = $ending;
+        if ($ending === LifecycleState::ORDER_CANCELLED) {
+            $this->resolve('system', 'order cancelled in Pancake', $nowMillis);
+
+            return;
+        }
+        $words = match ($ending) {
+            LifecycleState::DELIVERED, LifecycleState::RTS_PREVENTED => 'order delivered',
+            LifecycleState::RTS => 'order returned to us',
+            default => 'order ended',
+        };
+        $this->transitionTo(InterventionStatus::EXPIRED, $nowMillis, 'system', $words . ': closed by itself');
+        $this->outcome = $words . ': closed by itself';
+        $this->resolvedAtMillis = $nowMillis;
+        $this->resolvedBy = 'system';
     }
 
     /**

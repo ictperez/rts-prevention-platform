@@ -1269,3 +1269,44 @@ installing the zip.
   that part of Automations.
 
 Nothing to run on the server beyond installing the zip.
+
+### 10.23 Owner's feedback of 2026-12-21
+
+- **Conversation on the order page.** "Texts to the customer" is now **Conversation**: the
+  customer's texts and ours, oldest first, each with its date and time. The customer's texts sit
+  on the left with a dark edge and a "Customer" label; ours sit on the right and say what they were
+  (automatic text, confirmation request, address check, saved text, staff reply). **Open messages**
+  is still there.
+- **The to-do quotes the customer.** Under "Reply to …" the customer's latest text is shown in one
+  or two lines (cut with "...") with when it came in.
+- **A name on every row.** Names were missing because the screens loaded only the first 500
+  customers in alphabetical order; a customer further down showed as a blank or "a customer". The
+  names were in the platform all along (Pancake sends them). Every screen now looks the customer up
+  by id. A customer with no name shows the masked number and "(no name on record)".
+- **Case reasons are listed once** ("Did not order", not "Did not order, Did not order").
+- **Priority customers.** A customer with at least one delivered order is a priority customer
+  automatically. A switch on the customer page and on their Messages page sets it on or off by hand
+  (`AGENT` and up, logged as `CUSTOMER_PRIORITY`), and **Use automatic** gives the choice back.
+  A star badge shows on the dashboard to-do, Messages, Orders and Customers, and each of those lists
+  can show priority customers only. Priority never changes risk, texts or who is texted.
+- **Search the words of texts.** Messages has a **Words in a text** box that searches the customer's
+  texts and ours, and **When** (Today, Yesterday, Last 7 days, Between dates), which can be used
+  with the words or on their own. Each row shows the matching text with the words highlighted and
+  opens the conversation. The **Search** box in the menu still suggests stores, order numbers,
+  names, products, cities and waybills; it does not search the words of texts.
+- **First text wording.** The item ("(1 item)") is no longer in the first text, and the closing
+  asks about the address alone: "Kung may itatama sa address, i-reply lang po ang kumpletong
+  address." / "If your address needs correcting, just reply with the complete address." `install`
+  makes this change **once** to both wordings, including wordings staff edited (the owner asked for
+  every store and language), as a new version by `system`; a wording written after that is left as
+  written. A space before a full stop or comma ("order 1234 .") is removed from every text before
+  it goes. Texts still waiting to go are put in the new wording by `install` and every sync.
+- **Shipped orders.** A cancel request or "did not order" on an order that is already with J&T no
+  longer says "Cancel in Pancake POS before it ships": the step and the to-do say to call the
+  customer and ask J&T to stop the delivery and return it.
+- **Cases close themselves** once their order is delivered, returned or cancelled (closed as
+  expired, with the ending noted; nobody's work is claimed). `install` closes the ones already
+  left open and prints how many.
+
+Nothing to run on the server beyond installing the zip; `install` does the wording change and the
+case clean-up.

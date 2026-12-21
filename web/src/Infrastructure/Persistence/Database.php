@@ -93,6 +93,7 @@ final class Database
             ],
             'customers' => [
                 'text_language' => 'TEXT NULL',
+                'priority' => 'INTEGER NULL',
             ],
         ];
 
@@ -128,7 +129,8 @@ final class Database
                 phone_e164 TEXT NOT NULL,
                 suppressed INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL,
-                text_language TEXT NULL
+                text_language TEXT NULL,
+                priority INTEGER NULL
             )',
 
             'CREATE TABLE IF NOT EXISTS orders (

@@ -99,6 +99,9 @@ final class TemplateRenderer
         // An optional variable that was absent can leave a doubled space or a
         // dangling separator. Tidying whitespace is presentation, not meaning.
         $body = trim((string) preg_replace('/[ \t]{2,}/', ' ', $body));
+        // A space left before a full stop or comma (a wording that once had
+        // "order {{order_number}} ." after an edit; owner, 2026-12-21) goes.
+        $body = (string) preg_replace('/ +([.,!?])/', '$1', $body);
 
         // Nothing may survive the substitution pass. This is the backstop: if
         // any brace remains here, something in the logic above is wrong and the

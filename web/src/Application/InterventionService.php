@@ -139,6 +139,49 @@ final class InterventionService
         return $intervention;
     }
 
+    /**
+     * Closes every open case of an order that has ended. Returns how many.
+     * Nothing happens for an order that is still open.
+     */
+    public function closeForEndedOrder(Order $order, int $nowMillis): int
+    {
+        if (!$order->lifecycleState->isTerminal()) {
+            return 0;
+        }
+        $closed = 0;
+        foreach ($this->interventions->forOrder($order->orderId) as $case) {
+            if ($case->isOpen()) {
+                $case->closeBecauseOrderEnded($order->lifecycleState, $nowMillis);
+                $this->interventions->save($case);
+                ++$closed;
+            }
+        }
+
+        return $closed;
+    }
+
+    /**
+     * Closes the open cases of every order that has already ended: run by
+     * `install`, for cases opened before this existed.
+     */
+    public function closeForEndedOrders(int $nowMillis): int
+    {
+        $closed = 0;
+        $seen = [];
+        foreach ($this->interventions->queue(5000) as $case) {
+            if (isset($seen[$case->orderId])) {
+                continue;
+            }
+            $seen[$case->orderId] = true;
+            $order = $this->orders->find($case->orderId);
+            if ($order !== null) {
+                $closed += $this->closeForEndedOrder($order, $nowMillis);
+            }
+        }
+
+        return $closed;
+    }
+
     public function fail(string $interventionId, string $actor, string $reason, int $nowMillis): ?RtsIntervention
     {
         $intervention = $this->interventions->find($interventionId);

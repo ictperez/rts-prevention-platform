@@ -35,28 +35,63 @@ final class MessageInbox
      * database so thousands of customers stay quick: only the rows shown are
      * read in detail.
      *
-     * @return array{rows: list<array{customer: Customer, lastAt: int, preview: string, fromCustomer: bool, lastStatus: string, bucket: string, queued: int, order: ?array{orderId: string, number: string, risk: \Rts\Domain\Order\RiskLevel}}>, counts: array<string,int>, total: int, page: int, pages: int}
+     * Filters (owner, 2026-12-21): `words` finds customers with a text, theirs
+     * or ours, containing those words; `from`/`to` (milliseconds) keep texts
+     * in that time; with either, each row shows the latest matching text.
+     * `prio` keeps priority customers only.
+     *
+     * @param array{words?:string, from?:?int, to?:?int, prio?:bool} $filter
+     * @return array{rows: list<array{customer: Customer, lastAt: int, preview: string, fromCustomer: bool, lastStatus: string, bucket: string, queued: int, priority: bool, hits: int, order: ?array{orderId: string, number: string, risk: \Rts\Domain\Order\RiskLevel}}>, counts: array<string,int>, total: int, page: int, pages: int, matching: bool}
      */
-    public function list(string $tab, string $search, int $page = 1): array
+    public function list(string $tab, string $search, int $page = 1, array $filter = []): array
     {
         $pdo = $this->app->db->pdo;
         [$searchSql, $searchArgs] = $this->searchFilter($search);
-        $base = "WITH last AS (
-                SELECT customer_id, MAX(at) AS last_at FROM (
-                    SELECT customer_id, created_at AS at FROM sms_outbox WHERE customer_id IS NOT NULL
-                    UNION ALL
-                    SELECT c.customer_id, m.created_at FROM conversation_messages m
-                      JOIN conversations c ON c.conversation_id = m.conversation_id
-                ) GROUP BY customer_id
+        $words = mb_strtolower(trim((string) ($filter['words'] ?? '')));
+        $from = $filter['from'] ?? null;
+        $to = $filter['to'] ?? null;
+        $matching = $words !== '' || $from !== null || $to !== null;
+        $prioSql = !empty($filter['prio']) ? ' AND ' . PriorityCustomers::sql('cu') : '';
+
+        // The texts that count: all of them, or those that match.
+        $cond = '';
+        $condArgs = [];
+        if ($words !== '') {
+            $cond .= " AND LOWER(body) LIKE ? ESCAPE '\\'";
+            $condArgs[] = '%' . addcslashes($words, '%_\\') . '%';
+        }
+        if ($from !== null) {
+            $cond .= ' AND created_at >= ?';
+            $condArgs[] = $from;
+        }
+        if ($to !== null) {
+            $cond .= ' AND created_at < ?';
+            $condArgs[] = $to;
+        }
+        $msgs = $matching
+            ? "SELECT customer_id, created_at AS at, body, 0 AS inbound, status FROM sms_outbox WHERE customer_id IS NOT NULL{$cond}
+               UNION ALL
+               SELECT c.customer_id, m.created_at, m.body, 1, '' FROM conversation_messages m
+                 JOIN conversations c ON c.conversation_id = m.conversation_id
+                WHERE m.direction = 'INBOUND'" . str_replace(['body', 'created_at'], ['m.body', 'm.created_at'], $cond)
+            : "SELECT customer_id, created_at AS at FROM sms_outbox WHERE customer_id IS NOT NULL
+               UNION ALL
+               SELECT c.customer_id, m.created_at FROM conversation_messages m
+                 JOIN conversations c ON c.conversation_id = m.conversation_id";
+        $msgArgs = $matching ? array_merge($condArgs, $condArgs) : [];
+        $prio = PriorityCustomers::sql('cu');
+        $base = "WITH msgs AS ({$msgs}), last AS (
+                SELECT customer_id, MAX(at) AS last_at, COUNT(*) AS hits FROM msgs GROUP BY customer_id
             ), base AS (
-                SELECT l.customer_id, l.last_at,
+                SELECT l.customer_id, l.last_at, l.hits, {$prio} AS prio,
                        EXISTS (SELECT 1 FROM conversations c WHERE c.customer_id = l.customer_id AND c.state IN ('OPEN', 'PENDING_STAFF')) AS attention,
                        (SELECT c.state FROM conversations c WHERE c.customer_id = l.customer_id ORDER BY c.updated_at DESC LIMIT 1) AS latest_state,
                        (SELECT COUNT(*) FROM sms_outbox o WHERE o.customer_id = l.customer_id AND o.status = 'QUEUED') AS queued,
                        (SELECT o.status FROM sms_outbox o WHERE o.customer_id = l.customer_id ORDER BY o.created_at DESC, o.rowid DESC LIMIT 1) AS last_out_status
                   FROM last l JOIN customers cu ON cu.customer_id = l.customer_id
-                 WHERE {$searchSql}
+                 WHERE {$searchSql}{$prioSql}
             )";
+        $args = array_merge($msgArgs, $searchArgs);
         $tabSql = [
             'all' => '1',
             'attention' => 'attention = 1',
@@ -69,7 +104,7 @@ final class MessageInbox
         $stmt = $pdo->prepare($base . " SELECT COUNT(*) AS n_all, COALESCE(SUM({$tabSql['attention']}), 0) AS n_attention,
                 COALESCE(SUM({$tabSql['waiting']}), 0) AS n_waiting, COALESCE(SUM({$tabSql['queued']}), 0) AS n_queued,
                 COALESCE(SUM({$tabSql['delivered']}), 0) AS n_delivered FROM base");
-        $stmt->execute($searchArgs);
+        $stmt->execute($args);
         $c = $stmt->fetch();
         $counts = ['all' => (int) $c['n_all'], 'attention' => (int) $c['n_attention'], 'waiting' => (int) $c['n_waiting'], 'queued' => (int) $c['n_queued'], 'delivered' => (int) $c['n_delivered']];
 
@@ -78,13 +113,15 @@ final class MessageInbox
         $page = min(max(1, $page), $pages);
         $stmt = $pdo->prepare($base . ' SELECT * FROM base WHERE ' . ($tabSql[$tab] ?? '1')
             . ' ORDER BY last_at DESC, customer_id LIMIT ' . self::PER_PAGE . ' OFFSET ' . (($page - 1) * self::PER_PAGE));
-        $stmt->execute($searchArgs);
+        $stmt->execute($args);
 
         $lastOut = $pdo->prepare('SELECT body, status, created_at FROM sms_outbox WHERE customer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1');
         $lastIn = $pdo->prepare(
             "SELECT m.body, m.created_at FROM conversation_messages m JOIN conversations c ON c.conversation_id = m.conversation_id
               WHERE c.customer_id = ? AND m.direction = 'INBOUND' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1",
         );
+        // With a filter, the latest text that matched it.
+        $lastMatch = $matching ? $pdo->prepare("WITH msgs AS ({$msgs}) SELECT body, inbound, status, at FROM msgs WHERE customer_id = ? ORDER BY at DESC LIMIT 1") : null;
         $lastOrder = $pdo->prepare('SELECT order_id, pancake_order_id, rts_risk_level FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1');
 
         $rows = [];
@@ -93,24 +130,36 @@ final class MessageInbox
             if ($customer === null) {
                 continue;
             }
-            $lastOut->execute([$customer->customerId]);
-            $out = $lastOut->fetch() ?: null;
-            $lastIn->execute([$customer->customerId]);
-            $in = $lastIn->fetch() ?: null;
+            if ($lastMatch !== null) {
+                $lastMatch->execute(array_merge($msgArgs, [$customer->customerId]));
+                $hit = $lastMatch->fetch() ?: ['body' => '', 'inbound' => 0, 'status' => ''];
+                $fromCustomer = (int) $hit['inbound'] === 1;
+                $preview = (string) $hit['body'];
+                $lastStatus = $fromCustomer ? '' : (string) $hit['status'];
+            } else {
+                $lastOut->execute([$customer->customerId]);
+                $out = $lastOut->fetch() ?: null;
+                $lastIn->execute([$customer->customerId]);
+                $in = $lastIn->fetch() ?: null;
+                $fromCustomer = $in !== null && ($out === null || (int) $in['created_at'] >= (int) $out['created_at']);
+                $latest = $fromCustomer ? $in : $out;
+                $preview = (string) ($latest['body'] ?? '');
+                $lastStatus = $fromCustomer ? '' : (string) ($out['status'] ?? '');
+            }
             $lastOrder->execute([$customer->customerId]);
             $o = $lastOrder->fetch() ?: null;
-            $fromCustomer = $in !== null && ($out === null || (int) $in['created_at'] >= (int) $out['created_at']);
-            $latest = $fromCustomer ? $in : $out;
 
             $rows[] = [
                 'customer' => $customer,
                 'lastAt' => (int) $r['last_at'],
-                'preview' => (string) ($latest['body'] ?? ''),
+                'preview' => $preview,
                 'fromCustomer' => $fromCustomer,
-                'lastStatus' => $fromCustomer ? '' : (string) ($out['status'] ?? ''),
+                'lastStatus' => $lastStatus,
                 'bucket' => (int) $r['attention'] === 1 ? 'attention'
                     : ($r['latest_state'] === null ? 'none' : ($r['latest_state'] === ConversationState::PENDING_CUSTOMER->value ? 'waiting' : 'done')),
                 'queued' => (int) $r['queued'],
+                'priority' => (int) $r['prio'] === 1,
+                'hits' => (int) $r['hits'],
                 'order' => $o === null ? null : [
                     'orderId' => (string) $o['order_id'],
                     'number' => (string) ($o['pancake_order_id'] ?? $o['order_id']),
@@ -119,7 +168,7 @@ final class MessageInbox
             ];
         }
 
-        return ['rows' => $rows, 'counts' => $counts, 'total' => $total, 'page' => $page, 'pages' => $pages];
+        return ['rows' => $rows, 'counts' => $counts, 'total' => $total, 'page' => $page, 'pages' => $pages, 'matching' => $matching];
     }
 
     /** @return array{0: string, 1: list<string>} name, order number, or the last digits of the phone */
@@ -193,6 +242,35 @@ final class MessageInbox
             'items' => $items,
             'order' => $orderId !== null ? $this->app->orders->find((string) $orderId) : null,
         ];
+    }
+
+    /**
+     * Both sides of one order's texts, oldest first (owner, 2026-12-21: the
+     * order page shows the customer's replies too). Our texts are the ones
+     * made for this order; the customer's are those in a conversation about
+     * this order, or about no order in particular.
+     *
+     * @return list<array{at:int, in:bool, message?:\Rts\Domain\Conversation\ConversationMessage, row?:array<string,mixed>}>
+     */
+    public function forOrder(string $customerId, string $orderId): array
+    {
+        $items = [];
+        foreach ($this->conversationsOf($customerId) as $c) {
+            if ($c->orderId !== null && $c->orderId !== $orderId) {
+                continue;
+            }
+            foreach ($this->app->conversations->messages($c->conversationId) as $m) {
+                if ($m->isInbound()) {
+                    $items[] = ['at' => $m->createdAtMillis, 'in' => true, 'message' => $m];
+                }
+            }
+        }
+        foreach ($this->app->messages->outboxForOrder($orderId) as $row) {
+            $items[] = ['at' => (int) $row['created_at'], 'in' => false, 'row' => $row];
+        }
+        usort($items, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+
+        return $items;
     }
 
     /** @return list<Conversation> newest first */

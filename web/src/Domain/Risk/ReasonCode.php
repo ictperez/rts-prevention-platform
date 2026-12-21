@@ -83,8 +83,23 @@ enum ReasonCode: string
      * The platform never writes to Pancake (PANCAKE_ALLOW_WRITES is closed),
      * so a step that changes the order says to do it in Pancake.
      */
-    public function nextStep(): string
+    public function nextStep(bool $shipped = false): string
     {
+        // Once the parcel is with J&T there is nothing to cancel or hold in
+        // Pancake: the step is with the customer and the courier (owner's
+        // feedback, 2026-12-21).
+        if ($shipped) {
+            $afterShipping = match ($this) {
+                self::CANCELLATION_REQUESTED => 'It has shipped: call the customer, then ask J&T to stop the delivery and return it.',
+                self::DID_NOT_ORDER => 'It has shipped: ask J&T to stop the delivery and return it.',
+                self::ADDRESS_CORRECTION_PENDING => 'It has shipped: decide on the new address in Corrections and tell J&T.',
+                default => null,
+            };
+            if ($afterShipping !== null) {
+                return $afterShipping;
+            }
+        }
+
         return match ($this) {
             self::NOT_CONFIRMED => 'Ask the customer to confirm the order.',
             self::INVALID_PHONE => 'Call the number. If it is wrong, fix it in Pancake.',

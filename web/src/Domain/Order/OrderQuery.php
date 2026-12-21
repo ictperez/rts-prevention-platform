@@ -76,6 +76,8 @@ final readonly class OrderQuery
         public string $sort = 'newest',
         public int $page = 1,
         public bool $needsAction = false,
+        /** priority customers only (owner, 2026-12-21) */
+        public bool $priority = false,
     ) {
     }
 
@@ -104,6 +106,7 @@ final readonly class OrderQuery
             sort: array_key_exists($str('sort'), self::SORTS) ? $str('sort') : 'newest',
             page: max(1, min(1000, (int) $str('page'))),
             needsAction: $str('attention') === '1',
+            priority: $str('prio') === '1',
         );
     }
 
@@ -119,6 +122,7 @@ final readonly class OrderQuery
             'to' => $this->to,
             'sort' => $this->sort === 'newest' ? '' : $this->sort,
             'attention' => $this->needsAction ? '1' : '',
+            'prio' => $this->priority ? '1' : '',
             'page' => '',
         ];
         foreach ($changes as $k => $v) {
@@ -150,6 +154,6 @@ final readonly class OrderQuery
 
     public function isFiltered(): bool
     {
-        return $this->search !== '' || $this->risk !== [] || $this->store !== '' || $this->from !== '' || $this->to !== '' || $this->needsAction;
+        return $this->search !== '' || $this->risk !== [] || $this->store !== '' || $this->from !== '' || $this->to !== '' || $this->needsAction || $this->priority;
     }
 }

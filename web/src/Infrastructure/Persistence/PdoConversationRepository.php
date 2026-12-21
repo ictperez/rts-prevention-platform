@@ -189,6 +189,24 @@ final class PdoConversationRepository implements ConversationRepository
         return array_map($this->hydrateMessage(...), $stmt->fetchAll());
     }
 
+    public function latestInbound(array $conversationIds): array
+    {
+        $latest = [];
+        foreach (array_chunk(array_values(array_unique($conversationIds)), 400) as $chunk) {
+            $stmt = $this->db->pdo->prepare(
+                "SELECT conversation_id, body, created_at FROM conversation_messages
+                 WHERE direction = 'INBOUND' AND conversation_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')
+                 ORDER BY created_at ASC',
+            );
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll() as $row) {
+                $latest[(string) $row['conversation_id']] = ['body' => (string) $row['body'], 'at' => (int) $row['created_at']];
+            }
+        }
+
+        return $latest;
+    }
+
     private function riskCodeOf(ConversationMessage $m): ?string
     {
         return $m->classification?->primaryIntent->reasonCode()?->value;

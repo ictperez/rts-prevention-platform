@@ -4,13 +4,14 @@ $finished = $stats['delivered'] + $stats['returned'];
 <div class="crumb"><a href="/customers"><?= T::icon('back') ?> Customers</a></div>
 <div class="page-head">
   <div>
-    <h1><?= T::e($customer->name) ?></h1>
+    <h1><?= T::e(\Rts\Application\Controllers::customerLabel($customer)) ?></h1>
     <div class="row-gap head-chips">
       <span class="chip"><?= T::icon('phone') ?> <?= T::e($customer->maskedPhone()) ?></span>
       <?= $customer->suppressed ? '<span class="chip bad">Asked not to be texted</span>' : '<span class="chip ok">Can be texted</span>' ?>
       <span class="chip mute">Customer since <?= T::e(T::date($stats['since'])) ?></span>
     </div>
   </div>
+  <?= T::render('_priority', ['priority' => $priority, 'customerId' => $customer->customerId, 'back' => '/customers/' . rawurlencode($customer->customerId), 'canAct' => $canAct]) ?>
 </div>
 
 <div class="tiles five">

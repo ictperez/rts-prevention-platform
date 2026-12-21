@@ -81,7 +81,8 @@ final class TemplateRendererTest extends TestCase
         );
 
         self::assertTrue($result->ok, $result->failureReason);
-        foreach (['VELOTIX', 'Maria Santos', 'ord_5001', 'Wireless earbuds', 'PHP 1250.00', 'Makati', 'HELP'] as $expected) {
+        // The item summary left the first text on 2026-12-21 (owner).
+        foreach (['VELOTIX', 'Maria Santos', 'ord_5001', 'PHP 1250.00', 'Makati', 'HELP'] as $expected) {
             self::assertStringContainsString($expected, $result->body, $expected);
         }
     }
@@ -284,9 +285,21 @@ final class TemplateRendererTest extends TestCase
         // Escaping here would put "&amp;" in front of a customer.
         $result = $this->renderer->render(
             OrderConfirmationTemplate::default(self::NOW),
-            $this->confirmationValues(['item_summary' => 'Salt & pepper set']),
+            $this->confirmationValues(['customer_name' => 'Salt & Pepper']),
         );
 
-        self::assertStringContainsString('Salt & pepper set', $result->body);
+        self::assertStringContainsString('Salt & Pepper', $result->body);
+    }
+
+    #[Test]
+    public function a_space_before_a_full_stop_never_reaches_the_customer(): void
+    {
+        // Owner, 2026-12-21: an edited wording left a space before a full stop ("order 1234 .").
+        $template = OrderConfirmationTemplate::default(self::NOW)
+            ->withBody('{{store_name}}: order {{order_number}} . Salamat po , {{customer_name}} !', 'staff', self::NOW);
+        $result = $this->renderer->render($template, $this->confirmationValues());
+
+        self::assertTrue($result->ok, $result->failureReason);
+        self::assertSame('VELOTIX: order ord_5001. Salamat po, Maria Santos!', $result->body);
     }
 }

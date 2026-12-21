@@ -179,6 +179,10 @@ foreach ($counts as $n) {
   .task-main:hover { color: var(--text); text-decoration: none; }
   .task-main:hover .task-title { color: var(--teal); }
   .task-title { display: block; font-weight: 600; }
+  .task-quote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; color: var(--text); margin: 2px 0 1px; overflow-wrap: anywhere; }
+  .task-quote .muted { font-size: 12.5px; }
+  .prio { display: inline-flex; align-items: center; gap: 3px; vertical-align: 1px; padding: 1px 8px 1px 6px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .prio svg { width: 12px; height: 12px; fill: currentColor; }
   .task-meta { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
   .urgent-word { color: var(--bad); font-weight: 600; }
   .task-btn { flex: 0 0 auto; }
@@ -361,7 +365,9 @@ foreach ($counts as $n) {
   .thread { display: flex; flex-direction: column; gap: 12px; }
   .bubble { max-width: min(86%, 680px); padding: 11px 14px; border-radius: 16px; font-size: 15px; line-height: 1.5; word-wrap: break-word; }
   .bubble .meta { font-size: 12px; color: var(--faint); margin-top: 5px; }
-  .bubble.in { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .bubble .who { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+  .bubble .who svg { width: 13px; height: 13px; }
+  .bubble.in { align-self: flex-start; background: #fff; box-shadow: inset 3px 0 0 var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
   .bubble.out { align-self: flex-end; background: var(--teal-soft); border: 1px solid #A7DCD3; border-bottom-right-radius: 4px; }
   .bubble.out.held { background: var(--soft); border-style: dashed; border-color: var(--line-2); }
   details.more { margin-top: 8px; font-size: 14px; }
@@ -456,6 +462,16 @@ foreach ($counts as $n) {
   .private-row p { margin: 2px 0 0; }
   /* ---- on/off switch: a one-button form, no script ---- */
   .toggle-form { margin: 0; flex: none; }
+  .msg-filters { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1.2fr); gap: 12px 14px; align-items: end; }
+  .msg-filters input[type=search], .msg-filters select, .msg-filters input[type=date] { width: 100%; min-width: 0; }
+  .msg-filters .mf-prio { grid-column: 1 / 3; align-self: center; margin: 0; }
+  .msg-filters .mf-go { grid-column: 3 / 5; justify-content: flex-end; }
+  @media (max-width: 899px) { .msg-filters { grid-template-columns: 1fr 1fr; } .msg-filters .mf-wide, .msg-filters .mf-dates { grid-column: 1 / -1; } .msg-filters .mf-prio { grid-column: 1 / -1; } .msg-filters .mf-go { grid-column: 1 / -1; justify-content: flex-start; } }
+  mark { background: #FEF08A; color: inherit; padding: 0 1px; border-radius: 3px; }
+  .prio-box { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .prio-label { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px; }
+  .prio-label svg { width: 15px; height: 15px; fill: #F59E0B; color: #F59E0B; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--teal); cursor: pointer; font: inherit; text-decoration: underline; }
   .toggle-wrap { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px; margin: 0; cursor: pointer;
                  font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-3); min-height: 44px; }
   .toggle-wrap.is-locked { cursor: default; opacity: .75; }

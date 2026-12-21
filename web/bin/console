@@ -47,6 +47,11 @@ switch ($command) {
         if (($cleaned = $app->stores->normalizeLegacyKeys()) > 0) {
             echo "store sources: older kinds (order source ids, UTM, ads) cleared; account names kept as page names\n";
         }
+        // Cases on orders that were delivered, returned or cancelled while
+        // still open (owner's feedback, 2026-12-21).
+        if (($closedCases = $app->interventionService->closeForEndedOrders($now)) > 0) {
+            echo "cases: {$closedCases} closed because their order was delivered, returned or cancelled\n";
+        }
         echo queuedTextsLine($app->queuedTexts->refresh($now), true);
         echo "schema applied, default template and automation present\n";
         break;

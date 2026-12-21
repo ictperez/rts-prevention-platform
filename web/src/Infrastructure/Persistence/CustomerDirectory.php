@@ -24,6 +24,7 @@ final class CustomerDirectory
         'risk' => 'At risk now',
         'returned' => 'Returned before',
         'repeat' => 'Ordered 2+ times',
+        'priority' => 'Priority',
         'optout' => 'Asked not to be texted',
     ];
 
@@ -31,7 +32,10 @@ final class CustomerDirectory
 
     private const OPEN = "o.lifecycle_state NOT IN ('DELIVERED','RTS','RTS_PREVENTED','ORDER_CANCELLED')";
 
-    private const STATS_SQL = "SELECT c.customer_id, c.name, c.phone_e164, c.suppressed, c.created_at,
+    /** A priority customer, on a row of STATS_SQL (owner, 2026-12-21; see PrioritySql). */
+    private const PRIORITY = '(priority_choice = 1 OR (priority_choice IS NULL AND delivered > 0))';
+
+    private const STATS_SQL = "SELECT c.customer_id, c.name, c.phone_e164, c.suppressed, c.created_at, c.priority AS priority_choice,
             COUNT(o.order_id) AS orders,
             COALESCE(SUM(CASE WHEN o.order_id IS NOT NULL AND " . self::OPEN . " THEN 1 ELSE 0 END), 0) AS open_orders,
             COALESCE(SUM(CASE WHEN o.lifecycle_state IN ('DELIVERED','RTS_PREVENTED') THEN 1 ELSE 0 END), 0) AS delivered,
@@ -59,10 +63,10 @@ final class CustomerDirectory
         [$where, $args] = $this->searchClause($search);
         $base = self::STATS_SQL . " $where GROUP BY c.customer_id";
 
-        $counts = ['' => 0, 'open' => 0, 'risk' => 0, 'returned' => 0, 'repeat' => 0, 'optout' => 0];
+        $counts = ['' => 0, 'open' => 0, 'risk' => 0, 'returned' => 0, 'repeat' => 0, 'priority' => 0, 'optout' => 0];
         $stmt = $this->db->pdo->prepare(
             "SELECT COUNT(*) AS a, SUM(open_orders > 0) AS open, SUM(risk_rank >= 2) AS risk, SUM(returned > 0) AS returned,
-                SUM(orders >= 2) AS rep, SUM(suppressed = 1) AS optout FROM ($base)",
+                SUM(orders >= 2) AS rep, SUM(" . self::PRIORITY . ") AS prio, SUM(suppressed = 1) AS optout FROM ($base)",
         );
         $stmt->execute($args);
         $r = $stmt->fetch() ?: [];
@@ -71,6 +75,7 @@ final class CustomerDirectory
         $counts['risk'] = (int) ($r['risk'] ?? 0);
         $counts['returned'] = (int) ($r['returned'] ?? 0);
         $counts['repeat'] = (int) ($r['rep'] ?? 0);
+        $counts['priority'] = (int) ($r['prio'] ?? 0);
         $counts['optout'] = (int) ($r['optout'] ?? 0);
 
         $having = match ($filter) {
@@ -78,6 +83,7 @@ final class CustomerDirectory
             'risk' => 'WHERE risk_rank >= 2',
             'returned' => 'WHERE returned > 0',
             'repeat' => 'WHERE orders >= 2',
+            'priority' => 'WHERE ' . self::PRIORITY,
             'optout' => 'WHERE suppressed = 1',
             default => '',
         };
@@ -142,6 +148,7 @@ final class CustomerDirectory
             'currency' => (string) ($r['currency'] ?? 'PHP'),
             'lastOrderAt' => $r['last_order_at'] === null ? null : (int) $r['last_order_at'],
             'riskNow' => $levels[(int) $r['risk_rank']] ?? 'NONE',
+            'priority' => $r['priority_choice'] !== null ? (int) $r['priority_choice'] === 1 : (int) $r['delivered'] > 0,
         ];
     }
 }

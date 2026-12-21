@@ -1,7 +1,10 @@
 <?php use Rts\Infrastructure\Http\Template as T;
 $statusTone = static fn (string $s): string => match ($s) { 'DELIVERED', 'SENT' => 'ok', 'QUEUED' => 'warm', 'SEND_FAILED', 'EXPIRED', 'CANCELLED' => 'bad', default => '' };
-$link = static function (array $changes) use ($tab, $search, $list): string {
-    $q = array_filter(array_merge(['show' => $tab !== 'all' ? $tab : null, 'q' => $search !== '' ? $search : null, 'page' => $list['page'] > 1 ? $list['page'] : null], $changes),
+$keep = ['words' => $filter['words'], 'when' => $filter['when'] !== 'range' ? $filter['when'] : null,
+    'from' => $filter['when'] === 'range' ? $filter['fromDate'] : null, 'to' => $filter['when'] === 'range' ? $filter['toDate'] : null, 'prio' => $filter['prio'] ? '1' : null];
+$filtered = $filter['words'] !== '' || $filter['when'] !== '' || $filter['prio'];
+$link = static function (array $changes) use ($tab, $search, $list, $keep): string {
+    $q = array_filter(array_merge(['show' => $tab !== 'all' ? $tab : null, 'q' => $search !== '' ? $search : null] + $keep + ['page' => $list['page'] > 1 ? $list['page'] : null], $changes),
         static fn ($v): bool => $v !== null && $v !== '' && $v !== 1);
 
     return '/messages' . ($q !== [] ? '?' . http_build_query($q) : '');
@@ -20,13 +23,33 @@ $rows = $list['rows']; ?>
 </nav>
 
 <div class="card">
-  <form method="get" action="/messages" class="find-row" role="search">
+  <form method="get" action="/messages" class="msg-filters" role="search">
     <?php if ($tab !== 'all'): ?><input type="hidden" name="show" value="<?= T::e($tab) ?>"><?php endif; ?>
-    <label class="field" for="msg-q">Find a customer</label>
-    <div class="row-gap" style="flex-wrap:nowrap">
-      <input id="msg-q" type="search" name="q" value="<?= T::e($search) ?>" placeholder="Name, order number, or last 4 digits of the phone" style="flex:1;min-width:0">
+    <div class="mf-field mf-wide">
+      <label class="field" for="msg-q">Customer</label>
+      <input id="msg-q" type="search" name="q" value="<?= T::e($search) ?>" placeholder="Name, order number, or last 4 digits of the phone">
+    </div>
+    <div class="mf-field mf-wide">
+      <label class="field" for="msg-words">Words in a text</label>
+      <input id="msg-words" type="search" name="words" maxlength="60" value="<?= T::e($filter['words']) ?>" placeholder="e.g. cancel, address, order ulit">
+    </div>
+    <div class="mf-field">
+      <label class="field" for="msg-when">When</label>
+      <select id="msg-when" name="when">
+        <?php foreach (['' => 'Any time', 'today' => 'Today', 'yesterday' => 'Yesterday', '7d' => 'Last 7 days', 'range' => 'Between dates'] as $k => $label): ?>
+          <option value="<?= T::e($k) ?>" <?= $filter['when'] === $k ? 'selected' : '' ?>><?= T::e($label) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="mf-field mf-dates">
+      <label class="field" for="msg-from">From <span class="muted tiny">(between dates)</span></label>
+      <span class="row-gap" style="flex-wrap:nowrap;gap:6px"><input id="msg-from" type="date" name="from" value="<?= T::e($filter['fromDate']) ?>" aria-label="From date">
+        <input type="date" name="to" value="<?= T::e($filter['toDate']) ?>" aria-label="To date"></span>
+    </div>
+    <label class="check mf-prio"><input type="checkbox" name="prio" value="1" <?= $filter['prio'] ? 'checked' : '' ?>> <span class="prio-label"><?= T::icon('star') ?>Priority only</span></label>
+    <div class="mf-go row-gap" style="flex-wrap:nowrap">
       <button class="btn primary" type="submit"><?= T::icon('search') ?>Search</button>
-      <?php if ($search !== ''): ?><a class="btn" href="<?= T::e($link(['q' => null, 'page' => null])) ?>">Clear</a><?php endif; ?>
+      <?php if ($search !== '' || $filtered): ?><a class="btn" href="<?= T::e('/messages' . ($tab !== 'all' ? '?show=' . $tab : '')) ?>">Clear</a><?php endif; ?>
     </div>
   </form>
 </div>
@@ -38,7 +61,7 @@ $rows = $list['rows']; ?>
   $phone = $outbox['phone']; ?>
 <div class="card flush">
 <?php if ($outbox['rows'] === []): ?>
-  <div class="empty"><?= $search !== '' ? '<strong>No match</strong>Try another name or order number.' : '<strong>Outbox is empty</strong>Every text has gone.' ?></div>
+  <div class="empty"><?= $search !== '' || $filtered ? '<strong>No match</strong>Try other words, another time, or another name.' : '<strong>Outbox is empty</strong>Every text has gone.' ?></div>
 <?php else: ?>
   <form method="post" action="/messages/outbox">
     <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($link([])) ?>"><input type="hidden" name="q" value="<?= T::e($search) ?>">
@@ -87,19 +110,21 @@ $rows = $list['rows']; ?>
 <?php else: ?>
 <div class="card flush">
 <?php if ($rows === []): ?>
-  <div class="empty"><?= $search !== '' ? '<strong>No match</strong>Try another name or order number.'
+  <div class="empty"><?= $search !== '' || $filtered ? '<strong>No match</strong>Try other words, another time, or another name.'
     : ($tab === 'attention' ? '<strong>All answered</strong>No customer is waiting for a reply.' : '<strong>Nothing here</strong>') ?></div>
 <?php else: ?>
   <div class="table-wrap"><table class="rtable click msg-table">
-    <tr class="head"><th>Customer</th><th>Order</th><th>Last text</th><th>Status</th><th>When</th></tr>
+    <tr class="head"><th>Customer</th><th>Order</th><th><?= $list['matching'] ? 'Matching text' : 'Last text' ?></th><th>Status</th><th>When</th></tr>
     <?php foreach ($rows as $r): $c = $r['customer']; ?>
       <tr class="<?= $r['bucket'] === 'attention' ? 'unread' : '' ?>">
-        <td class="lead"><a class="row" href="<?= T::e($link(['c' => $c->customerId])) ?>"><?= T::e($c->name) ?></a>
+        <td class="lead"><a class="row" href="<?= T::e($link(['c' => $c->customerId])) ?>"><?= T::e(\Rts\Application\Controllers::customerLabel($c)) ?></a>
+          <?php if ($r['priority']): ?> <span class="prio" title="Priority customer"><?= T::icon('star') ?>Priority</span><?php endif; ?>
           <div class="muted tiny"><?= T::e($c->maskedPhone()) ?></div></td>
         <td data-label="Order" class="nowrap">
           <?php if ($r['order'] !== null): ?><a href="/orders/<?= T::e($r['order']['orderId']) ?>"><?= T::e($r['order']['number']) ?></a> <?= T::risk($r['order']['risk']) ?>
           <?php else: ?><span class="muted">none</span><?php endif; ?></td>
-        <td data-label="Last text" class="msg-preview"><?= $r['fromCustomer'] ? '<span class="from">Customer:</span> ' : '<span class="muted">You:</span> ' ?><?= T::e(mb_strimwidth($r['preview'], 0, 60, '…')) ?></td>
+        <td data-label="<?= $list['matching'] ? 'Found' : 'Last text' ?>" class="msg-preview"><?= $r['fromCustomer'] ? '<span class="from">Customer:</span> ' : '<span class="muted">You:</span> ' ?><?= $list['matching'] ? T::highlight($r['preview'], $filter['words'], 80) : T::e(mb_strimwidth($r['preview'], 0, 60, '…')) ?>
+          <?php if ($list['matching'] && $r['hits'] > 1): ?><span class="muted tiny"> · <?= (int) $r['hits'] ?> matching texts</span><?php endif; ?></td>
         <td data-label="Status"><span class="row-gap" style="gap:4px">
           <?php if ($r['bucket'] === 'attention'): ?><span class="chip warm">Needs reply</span>
           <?php elseif ($r['bucket'] === 'waiting'): ?><span class="chip info">Waiting on customer</span><?php endif; ?>

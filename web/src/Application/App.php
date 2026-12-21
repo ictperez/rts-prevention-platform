@@ -120,6 +120,7 @@ final class App
 
     /** The Messages screen: every customer's texts, both ways. */
     public readonly MessageInbox $inbox;
+    public readonly PriorityCustomers $priority;
     public readonly SmartSearch $search;
     public readonly \Rts\Infrastructure\Persistence\CustomerDirectory $customerDirectory;
     public readonly \Rts\Infrastructure\Persistence\RemovedDefaults $removedDefaults;
@@ -286,6 +287,7 @@ final class App
         $this->queuedTexts = new QueuedTexts($this);
         $this->firstTexts = new FirstTexts($this);
         $this->inbox = new MessageInbox($this);
+        $this->priority = new PriorityCustomers($this);
         $this->gatewayHttp = new GatewayHttp(
             $this->gatewayApi,
             $this->gatewayTraffic,

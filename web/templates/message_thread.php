@@ -3,15 +3,19 @@ $canAct = isset($staffRole) && $staffRole->canAct();
 $sending = !empty($gates['SMS_ALLOW_SEND']);
 $stateWords = ['OPEN' => 'Needs reply', 'PENDING_STAFF' => 'Needs reply', 'PENDING_CUSTOMER' => 'Waiting on customer', 'RESOLVED' => 'Done'];
 $statusTone = static fn (string $s): string => match ($s) { 'DELIVERED', 'SENT' => 'ok', 'QUEUED' => 'warm', 'SEND_FAILED', 'EXPIRED', 'CANCELLED' => 'bad', default => '' };
-$listQuery = array_filter(['show' => $tab !== 'all' ? $tab : null, 'q' => $search !== '' ? $search : null, 'page' => $page > 1 ? $page : null], static fn ($v): bool => $v !== null);
+$listQuery = array_filter(['show' => $tab !== 'all' ? $tab : null, 'q' => $search !== '' ? $search : null,
+    'words' => $filter['words'] !== '' ? $filter['words'] : null, 'when' => in_array($filter['when'], ['today', 'yesterday', '7d'], true) ? $filter['when'] : null,
+    'from' => $filter['when'] === 'range' && $filter['fromDate'] !== '' ? $filter['fromDate'] : null, 'to' => $filter['when'] === 'range' && $filter['toDate'] !== '' ? $filter['toDate'] : null,
+    'prio' => $filter['prio'] ? '1' : null, 'page' => $page > 1 ? $page : null], static fn ($v): bool => $v !== null);
+$mark = static fn (string $body): string => $filter['words'] !== '' ? T::highlight($body, $filter['words'], 100000) : T::e($body);
 $listLink = '/messages' . ($listQuery !== [] ? '?' . http_build_query($listQuery) : '');
 $customer = $thread['customer'];
 $conversation = $thread['active'];
-$back = '/messages?' . http_build_query(array_filter(['c' => $customer->customerId, 'conv' => $conversation?->conversationId] + $listQuery, static fn ($v): bool => $v !== null && $v !== '')); ?>
+$back = '/messages?' . http_build_query(array_filter(['c' => $customer->customerId, 'conv' => $conversation?->conversationId] + $listQuery, static fn ($v): bool => $v !== null && $v !== ''), '', '&', PHP_QUERY_RFC3986); ?>
 <div class="crumb"><a href="<?= T::e($listLink) ?>"><?= T::icon('back') ?>All messages</a></div>
 <div class="page-head">
   <div>
-    <h1><?= T::e($customer->name) ?></h1>
+    <h1><?= T::e(\Rts\Application\Controllers::customerLabel($customer)) ?></h1>
   </div>
   <p class="sub row-gap">
     <span class="muted"><?= T::e($customer->maskedPhone()) ?></span>
@@ -21,6 +25,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
       <?php if ($conversation->assignee !== null): ?><span class="muted small">handled by <?= T::e($conversation->assignee) ?></span><?php endif; ?>
     <?php endif; ?>
     <a class="small" href="/customers/<?= T::e(rawurlencode($customer->customerId)) ?>">Customer page</a>
+    <?= T::render('_priority', ['priority' => $priority, 'customerId' => $customer->customerId, 'back' => $back, 'canAct' => $canAct]) ?>
   </p>
 </div>
 
@@ -51,7 +56,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
         <?php foreach ($thread['items'] as $item): ?>
           <?php if ($item['in']): $m = $item['message']; ?>
             <div class="bubble in">
-              <?= T::e($m->body) ?>
+              <?= $mark($m->body) ?>
               <div class="meta">Customer · <?= T::e(T::time($m->createdAtMillis)) ?></div>
               <?php if ($m->classification !== null): $c = $m->classification; ?>
                 <div class="small" style="margin-top:6px"><span class="chip <?= $c->requiresHuman() ? 'warm' : 'teal' ?>"><?= T::e($c->primaryIntent->describe()) ?></span></div>
@@ -80,7 +85,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
           <?php else: $row = $item['row']; $status = (string) $row['status']; $held = in_array($status, ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true);
             $id = (string) $row['message_id']; ?>
             <div class="bubble out <?= $held ? 'held' : '' ?>">
-              <?= T::e($row['body']) ?>
+              <?= $mark((string) $row['body']) ?>
               <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_ADDRCHECK_') ? 'Address check' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text'))) ?>
                 <?php if ($row['order_id'] !== null && $row['order_id'] !== ($order?->orderId)): ?>· another order<?php endif; ?>
                 · <?= T::e(T::time((int) $row['created_at'])) ?> · <strong class="st-<?= T::e($statusTone($status)) ?>"><?= T::e(T::words($status)) ?></strong>

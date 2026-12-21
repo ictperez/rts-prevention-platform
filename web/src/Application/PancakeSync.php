@@ -437,16 +437,12 @@ final class PancakeSync
             $nowMillis,
         ));
 
-        // A cancelled order needs no more work: its open cases are closed,
-        // so it leaves the to-do (owner, 2026-12-15).
+        // An order that has ended needs no more work: its open cases are
+        // closed, so it leaves the to-do and the Cases list (cancelled: owner,
+        // 2026-12-15; delivered or returned: owner's feedback, 2026-12-21).
         $now = $this->app->orders->find($order->orderId);
-        if ($now !== null && $now->lifecycleState === LifecycleState::ORDER_CANCELLED) {
-            foreach ($this->app->interventions->forOrder($order->orderId) as $case) {
-                if ($case->isOpen()) {
-                    $case->resolve('pancake-sync', 'order cancelled in Pancake', $nowMillis);
-                    $this->app->interventions->save($case);
-                }
-            }
+        if ($now !== null) {
+            $this->app->interventionService->closeForEndedOrder($now, $nowMillis);
         }
     }
 

@@ -17,6 +17,14 @@ interface CustomerRepository
     /** @return list<Customer> */
     public function all(int $limit = 200): array;
 
+    /**
+     * The customers with these ids, however many there are.
+     *
+     * @param list<string> $customerIds
+     * @return array<string,Customer> keyed by customer id
+     */
+    public function findMany(array $customerIds): array;
+
     /** Sets the wording this customer's texts use; null chooses by the delivery province. */
     public function setTextLanguage(string $customerId, ?string $language): void;
 }

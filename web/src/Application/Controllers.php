@@ -219,6 +219,7 @@ final class Controllers
         $router->post('/conversations/{conversationId}/state', $act($this->postConversationState(...)));
         $router->post('/customers/{customerId}/opt-out', $act($this->postOptOut(...)));
         $router->post('/customers/{customerId}/language', $act($this->postCustomerLanguage(...)));
+        $router->post('/customers/{customerId}/priority', $act($this->postCustomerPriority(...)));
         $router->post('/interventions/{interventionId}/close', $act($this->postCloseIntervention(...)));
         $router->post('/templates/new', $act($this->postNewTemplate(...)));
         $router->post('/templates/restore', $act($this->postRestoreTemplates(...)));
@@ -284,7 +285,12 @@ final class Controllers
             fn ($c): bool => !($this->app->orders->find($c->orderId)?->lifecycleState->isTerminal() ?? false),
         ));
         $changes = $this->app->changeRequests->withStatus(\Rts\Domain\Change\ChangeStatus::PENDING, 100);
-        $customers = $this->customerIndex();
+        $customers = $this->customerIndex(array_merge(
+            array_map(static fn ($c): string => $c->customerId, $chats),
+            array_map(static fn ($c): string => $c->customerId, $cases),
+            array_map(static fn ($r): string => $r->customerId, $changes),
+            array_map(static fn ($o): string => $o->customerId, $atRisk),
+        ));
 
         // Order numbers and the first step, only for orders the to-do names.
         $numbers = [];
@@ -330,10 +336,19 @@ final class Controllers
             array_map(static fn ($c): string => $c->orderId, $cases),
             array_map(static fn ($r): string => $r->orderId, $changes),
         );
+        $shipped = [];
+        foreach ($atRisk as $o) {
+            if ($o->lifecycleState->isDispatched()) {
+                $shipped[$o->orderId] = true;
+            }
+        }
         foreach (array_unique($orderIds) as $id) {
             if (!isset($numbers[$id])) {
                 $order = $this->app->orders->find($id);
                 $numbers[$id] = $order?->pancakeOrderId ?? $id;
+                if ($order?->lifecycleState->isDispatched() ?? false) {
+                    $shipped[$id] = true;
+                }
             }
         }
         $role = $this->actor()->role;
@@ -352,6 +367,13 @@ final class Controllers
                 $role->canAct(),
                 $role->canConfigure(),
                 $addressOrders,
+                $this->app->conversations->latestInbound(array_map(static fn ($c): string => $c->conversationId, $chats)),
+                $this->app->priority->forCustomers(array_merge(
+                    array_map(static fn ($c): string => $c->customerId, $chats),
+                    array_map(static fn ($c): string => $c->customerId, $cases),
+                    array_map(static fn ($o): string => $o->customerId, $atRisk),
+                )),
+                $shipped,
             ),
             'stateCounts' => $this->app->orders->countsByState(),
             'riskCounts' => $this->app->orders->countsByRiskLevel(),
@@ -395,7 +417,7 @@ final class Controllers
             'customer' => $this->app->customers->find($order->customerId),
             'events' => $this->app->orders->events($order->orderId),
             'assessment' => $this->app->orders->latestRiskAssessment($order->orderId),
-            'outbox' => $this->app->messages->outboxForOrder($order->orderId),
+            'talk' => $this->app->inbox->forOrder($order->customerId, $order->orderId),
             'runs' => $this->app->automations->runsForOrder($order->orderId),
             'interventions' => $this->app->interventions->forOrder($order->orderId),
             'conversation' => $this->app->conversations->findFor($order->customerId, $order->orderId),
@@ -457,6 +479,7 @@ final class Controllers
             'storeNames' => $storeNames,
             'texts' => $this->app->messages->outboxForCustomer($id, 30),
             'conversations' => $conversations,
+            'priority' => $this->app->priority->status($id),
             'canAct' => $this->actor()->role->canAct(),
             // Which wording their texts use: by the latest order's province,
             // unless staff chose one.
@@ -479,12 +502,14 @@ final class Controllers
         $search = mb_substr(trim((string) ($query['q'] ?? '')), 0, 80);
         $page = max(1, (int) ($query['page'] ?? 1));
         $chosen = (string) ($query['c'] ?? '');
+        $filter = self::messageFilter($query, $this->now());
         if ($chosen === '') {
-            $list = $this->app->inbox->list($tab, $search, $page);
+            $list = $this->app->inbox->list($tab, $search, $page, $filter);
 
             return Response::html(Template::page('messages', 'Messages', [
                 'tab' => $tab,
                 'search' => $search,
+                'filter' => $filter,
                 'list' => $list,
                 'counts' => $this->app->messages->countsByStatus(),
                 'quarantined' => $this->app->inboundMessages->quarantined(20),
@@ -501,12 +526,14 @@ final class Controllers
         }
         $order = $thread['order'];
 
-        return Response::html(Template::page('message_thread', $thread['customer']->name . ' · Messages', [
+        return Response::html(Template::page('message_thread', self::customerLabel($thread['customer']) . ' · Messages', [
             'tab' => $tab,
             'search' => $search,
+            'filter' => $filter,
             'page' => $page,
             'thread' => $thread,
             'order' => $order,
+            'priority' => $this->app->priority->status($thread['customer']->customerId),
             'assessment' => $order !== null ? $this->app->orders->latestRiskAssessment($order->orderId) : null,
             'interventions' => $order !== null ? $this->app->interventions->forOrder($order->orderId) : [],
             'storeName' => $order !== null ? $this->app->stores->storeNameForOrder($order->orderId) : null,
@@ -519,6 +546,53 @@ final class Controllers
                 $query,
             ),
         ]));
+    }
+
+    /**
+     * The Messages filters (owner, 2026-12-21): words in a text, a time
+     * (today, yesterday, the last 7 days, or between two dates, Manila time)
+     * and priority customers only.
+     *
+     * @param array<string,mixed> $query
+     * @return array{words:string, when:string, fromDate:string, toDate:string, from:?int, to:?int, prio:bool}
+     */
+    public static function messageFilter(array $query, int $nowMillis): array
+    {
+        $tz = new \DateTimeZone('Asia/Manila');
+        $words = mb_substr(trim((string) (is_string($query['words'] ?? null) ? $query['words'] : '')), 0, 60);
+        $when = is_string($query['when'] ?? null) && in_array($query['when'], ['today', 'yesterday', '7d', 'range'], true) ? $query['when'] : '';
+        $date = static function (mixed $v) use ($tz): ?\DateTimeImmutable {
+            if (!is_string($v) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) !== 1) {
+                return null;
+            }
+            $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $v, $tz);
+
+            return $d === false ? null : $d;
+        };
+        $fromDate = $date($query['from'] ?? null);
+        $toDate = $date($query['to'] ?? null);
+        if ($when === '' && ($fromDate !== null || $toDate !== null)) {
+            $when = 'range';
+        }
+        $today = (new \DateTimeImmutable('@' . intdiv($nowMillis, 1000)))->setTimezone($tz)->setTime(0, 0);
+        $ms = static fn (?\DateTimeImmutable $d): ?int => $d === null ? null : $d->getTimestamp() * 1000;
+        [$from, $to] = match ($when) {
+            'today' => [$ms($today), null],
+            'yesterday' => [$ms($today->modify('-1 day')), $ms($today)],
+            '7d' => [$ms($today->modify('-6 days')), null],
+            'range' => [$ms($fromDate), $ms($toDate?->modify('+1 day'))],
+            default => [null, null],
+        };
+
+        return [
+            'words' => $words,
+            'when' => $when,
+            'fromDate' => $fromDate?->format('Y-m-d') ?? '',
+            'toDate' => $toDate?->format('Y-m-d') ?? '',
+            'from' => $from,
+            'to' => $to,
+            'prio' => ($query['prio'] ?? '') === '1',
+        ];
     }
 
     /**
@@ -870,6 +944,14 @@ final class Controllers
         return $this->back($body, '/customers/' . rawurlencode($id), $result);
     }
 
+    private function postCustomerPriority(array $params, array $body): array
+    {
+        $id = (string) ($params['customerId'] ?? '');
+        $result = $this->app->staffActions->setCustomerPriority($this->actor(), $id, (string) ($body['choice'] ?? ''), $this->now());
+
+        return $this->back($body, '/customers/' . rawurlencode($id), $result);
+    }
+
     private function postNewAutomation(array $params, array $body): array
     {
         $result = $this->app->staffActions->createAutomation(
@@ -1057,7 +1139,7 @@ final class Controllers
             'queue' => $queue,
             'orders' => $orders,
             'counts' => $this->app->interventions->countsByStatus(),
-            'customers' => $this->customerIndex(),
+            'customers' => $this->customerIndex(array_map(static fn ($i): string => $i->customerId, $queue)),
             'now' => $this->now(),
         ]));
     }
@@ -1093,11 +1175,13 @@ final class Controllers
     /** The approval queue: proposals waiting for a person. */
     private function changes(): array
     {
+        $queue = $this->app->changes->queue(100);
+
         return Response::html(Template::page('changes', 'Corrections', [
-            'queue' => $this->app->changes->queue(100),
+            'queue' => $queue,
             'counts' => $this->app->changeRequests->countsByStatus(),
             'audit' => $this->app->changeAudit->recent(30),
-            'customers' => $this->customerIndex(),
+            'customers' => $this->customerIndex(array_map(static fn ($r): string => $r->customerId, $queue)),
         ]));
     }
 
@@ -1737,13 +1821,36 @@ final class Controllers
     }
 
     /** @return array<string,string> customer id => display name */
-    private function customerIndex(): array
+    /**
+     * What to call each of these customers on a list: the name, or, when
+     * there is none on record, the masked number and "no name on record"
+     * (owner, 2026-12-21: never a blank). Looked up by id: the old index
+     * held only the first 500 names alphabetically, so later ones were blank.
+     *
+     * @param list<string> $customerIds
+     * @return array<string,string>
+     */
+    private function customerIndex(array $customerIds): array
     {
         $index = [];
-        foreach ($this->app->customers->all(500) as $customer) {
-            $index[$customer->customerId] = $customer->name;
+        foreach ($this->app->customers->findMany($customerIds) as $id => $customer) {
+            $index[$id] = self::customerLabel($customer);
         }
 
         return $index;
+    }
+
+    public static function customerLabel(?\Rts\Domain\Order\Customer $customer): string
+    {
+        if ($customer === null) {
+            return 'No customer on record';
+        }
+        if (trim($customer->name) !== '') {
+            return trim($customer->name);
+        }
+
+        return $customer->phoneE164 !== null && $customer->phoneE164 !== ''
+            ? $customer->maskedPhone() . ' (no name on record)'
+            : 'No name or number on record';
     }
 }

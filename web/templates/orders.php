@@ -2,12 +2,13 @@
 /** @var OrderQuery $query */
 $tabs = ['' => 'All'] + array_map(static fn (array $t): string => $t['label'], OrderQuery::TABS);
 $pages = max(1, (int) ceil($result['total'] / OrderQuery::PER_PAGE));
-$moreFilters = $query->risk !== [] || $query->store !== '' || $query->from !== '' || $query->to !== '' || $query->needsAction || $query->sort !== 'newest';
+$moreFilters = $query->risk !== [] || $query->store !== '' || $query->from !== '' || $query->to !== '' || $query->needsAction || $query->priority || $query->sort !== 'newest';
 $storeLabel = '';
 foreach ($stores as $s) { if ($s->storeId === $query->store) { $storeLabel = $s->name; } }
 $active = [];
 if ($query->search !== '') { $active[] = ['Search: “' . $query->search . '”', ['q' => '']]; }
 if ($query->needsAction) { $active[] = ['Needs attention', ['attention' => '']]; }
+if ($query->priority) { $active[] = ['Priority customers', ['prio' => '']]; }
 foreach ($query->risk as $lvl) { $active[] = [T::words($lvl) . ' risk', ['risk' => array_values(array_diff($query->risk, [$lvl]))]]; }
 if ($query->store !== '') { $active[] = ['Store: ' . ($query->store === 'none' ? 'not linked' : $storeLabel), ['store' => '']]; }
 if ($query->from !== '') { $active[] = ['From ' . $query->from, ['from' => '']]; }
@@ -73,6 +74,7 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
       </fieldset>
       <div class="row-gap">
         <label class="check"><input type="checkbox" name="attention" value="1" <?= $query->needsAction ? 'checked' : '' ?>> Only open orders at Medium risk or above</label>
+        <label class="check"><input type="checkbox" name="prio" value="1" <?= $query->priority ? 'checked' : '' ?>> <span class="prio-label"><?= T::icon('star') ?>Priority customers only</span></label>
         <span style="margin-left:auto" class="row-gap">
           <?php if ($query->isFiltered() || $query->sort !== 'newest'): ?><a class="btn" href="<?= T::e((new OrderQuery(tab: $query->tab))->link()) ?>">Clear all</a><?php endif; ?>
           <button class="btn primary" type="submit">Show orders</button>
@@ -117,7 +119,8 @@ if ($query->to !== '') { $active[] = ['To ' . $query->to, ['to' => '']]; } ?>
         <tr>
           <td class="lead"><a class="row" href="/orders/<?= T::e($o->orderId) ?>"><?= T::e($o->pancakeOrderId ?? $o->orderId) ?></a>
             <?php if ($o->waybillNo !== null): ?><div class="muted tiny">J&amp;T <?= T::e($o->waybillNo) ?></div><?php endif; ?></td>
-          <td data-label="Customer"><?= T::e($c['name']) ?> <span class="muted tiny"><?= T::e($c['phone']) ?></span>
+          <td data-label="Customer"><?= T::e(trim($c['name']) !== '' ? $c['name'] : 'No name on record') ?> <span class="muted tiny"><?= T::e($c['phone']) ?></span>
+            <?php if (!empty($c['priority'])): ?><span class="prio" title="Priority customer"><?= T::icon('star') ?>Priority</span><?php endif; ?>
             <div class="muted tiny"><?= T::e($o->shortAddress()) ?></div></td>
           <td data-label="Store"><?= isset($result['storeNames'][$o->orderId]) ? T::e($result['storeNames'][$o->orderId]) : '<span class="muted">—</span>' ?></td>
           <td data-label="Status"><span class="chip <?= T::statusTone($o->lifecycleState) ?>"><?= T::e(T::status($o->lifecycleState)) ?></span></td>

@@ -45,8 +45,20 @@ final class OrderConfirmationTemplate
     /** The Tagalog wording, for Luzon (owner, 2026-12-15). */
     public const TAGALOG_ID = 'tpl_order_confirmation_fil_ph';
 
-    /** As many SMS parts as the English one: the owner's rule for every rewording. */
+    /**
+     * As many SMS parts as the English one: the owner's rule for every
+     * rewording. Since 2026-12-21 (owner's feedback) without the item summary,
+     * and the closing asks about the address alone.
+     */
     public const BODY_TAGALOG = '{{store_name}}: Hello {{customer_name}}, natanggap na po namin ang order '
+        . '{{order_number}}. Pakihanda po ang {{total_payable}} '
+        . 'pagdating sa {{delivery_address}}. '
+        . 'Kung tama po ang lahat, wala na pong kailangang gawin. '
+        . 'Kung may itatama sa address, i-reply lang po ang kumpletong address. '
+        . 'Para sa tanong, {{support_contact}}.';
+
+    /** The Tagalog default of 2026-12-15 to 2026-12-21, kept so `install` recognises it. */
+    public const BODY_TAGALOG_V1 = '{{store_name}}: Hello {{customer_name}}, natanggap na po namin ang order '
         . '{{order_number}} ({{item_summary}}). Pakihanda po ang {{total_payable}} '
         . 'pagdating sa {{delivery_address}}. '
         . 'Kung tama po ang lahat, wala na pong kailangang gawin. '
@@ -57,14 +69,47 @@ final class OrderConfirmationTemplate
      * "Received", not "confirmed": the owner's wording (2026-12-14). At this
      * point the shop has only received the order; "confirmed" is a later
      * step with its own text, and saying it first would make that text
-     * meaningless.
+     * meaningless. Since 2026-12-21 (owner's feedback) without the item
+     * summary, and the closing asks about the address alone.
      */
     public const BODY = '{{store_name}}: Hello {{customer_name}}, we have received your order '
+        . '{{order_number}}. Please prepare {{total_payable}} '
+        . 'for payment on delivery to {{delivery_address}}. '
+        . 'If all details are correct, no action is needed. '
+        . 'If your address needs correcting, just reply with the complete address. '
+        . 'For questions, {{support_contact}}.';
+
+    /** The English default of 2026-12-15 to 2026-12-21, kept so `install` recognises it. */
+    public const BODY_V3 = '{{store_name}}: Hello {{customer_name}}, we have received your order '
         . '{{order_number}} ({{item_summary}}). Please prepare {{total_payable}} '
         . 'for payment on delivery to {{delivery_address}}. '
         . 'If all details are correct, no action is needed. '
         . 'To change anything, just reply here. '
         . 'For questions, {{support_contact}}.';
+
+    /** Closings of earlier wordings, default or staff-written, and the address-only ones that replace them. */
+    private const CLOSINGS = [
+        'Kung may babaguhin sa address, mag-reply lang po.' => 'Kung may itatama sa address, i-reply lang po ang kumpletong address.',
+        'Kung may babaguhin, mag-reply lang po.' => 'Kung may itatama sa address, i-reply lang po ang kumpletong address.',
+        'To change anything, just reply here.' => 'If your address needs correcting, just reply with the complete address.',
+        'You can reply to this message if anything needs to change.' => 'If your address needs correcting, just reply with the complete address.',
+    ];
+
+    /**
+     * The owner's feedback of 2026-12-21, applied once by `install` to every
+     * stored wording of the first text, edited ones included (the owner asked
+     * for it in every store and language): the item summary goes, the
+     * closing asks about the address alone, and a space left before a full
+     * stop goes. Returns null when there is nothing to change.
+     */
+    public static function addressOnly(string $body): ?string
+    {
+        $new = str_replace([' ({{item_summary}})', '({{item_summary}})'], '', $body);
+        $new = str_replace(array_keys(self::CLOSINGS), array_values(self::CLOSINGS), $new);
+        $new = (string) preg_replace('/ +([.,!?])/', '$1', $new);
+
+        return $new === $body ? null : $new;
+    }
 
     /**
      * The version 2 default, the first "received" wording (2026-12-14).
@@ -111,7 +156,9 @@ final class OrderConfirmationTemplate
                 TemplateVariable::required('store_name', 'The store name, first in the text: customers see only a mobile number, not a sender name'),
                 TemplateVariable::required('customer_name', 'So the customer knows it is for them'),
                 TemplateVariable::required('order_number', 'So they can refer to it when they reply'),
-                TemplateVariable::required('item_summary', 'What was ordered - truncated deterministically'),
+                // Out of the default wording since 2026-12-21 (owner); still
+                // offered, so a wording that names the item can be written.
+                TemplateVariable::optional('item_summary', 'What was ordered - truncated deterministically'),
                 TemplateVariable::required('total_payable', 'Cash due at the door, with currency'),
                 TemplateVariable::required('delivery_address', 'Abbreviated - never the full address'),
                 TemplateVariable::required('support_contact', 'How to reach a human'),

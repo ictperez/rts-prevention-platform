@@ -86,11 +86,13 @@ final class AwarenessMessageTest extends TestCase
 
         self::assertStringContainsString('Maria Santos', $body, 'the customer name');
         self::assertStringContainsString('ord_1', $body, 'the order number');
-        self::assertStringContainsString('Wireless earbuds', $body, 'what was ordered');
+        // What was ordered left the first text on 2026-12-21 (owner's feedback):
+        // the store, the amount and the address identify it.
+        self::assertStringNotContainsString('Wireless earbuds', $body, 'the item summary is no longer in it');
         self::assertStringContainsString('PHP 1250.00', $body, 'the amount payable on delivery');
         self::assertStringContainsString('Makati', $body, 'the abbreviated address');
         self::assertStringContainsString('no action is needed', $body, 'silence is a valid response');
-        self::assertStringContainsString('reply', $body, 'an invitation to reply');
+        self::assertStringContainsString('reply with the complete address', $body, 'an invitation to reply, about the address alone');
     }
 
     #[Test]
@@ -278,6 +280,37 @@ final class AwarenessMessageTest extends TestCase
         (new TestOrders($app))->installDefaults(self::NOW + 1000);
 
         self::assertSame(OrderConfirmationTemplate::BODY, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->body);
+    }
+
+    #[Test]
+    public function install_makes_every_first_text_ask_about_the_address_alone_once(): void
+    {
+        // Owner's feedback, 2026-12-21: no item summary, and the closing asks
+        // about the address alone, in every wording, edited ones included.
+        $app = $this->app();
+        $app->templates->save(OrderConfirmationTemplate::default(self::NOW)->withBody(OrderConfirmationTemplate::BODY_V3, 'system', self::NOW));
+        $app->templates->save(OrderConfirmationTemplate::tagalog(self::NOW)->withBody(
+            '{{store_name}}: Hello {{customer_name}}, natanggap na po namin ang order {{order_number}} . '
+            . 'Pakihanda po ang {{total_payable}}. Kung may babaguhin sa address, mag-reply lang po. Para sa tanong, {{support_contact}}.',
+            'operator',
+            self::NOW,
+        ));
+
+        (new TestOrders($app))->installDefaults(self::NOW + 1000);
+
+        self::assertSame(OrderConfirmationTemplate::BODY, $app->templates->find(OrderConfirmationTemplate::TEMPLATE_ID)->body);
+        $tagalog = $app->templates->find(OrderConfirmationTemplate::TAGALOG_ID);
+        self::assertSame(
+            '{{store_name}}: Hello {{customer_name}}, natanggap na po namin ang order {{order_number}}. '
+            . 'Pakihanda po ang {{total_payable}}. Kung may itatama sa address, i-reply lang po ang kumpletong address. Para sa tanong, {{support_contact}}.',
+            $tagalog->body,
+        );
+        self::assertSame('system', $tagalog->updatedBy);
+
+        // Once only: a wording staff write afterwards is theirs.
+        $app->templates->save($tagalog->withBody(OrderConfirmationTemplate::BODY_TAGALOG_V1, 'operator', self::NOW + 2000));
+        (new TestOrders($app))->installDefaults(self::NOW + 3000);
+        self::assertSame(OrderConfirmationTemplate::BODY_TAGALOG_V1, $app->templates->find(OrderConfirmationTemplate::TAGALOG_ID)->body);
     }
 
     #[Test]

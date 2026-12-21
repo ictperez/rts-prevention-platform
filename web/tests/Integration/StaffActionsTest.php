@@ -342,9 +342,9 @@ final class StaffActionsTest extends TestCase
 
         $body = fn (string $id): string => (string) $this->db->pdo->query("SELECT body FROM sms_outbox WHERE order_id = '$id' ORDER BY created_at LIMIT 1")->fetchColumn();
         self::assertStringStartsWith('Private Care Co: ', $body('ord_1'));
-        self::assertStringContainsString('(1 item)', $body('ord_1'));
+        // The first text names no item at all since 2026-12-21 (owner).
         self::assertStringNotContainsString('Earbuds', $body('ord_1'));
-        self::assertStringContainsString('(Earbuds)', $body('ord_2'), 'other stores still name the product');
+        self::assertStringNotContainsString('Earbuds', $body('ord_2'));
 
         // The confirmation request follows the same switch.
         $agent = $this->signedIn(StaffRole::AGENT, 'agent2@example.test');

@@ -37,7 +37,8 @@ $link = static function (array $over) use ($filter, $search): string {
     <tr class="head"><th>Customer</th><th>Orders</th><th>History</th><th>Last order</th><th>Risk now</th><th>Texts</th></tr>
     <?php foreach ($rows as $c): ?>
       <tr>
-        <td class="lead"><a class="row" href="/customers/<?= T::e(rawurlencode($c['id'])) ?>"><?= T::e($c['name']) ?></a>
+        <td class="lead"><a class="row" href="/customers/<?= T::e(rawurlencode($c['id'])) ?>"><?= T::e(trim($c['name']) !== '' ? $c['name'] : 'No name on record') ?></a>
+          <?php if ($c['priority']): ?><span class="prio" title="Priority customer"><?= T::icon('star') ?>Priority</span><?php endif; ?>
           <div class="muted tiny"><?= T::e($c['phone']) ?></div></td>
         <td data-label="Orders">
           <?php
