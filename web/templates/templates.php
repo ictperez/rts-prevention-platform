@@ -101,9 +101,9 @@ $card = static function (array $g) use ($canEdit, $where): void {
       <label class="field" for="nt-name">Name</label>
       <input id="nt-name" type="text" name="name" maxlength="60" required value="<?= T::e($draft['name']) ?>" placeholder="e.g. Out for delivery reminder">
       <label class="field" for="nt-fil" style="margin-top:10px">Tagalog wording <span class="muted tiny">(Luzon)</span></label>
-      <textarea id="nt-fil" name="tagalog" rows="5"><?= T::e($draft['tagalog']) ?></textarea>
+      <textarea id="nt-fil" name="tagalog" rows="8"><?= T::e($draft['tagalog']) ?></textarea>
       <label class="field" for="nt-en" style="margin-top:10px">English wording <span class="muted tiny">(Visayas and Mindanao)</span></label>
-      <textarea id="nt-en" name="english" rows="5"><?= T::e($draft['english']) ?></textarea>
+      <textarea id="nt-en" name="english" rows="8"><?= T::e($draft['english']) ?></textarea>
       <p class="muted tiny" style="margin-top:6px">Start each with <code>{{store_name}}</code>. No links or web addresses. Up to 480 characters after filling in. Leave one box as it is to have only the other wording; then everyone gets that one.</p>
       <label class="check" style="margin:6px 0 12px"><input type="checkbox" name="enabled" value="1" <?= $draft['enabled'] ? 'checked' : '' ?>> On</label>
       <div class="row-gap">

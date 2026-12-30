@@ -14,7 +14,7 @@ $action = $add !== null ? '/templates/' . rawurlencode($template->templateId) . 
     <?= T::csrf() ?>
     <?php if ($add !== null): ?><input type="hidden" name="language" value="<?= T::e($add) ?>"><?php endif; ?>
     <label class="field" for="body"><?= T::e(L::label($lang)) ?> wording</label>
-    <textarea id="body" name="body" rows="7"><?= T::e($body) ?></textarea>
+    <textarea id="body" name="body" rows="12"><?= T::e($body) ?></textarea>
     <p class="muted tiny" style="margin-top:6px">Write variables in double braces exactly as listed. Start with <code>{{store_name}}</code>, the name of the store the order came from: customers see only a mobile number.
       No links or web addresses. Up to <?= (int) $template->maxLength ?> characters after filling in.</p>
     <?php if ($add === null): ?>
