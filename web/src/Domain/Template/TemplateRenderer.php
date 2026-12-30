@@ -98,7 +98,9 @@ final class TemplateRenderer
 
         // An optional variable that was absent can leave a doubled space or a
         // dangling separator. Tidying whitespace is presentation, not meaning.
-        $body = trim((string) preg_replace('/[ \t]{2,}/', ' ', $body));
+        // Line breaks in the wording stay: they are the text's paragraphs
+        // (owner, 2026-12-30); only extra empty lines go.
+        $body = SmsText::tidy($body);
         // A space left before a full stop or comma (a wording that once had
         // "order {{order_number}} ." after an edit; owner, 2026-12-21) goes.
         $body = (string) preg_replace('/ +([.,!?])/', '$1', $body);

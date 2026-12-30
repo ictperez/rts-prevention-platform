@@ -323,6 +323,10 @@ text drops the item and asks about the address alone; shipped orders get a J&T
 step instead of "cancel before it ships"; cases close once their order ends.
 §10.23.
 
+**Paragraphs in texts (2026-12-30).** A line break typed into a wording or a
+staff reply reaches the customer (one empty line at most between paragraphs),
+and every text bubble shows it. §10.24.
+
 Still open from the feasibility pass: the WebCake compatibility test, the RTS
 baseline, legal review (§13), and porting the schema to MySQL before volume
 grows.

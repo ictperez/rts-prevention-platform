@@ -1310,3 +1310,24 @@ Nothing to run on the server beyond installing the zip.
 
 Nothing to run on the server beyond installing the zip; `install` does the wording change and the
 case clean-up.
+
+### 10.24 Paragraphs in texts (owner, 2026-12-30)
+
+A line break typed into a wording now stays in the text the customer gets. Before, saving a
+wording (and **Check preview**) turned every line break into a space, so the text arrived as one
+block although the edit box showed paragraphs.
+
+- **What is kept:** each line break, and one empty line between paragraphs. More than one empty
+  line in a row becomes one, and spaces at the start or end of a line go; nothing else changes.
+- **Cost:** a line break is one character, an empty line between paragraphs two. The preview's
+  character count and SMS parts include them, so check the part count after adding paragraphs.
+- **Order data never adds a line:** a name or address with a line break in it still comes out on
+  one line.
+- **Staff replies** keep their paragraphs too, the same way.
+- Every text bubble on screen (previews, the order's Conversation card, Messages) shows the line
+  breaks.
+- The built-in wordings are not changed: they stay one paragraph until someone edits them.
+
+Nothing to run on the server beyond installing the zip. Wordings saved before this update were
+stored without their line breaks: open each one you want in paragraphs, add the breaks again and
+save.

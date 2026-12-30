@@ -17,6 +17,7 @@ use Rts\Domain\Template\ExpectedReplyContext;
 use Rts\Domain\Template\SmsTemplate;
 use Rts\Domain\Template\StatusUpdateTemplates;
 use Rts\Domain\Template\TemplateCategory;
+use Rts\Domain\Template\SmsText;
 use Rts\Domain\Template\TemplateRenderer;
 use Rts\Domain\Template\TemplateVariable;
 use Rts\Domain\Template\TextLanguage;
@@ -407,7 +408,8 @@ final class StaffActions
             return ActionResult::refused('This customer asked not to be texted.');
         }
 
-        $text = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text)));
+        // Paragraphs typed into the reply box stay (owner, 2026-12-30), as in a template.
+        $text = SmsText::tidy((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text));
         if ($text === '') {
             return ActionResult::refused('Write a reply first.');
         }
@@ -586,7 +588,7 @@ final class StaffActions
         if ($template === null) {
             return ActionResult::refused('No such template.');
         }
-        $body = trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+        $body = SmsText::tidy($body);
         if ($body === '') {
             return ActionResult::refused('The text cannot be empty.');
         }
@@ -654,8 +656,8 @@ final class StaffActions
             }
         }
         $bodies = array_filter([
-            TextLanguage::TAGALOG => self::oneLine($tagalog),
-            TextLanguage::ENGLISH => self::oneLine($english),
+            TextLanguage::TAGALOG => self::tidyWording($tagalog),
+            TextLanguage::ENGLISH => self::tidyWording($english),
         ], static fn (string $b): bool => $b !== '');
         if ($bodies === []) {
             return ActionResult::refused('Write the Tagalog wording, the English wording, or both.');
@@ -702,7 +704,7 @@ final class StaffActions
         if ($this->app->templates->find($id) !== null) {
             return ActionResult::refused('This text already has a ' . TextLanguage::label($language) . ' wording. Edit that one instead.');
         }
-        $body = self::oneLine($body);
+        $body = self::tidyWording($body);
         if ($body === '') {
             return ActionResult::refused('The text cannot be empty.');
         }
@@ -764,9 +766,10 @@ final class StaffActions
         return $check['ok'] ? $template : $check['message'];
     }
 
-    private static function oneLine(string $body): string
+    /** The wording as typed, line breaks kept (owner, 2026-12-30); see SmsText. */
+    private static function tidyWording(string $body): string
     {
-        return trim((string) preg_replace("/[ \t]*\r?\n[ \t]*/", ' ', $body));
+        return SmsText::tidy($body);
     }
 
     /** @return list<SmsTemplate> every wording of the text this template belongs to */

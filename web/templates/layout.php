@@ -364,6 +364,7 @@ foreach ($counts as $n) {
   /* ---- conversations ---- */
   .thread { display: flex; flex-direction: column; gap: 12px; }
   .bubble { max-width: min(86%, 680px); padding: 11px 14px; border-radius: 16px; font-size: 15px; line-height: 1.5; word-wrap: break-word; }
+  .bubble .sms { white-space: pre-line; }
   .bubble .meta { font-size: 12px; color: var(--faint); margin-top: 5px; }
   .bubble .who { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
   .bubble .who svg { width: 13px; height: 13px; }

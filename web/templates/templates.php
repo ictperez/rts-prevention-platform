@@ -34,7 +34,7 @@ $card = static function (array $g) use ($canEdit, $where): void {
               <?php if ($canEdit): ?><a class="small" href="/templates/<?= T::e(rawurlencode($first->templateId)) ?>?add=<?= T::e($lang) ?>"><?= T::icon('plus') ?>Add <?= T::e($label) ?> wording</a><?php endif; ?>
             <?php else: ?>
               <?php if ($p !== null && $p['ok']): ?>
-                <div class="bubble out" style="max-width:100%"><?= T::e($p['body']) ?><div class="meta">Example with a sample order · <?= (int) $p['segments'] ?> SMS part(s)</div></div>
+                <div class="bubble out" style="max-width:100%"><div class="sms"><?= T::e($p['body']) ?></div><div class="meta">Example with a sample order · <?= (int) $p['segments'] ?> SMS part(s)</div></div>
               <?php elseif ($p !== null): ?>
                 <div class="flash err small"><?= T::e($p['message']) ?></div>
               <?php endif; ?>
@@ -117,7 +117,7 @@ $card = static function (array $g) use ($canEdit, $where): void {
         <?php foreach ($draftPreview as $lang => $dp): ?>
           <div class="muted tiny" style="margin-top:8px"><?= T::e(L::label($lang)) ?></div>
           <?php if ($dp['ok']): ?>
-            <div class="bubble out" style="max-width:100%"><?= T::e($dp['body']) ?><div class="meta"><?= mb_strlen($dp['body']) ?> characters · <?= (int) $dp['segments'] ?> SMS part(s)</div></div>
+            <div class="bubble out" style="max-width:100%"><div class="sms"><?= T::e($dp['body']) ?></div><div class="meta"><?= mb_strlen($dp['body']) ?> characters · <?= (int) $dp['segments'] ?> SMS part(s)</div></div>
           <?php else: ?>
             <div class="flash err"><?= T::e($dp['message']) ?></div>
           <?php endif; ?>

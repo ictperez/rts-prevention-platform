@@ -56,7 +56,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
         <?php foreach ($thread['items'] as $item): ?>
           <?php if ($item['in']): $m = $item['message']; ?>
             <div class="bubble in">
-              <?= $mark($m->body) ?>
+              <div class="sms"><?= $mark($m->body) ?></div>
               <div class="meta">Customer · <?= T::e(T::time($m->createdAtMillis)) ?></div>
               <?php if ($m->classification !== null): $c = $m->classification; ?>
                 <div class="small" style="margin-top:6px"><span class="chip <?= $c->requiresHuman() ? 'warm' : 'teal' ?>"><?= T::e($c->primaryIntent->describe()) ?></span></div>
@@ -85,7 +85,7 @@ $back = '/messages?' . http_build_query(array_filter(['c' => $customer->customer
           <?php else: $row = $item['row']; $status = (string) $row['status']; $held = in_array($status, ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true);
             $id = (string) $row['message_id']; ?>
             <div class="bubble out <?= $held ? 'held' : '' ?>">
-              <?= $mark((string) $row['body']) ?>
+              <div class="sms"><?= $mark((string) $row['body']) ?></div>
               <div class="meta"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_ADDRCHECK_') ? 'Address check' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text'))) ?>
                 <?php if ($row['order_id'] !== null && $row['order_id'] !== ($order?->orderId)): ?>· another order<?php endif; ?>
                 · <?= T::e(T::time((int) $row['created_at'])) ?> · <strong class="st-<?= T::e($statusTone($status)) ?>"><?= T::e(T::words($status)) ?></strong>

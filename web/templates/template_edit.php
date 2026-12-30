@@ -31,13 +31,13 @@ $action = $add !== null ? '/templates/' . rawurlencode($template->templateId) . 
     <div class="card">
       <h2>Preview with an example order</h2>
       <?php if ($preview['ok']): ?>
-        <div class="bubble out" style="max-width:100%"><?= T::e($preview['body']) ?><div class="meta"><?= mb_strlen($preview['body']) ?> characters · <?= (int) $preview['segments'] ?> SMS part(s)</div></div>
+        <div class="bubble out" style="max-width:100%"><div class="sms"><?= T::e($preview['body']) ?></div><div class="meta"><?= mb_strlen($preview['body']) ?> characters · <?= (int) $preview['segments'] ?> SMS part(s)</div></div>
       <?php else: ?>
         <div class="flash err"><?= T::e($preview['message']) ?></div>
       <?php endif; ?>
       <?php foreach ($siblings as $s): if ($s->templateId === $template->templateId && $add === null) { continue; } ?>
         <div class="muted tiny" style="margin-top:10px">The <?= T::e(L::label($s->language)) ?> wording, for comparison</div>
-        <div class="bubble" style="max-width:100%"><?= T::e($s->body) ?></div>
+        <div class="bubble" style="max-width:100%"><div class="sms"><?= T::e($s->body) ?></div></div>
       <?php endforeach; ?>
     </div>
     <div class="card">

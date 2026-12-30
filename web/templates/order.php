@@ -137,14 +137,14 @@ $flag = static function (array $tips, string $tone = ''): string {
           <?php if ($item['in']): $m = $item['message']; ?>
             <div class="bubble in">
               <div class="who"><?= T::icon('users') ?>Customer</div>
-              <?= T::e($m->body) ?>
+              <div class="sms"><?= T::e($m->body) ?></div>
               <div class="meta"><?= T::e(T::time($m->createdAtMillis)) ?>
                 <?php if ($m->classification !== null): ?> · <?= T::e($m->classification->primaryIntent->describe()) ?><?php endif; ?></div>
             </div>
           <?php else: $m = $item['row']; $held = in_array($m['status'], ['QUEUED', 'CANCELLED', 'EXPIRED', 'SEND_FAILED'], true); $id = (string) $m['message_id']; ?>
             <div class="bubble out <?= $held ? 'held' : '' ?>">
               <div class="who"><?= str_starts_with($id, 'msg_STAFF_') ? 'Staff reply' : (str_starts_with($id, 'msg_CONFIRM_') ? 'Confirmation request' : (str_starts_with($id, 'msg_ADDRCHECK_') ? 'Address check' : (str_starts_with($id, 'msg_HAND_') ? 'Saved text, sent by staff' : 'Automatic text'))) ?></div>
-              <?= T::e($m['body']) ?>
+              <div class="sms"><?= T::e($m['body']) ?></div>
               <div class="meta"><?= T::e(T::time((int) $m['created_at'])) ?> · <?= T::e(T::words((string) $m['status'])) ?>
                 · <?= (int) $m['segments'] ?> part(s)</div>
             </div>

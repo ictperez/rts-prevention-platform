@@ -77,7 +77,7 @@ $sendNote = $sending ? 'Sends through the phone, in test mode or Live.' : 'Sendi
     </form>
     <?php if ($ap !== null): ?>
       <?php if ($ap['ok']): ?>
-        <div class="thread" style="margin-top:12px"><div class="bubble out held"><?= T::e($ap['body']) ?>
+        <div class="thread" style="margin-top:12px"><div class="bubble out held"><div class="sms"><?= T::e($ap['body']) ?></div>
           <div class="meta">Preview · <?= (int) $ap['parts'] ?> part(s) · not sent yet</div></div></div>
         <form method="post" action="/orders/<?= T::e($ap['orderId']) ?>/<?= $ap['kind'] === 'address' ? 'address-check' : 'request-confirmation' ?>" class="row-gap" style="margin-top:8px">
           <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>">
@@ -108,7 +108,7 @@ $sendNote = $sending ? 'Sends through the phone, in test mode or Live.' : 'Sendi
     </form>
     <?php if ($tp !== null): ?>
       <?php if ($tp['ok']): ?>
-        <div class="thread" style="margin-top:12px"><div class="bubble out held"><?= T::e($tp['body']) ?>
+        <div class="thread" style="margin-top:12px"><div class="bubble out held"><div class="sms"><?= T::e($tp['body']) ?></div>
           <div class="meta">Preview · <?= (int) $tp['parts'] ?> part(s) · not sent yet</div></div></div>
         <form method="post" action="/orders/<?= T::e($tp['orderId']) ?>/send-text" class="row-gap" style="margin-top:8px">
           <?= T::csrf() ?><input type="hidden" name="back" value="<?= T::e($back) ?>"><input type="hidden" name="template_id" value="<?= T::e($tp['templateId']) ?>">
